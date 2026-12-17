@@ -26,6 +26,7 @@ export class WeaponSystem {
       this.inventory[w.id] = { ammo: w.magSize, reserve: w.reserveMax, auto: w.auto };
     }
     this.activeId = 'qbz191';
+    this.lastWeaponId = 'awm';
     this.throwableIdx = 0;
     this.throwableCounts = { frag: 3, smoke: 3, stun: 2 };
     this.medkits = 3;
@@ -36,20 +37,30 @@ export class WeaponSystem {
     this.recoilPitch = 0;
     this.recoilYaw = 0;
     this.spreadBloom = 0;
+    this.sprayCount = 0;
+    this.sprayResetTimer = 0;
 
-    // Dreamcore 1P Features: PEQ-15 Laser (U) & Weapon Inspect (I)
+    // CS:GO 1P Viewmodel Rig + Dreamcore Features: Draw Animation, Look Sway, Jump Cushion, Laser (U), Inspect (F/I)
     this.laserEnabled = true;
     this.inspectTimer = 0;
     this.inspectDuration = 3.2;
+    this.drawTimer = 0;
+    this.drawDuration = 0.26;
+    this.swayX = 0;
+    this.swayY = 0;
+    this.jumpOffset = 0;
+    this.jumpVel = 0;
+    this.walkPhase = 0;
+    this.wallPull = 0;
     this.boltKick = 0;
     this.charmSwing = 0;
 
     this.projectiles = [];
     this.grenades = [];
 
-    // 1P Viewmodel attached to camera
+    // CS:GO Classic Lower-Right 1P Viewmodel attached to camera
     this.viewModelPivot = new THREE.Group();
-    this.viewModelPivot.position.set(0.22, -0.22, -0.44);
+    this.viewModelPivot.position.set(0.245, -0.205, -0.455);
     this.camera.add(this.viewModelPivot);
     this.viewMesh = null;
     this.kickZ = 0;
@@ -70,10 +81,16 @@ export class WeaponSystem {
 
   equip(weaponId) {
     if (!WEAPON_DEFS[weaponId]) return;
+    if (this.activeId && this.activeId !== weaponId) {
+      this.lastWeaponId = this.activeId;
+    }
     this.activeId = weaponId;
     this.reloading = false;
     this.reloadTimer = 0;
     this.inspectTimer = 0;
+    this.drawTimer = this.drawDuration;
+    this.sprayCount = 0;
+    this.charmSwing = Math.min(0.45, this.charmSwing + 0.30);
     if (this.viewMesh) this.viewModelPivot.remove(this.viewMesh);
     this.viewMesh = buildWeaponMesh(weaponId, true);
     if (this.viewMesh.userData.laserBeam) {
@@ -81,6 +98,45 @@ export class WeaponSystem {
     }
     this._refreshLCD();
     this.viewModelPivot.add(this.viewMesh);
+  }
+
+  quickSwitch() {
+    const target = this.lastWeaponId && this.lastWeaponId !== this.activeId
+      ? this.lastWeaponId
+      : (this.activeId === 'qbz191' ? 'awm' : 'qbz191');
+    this.equip(target);
+    return this.activeDef;
+  }
+
+  cycleWeapon(step = 1) {
+    const curSlot = this.activeDef.slot;
+    const nextSlot = ((curSlot - 1 + step + WEAPON_LIST.length) % WEAPON_LIST.length) + 1;
+    this.equipSlot(nextSlot);
+    return this.activeDef;
+  }
+
+  addLookSway(dx, dy) {
+    this.swayX = THREE.MathUtils.clamp(this.swayX - dx * 0.00028, -0.036, 0.036);
+    this.swayY = THREE.MathUtils.clamp(this.swayY + dy * 0.00024, -0.028, 0.028);
+  }
+
+  addJumpImpulse(impulse) {
+    this.jumpVel = THREE.MathUtils.clamp(this.jumpVel + impulse * 0.14, -0.45, 0.45);
+  }
+
+  getDynamicSpread(moveSpeed = 0, grounded = true, crouch = false, ads = false) {
+    const def = this.activeDef;
+    let spread = ads ? def.spreadAds : (def.spreadStand ?? def.spreadAds);
+    if (crouch) spread *= 0.68;
+    // Authentic CS:GO counter-strafe (急停) deadzone: <= 1.50 m/s has zero movement penalty!
+    if (moveSpeed > 1.50) {
+      const moveFrac = Math.min(1, (moveSpeed - 1.50) / 3.8);
+      spread += (def.spreadMove ?? 0.024) * moveFrac * (ads ? 0.55 : 1.0);
+    }
+    if (!grounded) {
+      spread += (def.category === 'SMG' || def.category === 'SG') ? 0.018 : 0.052;
+    }
+    return spread + this.spreadBloom;
   }
 
   _refreshLCD() {
@@ -154,12 +210,16 @@ export class WeaponSystem {
       return null;
     }
     this.inspectTimer = 0;
+    this.drawTimer = 0;
     st.ammo--;
     this._refreshLCD();
     this.fireCooldown = 60 / def.rpm;
 
     const ads = !!opts.ads;
-    const spread = (ads ? def.spreadAds : def.spreadHip) + this.spreadBloom;
+    const crouch = !!opts.crouch;
+    const moveSpeed = opts.moveSpeed || 0;
+    const grounded = opts.grounded !== false;
+    const spread = this.getDynamicSpread(moveSpeed, grounded, crouch, ads);
     const pellets = def.pellets || 1;
     const spawned = [];
 
@@ -183,13 +243,34 @@ export class WeaponSystem {
       spawned.push(proj);
     }
 
-    const mult = ads ? 0.72 : 1.0;
-    const pitchKick = def.recoilPitch * mult;
-    const yawKick = (Math.random() - 0.42) * def.recoilYaw * 2 * mult;
+    // Deterministic CS:GO 7/T Spray Pattern (Shots 1-2 crisp tap -> 3-9 vertical climb -> 10-16 sweep left -> 17+ sweep right)
+    this.sprayCount++;
+    this.sprayResetTimer = 0.30;
+    const crouchMult = crouch ? 0.72 : 1.0;
+    const adsMult = ads ? 0.78 : 1.0;
+    const sIdx = this.sprayCount;
+    let pitchScale = 1.0;
+    let yawPattern = 0;
+    if (sIdx <= 2) {
+      pitchScale = 0.58;
+      yawPattern = (Math.random() - 0.5) * 0.25;
+    } else if (sIdx <= 9) {
+      pitchScale = 1.02;
+      yawPattern = 0.28 + (Math.random() - 0.45) * 0.45;
+    } else if (sIdx <= 16) {
+      pitchScale = 0.32;
+      yawPattern = -1.65 + (Math.random() - 0.5) * 0.45;
+    } else {
+      pitchScale = 0.26;
+      yawPattern = 1.75 + (Math.random() - 0.5) * 0.55;
+    }
+
+    const pitchKick = def.recoilPitch * pitchScale * crouchMult * adsMult;
+    const yawKick = def.recoilYaw * yawPattern * crouchMult * adsMult;
     this.recoilPitch += pitchKick;
     this.recoilYaw += yawKick;
-    this.spreadBloom = Math.min(0.06, this.spreadBloom + (ads ? 0.0025 : 0.008));
-    this.kickZ = Math.min(0.095, this.kickZ + 0.048);
+    this.spreadBloom = Math.min(0.055, this.spreadBloom + (sIdx <= 2 ? 0.0018 : ads ? 0.0028 : 0.0062) * crouchMult);
+    this.kickZ = Math.min(0.095, this.kickZ + 0.046);
     this.boltKick = 0.075;
     this.charmSwing += 0.35;
 
@@ -257,9 +338,16 @@ export class WeaponSystem {
     this.viewModelPivot.visible = isFirstPerson && !isHidden && !scopedOverlay;
     if (!this.viewModelPivot.visible) return;
 
-    this.kickZ = THREE.MathUtils.lerp(this.kickZ, 0, Math.min(1, dt * 16));
-    this.boltKick = THREE.MathUtils.lerp(this.boltKick, 0, Math.min(1, dt * 24));
+    this.kickZ = THREE.MathUtils.lerp(this.kickZ, 0, Math.min(1, dt * 18));
+    this.boltKick = THREE.MathUtils.lerp(this.boltKick, 0, Math.min(1, dt * 26));
     this.charmSwing = THREE.MathUtils.lerp(this.charmSwing, 0, Math.min(1, dt * 6));
+    this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, dt * 11));
+    this.swayY = THREE.MathUtils.lerp(this.swayY, 0, Math.min(1, dt * 11));
+
+    // Damped CS:GO jump/landing cushion spring
+    this.jumpVel += -this.jumpOffset * 130 * dt;
+    this.jumpVel *= Math.exp(-13 * dt);
+    this.jumpOffset = THREE.MathUtils.clamp(this.jumpOffset + this.jumpVel * dt, -0.055, 0.055);
 
     // Animate reciprocating bolt & swaying SDZ-013 campus IC-card charm
     const ud = this.viewMesh?.userData;
@@ -270,12 +358,33 @@ export class WeaponSystem {
       ud.charmPivot.rotation.x = Math.cos(t * 0.8) * (0.08 + this.charmSwing * 0.6);
     }
 
-    let tx = isAds ? 0.0 : 0.21;
-    let ty = isAds ? -0.118 : -0.22;
-    let tz = (isAds ? -0.32 : -0.44) + this.kickZ;
-    let rx = this.kickZ * 2.2;
-    let ry = 0;
+    // Classic CS:GO lower-right viewmodel framing (viewmodel_offset_x 2.5, y 1.5, z -1.5)
+    let tx = isAds ? 0.14 : 0.245;
+    let ty = isAds ? -0.165 : -0.205;
+    let tz = (isAds ? -0.39 : -0.455) + this.kickZ;
+    let rx = 0.012 + this.kickZ * 2.1;
+    let ry = isAds ? 0.022 : 0.052;
     let rz = 0;
+
+    // Near-wall barrel tuck (prevents 1P barrel from clipping inside walls!)
+    if (this.collider && this.camera) {
+      this.camera.getWorldDirection(_dir);
+      const wallHit = this.collider.raycastWorld(this.camera.position, _dir, 0.85, _hit);
+      const targetPull = wallHit ? Math.max(0, 0.85 - wallHit.distance) * 0.42 : 0;
+      this.wallPull = THREE.MathUtils.lerp(this.wallPull, targetPull, Math.min(1, dt * 16));
+      tz += this.wallPull * 0.65;
+      rx += this.wallPull * 0.55;
+    }
+
+    // 0.26s CS:GO Flip-Up Weapon Draw Animation
+    if (this.drawTimer > 0) {
+      this.drawTimer = Math.max(0, this.drawTimer - dt);
+      const d = this.drawTimer / this.drawDuration;
+      const ease = d * d;
+      ty -= ease * 0.22;
+      rx -= ease * 0.62;
+      rz += ease * 0.28;
+    }
 
     // Reload dip animation
     if (this.reloading) {
@@ -285,7 +394,7 @@ export class WeaponSystem {
       rx -= dip * 0.55;
       rz += dip * 0.35;
     } else if (this.inspectTimer > 0 && !isAds) {
-      // 3.2s Delta-Force Cinematic Weapon Inspect (tilts left receiver toward lens: OLED + 013 charm + brass mag!)
+      // 3.2s Cinematic Weapon Inspect (tilts left receiver toward lens: OLED + 013 charm + brass mag!)
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       const p = 1 - this.inspectTimer / this.inspectDuration;
       const env = Math.sin(p * Math.PI);
@@ -298,20 +407,30 @@ export class WeaponSystem {
       rx = env * 0.14;
     }
 
-    const bob = isMoving ? Math.sin(performance.now() * 0.011) * (isAds ? 0.0025 : 0.009) * Math.min(1, speed / 5) : 0;
-    this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bob, Math.min(1, dt * 14));
-    this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + Math.abs(bob) * 0.6, Math.min(1, dt * 14));
-    this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 18));
-    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx, Math.min(1, dt * 14));
-    this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry, Math.min(1, dt * 10));
-    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz, Math.min(1, dt * 10));
+    // CS:GO Figure-8 Lissajous walk bob (subtle, competitive, crisp)
+    const speedFactor = isMoving ? Math.min(1, speed / 5.4) : 0;
+    if (speedFactor > 0.05) this.walkPhase += dt * (7.2 + speedFactor * 4.2);
+    const bobAmp = (isAds ? 0.0022 : 0.0085) * speedFactor;
+    const bobX = Math.sin(this.walkPhase) * bobAmp;
+    const bobY = -Math.abs(Math.cos(this.walkPhase)) * bobAmp * 0.72;
+
+    this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX, Math.min(1, dt * 16));
+    this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY + this.jumpOffset, Math.min(1, dt * 16));
+    this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 20));
+    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx + this.swayY * 1.4, Math.min(1, dt * 16));
+    this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry + this.swayX * 1.8, Math.min(1, dt * 14));
+    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * 1.1, Math.min(1, dt * 14));
   }
 
   update(dt, actors, onActorHit, onExplosion) {
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.055);
-    this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, dt * 10));
-    this.recoilYaw = THREE.MathUtils.lerp(this.recoilYaw, 0, Math.min(1, dt * 10));
+    if (this.sprayResetTimer > 0) {
+      this.sprayResetTimer = Math.max(0, this.sprayResetTimer - dt);
+      if (this.sprayResetTimer === 0) this.sprayCount = 0;
+    }
+    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.068);
+    this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, dt * 12));
+    this.recoilYaw = THREE.MathUtils.lerp(this.recoilYaw, 0, Math.min(1, dt * 12));
 
     if (this.reloading) {
       this.reloadTimer -= dt;

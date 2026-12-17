@@ -52,7 +52,7 @@ const gpuRenderer = dbgExt ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : '
 const isSoftwareGpu = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 7200);
+const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, window.innerHeight), 0.045, 7200);
 scene.add(camera);
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
@@ -89,11 +89,17 @@ const player = {
   alive: true,
   downed: false,
   crouch: false,
+  ctrlCrouch: false,
+  toggleCrouch: false,
   slideTimer: 0,
   slideDir: new THREE.Vector3(),
   lean: 0,
-  firstPerson: false,
+  firstPerson: params.get('view') === '3p' ? false : true,
   ads: false,
+  awpZoomStage: 0,
+  recoilRecoverPitch: 0,
+  recoilRecoverYaw: 0,
+  lastFireTime: 0,
   freeLookYawOffset: 0,
   grounded: true,
   parachute: false,
@@ -339,7 +345,9 @@ function triggerJumpOrParachute() {
     player.vel.y = 5.4;
     player.grounded = false;
     player.crouch = false;
+    player.toggleCrouch = false;
     player.slideTimer = 0;
+    weapons?.addJumpImpulse(1.6);
   }
 }
 
@@ -487,11 +495,27 @@ function tryFireLocal() {
 
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
-  const orig = camera.position.clone().addScaledVector(dir, player.firstPerson ? 0.55 : 1.15);
-  const fired = weapons.fire(orig, dir, { ads: player.ads, ownerId: player.id, team: player.team });
+  const orig = camera.position.clone().addScaledVector(dir, player.firstPerson ? 0.52 : 1.15);
+  const moveSpeed = Math.hypot(player.vel.x, player.vel.z);
+  const fired = weapons.fire(orig, dir, {
+    ads: player.ads,
+    moveSpeed,
+    grounded: player.grounded,
+    crouch: player.crouch,
+    ownerId: player.id,
+    team: player.team,
+  });
   if (fired) {
     player.pitch = THREE.MathUtils.clamp(player.pitch + fired.pitchKick, -1.45, 1.45);
     player.yaw += fired.yawKick;
+    player.recoilRecoverPitch = Math.min(0.14, player.recoilRecoverPitch + fired.pitchKick * 0.55);
+    player.recoilRecoverYaw = THREE.MathUtils.clamp(player.recoilRecoverYaw + fired.yawKick * 0.45, -0.08, 0.08);
+    player.lastFireTime = performance.now();
+    // Classic CS:GO AWP unscoping after bolt shot
+    if (fired.weaponId === 'awm' && player.awpZoomStage > 0) {
+      player.awpZoomStage = 0;
+      player.ads = false;
+    }
     net.sendFire(fired.weaponId, fired.origin, fired.dir);
   }
 }
@@ -887,26 +911,51 @@ window.addEventListener('keydown', (e) => {
   if (uiPaused) return;
 
   keys.add(e.code);
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+    player.ctrlCrouch = true;
+    return;
+  }
   if (e.repeat) return;
   if (e.code === 'Space') { e.preventDefault(); triggerJumpOrParachute(); }
   else if (e.code === 'KeyC') {
-    const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    if (sprinting && Math.hypot(player.vel.x, player.vel.z) > 4.2) triggerTacticalSlide(13.2);
-    else player.crouch = !player.crouch;
+    if (Math.hypot(player.vel.x, player.vel.z) > 4.6 && !keys.has('ShiftLeft') && !keys.has('ShiftRight')) triggerTacticalSlide(12.8);
+    else player.toggleCrouch = !player.toggleCrouch;
   }
   else if (e.code === 'KeyX') triggerOperatorSkill();
   else if (e.code === 'KeyO') cycleOperator();
   else if (e.code === 'KeyI') triggerWeaponInspect();
   else if (e.code === 'KeyU') $('btnLaser').click();
-  else if (e.code === 'KeyV') { player.firstPerson = !player.firstPerson; showNotice(player.firstPerson ? '切换：第一人称视角 (1P)' : '切换：第三人称越肩视角 (3P)'); }
-  else if (e.code === 'KeyQ') player.lean = player.lean === -1 ? 0 : -1;
-  else if (e.code === 'KeyE') player.lean = player.lean === 1 ? 0 : 1;
-  else if (e.code === 'KeyR') weapons?.startReload();
+  else if (e.code === 'KeyV') { player.firstPerson = !player.firstPerson; showNotice(player.firstPerson ? '切换：CS:GO 第一人称视角 (1P)' : '切换：第三人称越肩视角 (3P)'); }
+  else if (e.code === 'KeyQ') {
+    if (keys.has('AltLeft') || keys.has('AltRight')) {
+      player.lean = player.lean === -1 ? 0 : -1;
+    } else if (weapons) {
+      const w = weapons.quickSwitch();
+      playerAvatar.setWeapon(weapons.activeId);
+      player.awpZoomStage = 0;
+      player.ads = false;
+      showNotice(`快速切枪：${w.name}`, 1200);
+    }
+  }
+  else if (e.code === 'KeyE') {
+    if (keys.has('AltLeft') || keys.has('AltRight')) {
+      player.lean = player.lean === 1 ? 0 : 1;
+    } else {
+      triggerInteract();
+    }
+  }
+  else if (e.code === 'KeyZ') player.lean = player.lean === -1 ? 1 : player.lean === 1 ? 0 : -1;
+  else if (e.code === 'KeyR') { player.awpZoomStage = 0; player.ads = false; weapons?.startReload(); }
   else if (e.code === 'KeyB') { const auto = weapons?.toggleFireMode(); showNotice(auto ? '开火模式：全自动' : '开火模式：单发点射'); }
   else if (e.code === 'KeyG') triggerThrowGrenade();
   else if (e.code === 'KeyT') { const th = weapons?.cycleThrowable(); if (th) showNotice(`切换投掷物：${th.name}`); }
   else if (e.code === 'KeyH') triggerUseMedkit();
-  else if (e.code === 'KeyF') triggerInteract();
+  else if (e.code === 'KeyF') {
+    const nearLoot = !player.vehicle && director?.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
+    const nearVeh = !player.vehicle ? vehicles?.findNearest(player.pos, 8.5) : null;
+    if (activeLootBox || player.vehicle || nearLoot || nearVeh) triggerInteract();
+    else triggerWeaponInspect();
+  }
   else if (e.code === 'KeyK' && player.vehicle) vehicles.toggleHeadlights(player.vehicle);
   else if (e.code === 'KeyL') $('btnWeather').click();
   else if (e.code === 'F3') {
@@ -918,11 +967,25 @@ window.addEventListener('keydown', (e) => {
   } else if (/^Digit[1-5]$/.test(e.code)) {
     weapons?.equipSlot(Number(e.code.slice(5)));
     playerAvatar.setWeapon(weapons.activeId);
+    player.awpZoomStage = 0;
+    player.ads = false;
   }
 });
 
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => { keys.clear(); mouseDownLeft = false; mouseDownRight = false; });
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') player.ctrlCrouch = false;
+});
+window.addEventListener('blur', () => { keys.clear(); player.ctrlCrouch = false; mouseDownLeft = false; mouseDownRight = false; });
+
+canvas.addEventListener('wheel', (e) => {
+  if (uiPaused || touchHud.enabled || player.vehicle || !weapons) return;
+  const step = e.deltaY > 0 ? 1 : -1;
+  weapons.cycleWeapon(step);
+  playerAvatar.setWeapon(weapons.activeId);
+  player.awpZoomStage = 0;
+  player.ads = false;
+}, { passive: true });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
@@ -937,7 +1000,13 @@ canvas.addEventListener('pointerdown', (e) => {
     tryFireLocal();
   } else if (e.button === 2) {
     mouseDownRight = true;
-    player.ads = true;
+    if (weapons?.activeId === 'awm') {
+      // Authentic CS:GO AWP 2-stage right-click scope cycle (0 -> 2.5x -> 8x -> 0)
+      player.awpZoomStage = (player.awpZoomStage + 1) % 3;
+      player.ads = player.awpZoomStage > 0;
+    } else {
+      player.ads = true;
+    }
   } else if (e.button === 1) {
     e.preventDefault();
     const dir = new THREE.Vector3();
@@ -949,7 +1018,10 @@ canvas.addEventListener('pointerdown', (e) => {
 
 window.addEventListener('pointerup', (e) => {
   if (e.button === 0) { mouseDownLeft = false; dragLook = null; }
-  if (e.button === 2) { mouseDownRight = false; player.ads = false; }
+  if (e.button === 2) {
+    mouseDownRight = false;
+    if (weapons?.activeId !== 'awm') player.ads = false;
+  }
 });
 
 window.addEventListener('mousemove', (e) => {
@@ -962,7 +1034,7 @@ window.addEventListener('mousemove', (e) => {
     dragLook.x = e.clientX; dragLook.y = e.clientY;
   } else return;
 
-  const sens = player.ads ? 0.0012 : 0.0022;
+  const sens = player.ads ? (player.awpZoomStage === 2 ? 0.00055 : 0.0011) : 0.0020;
   if (keys.has('AltLeft') || keys.has('AltRight')) {
     player.freeLookYawOffset = THREE.MathUtils.clamp(player.freeLookYawOffset - dx * sens, -2.1, 2.1);
   } else {
@@ -970,6 +1042,7 @@ window.addEventListener('mousemove', (e) => {
     player.freeLookYawOffset = THREE.MathUtils.lerp(player.freeLookYawOffset, 0, 0.25);
   }
   player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens, -1.44, 1.44);
+  if (player.firstPerson && !player.vehicle) weapons?.addLookSway(dx, dy);
 });
 
 window.addEventListener('resize', () => {
@@ -1034,16 +1107,32 @@ function updatePlayerLocomotion(dt) {
 
   vehicles.update(dt, null, null, camera.position);
 
+  player.crouch = player.ctrlCrouch || player.toggleCrouch;
+
+  // Smooth CS:GO view-punch recoil recovery when tapping/bursting
+  if (performance.now() - player.lastFireTime > 130 && (Math.abs(player.recoilRecoverPitch) > 0.0005 || Math.abs(player.recoilRecoverYaw) > 0.0005)) {
+    const recRate = Math.min(1, dt * 11);
+    const dp = player.recoilRecoverPitch * recRate;
+    const dy = player.recoilRecoverYaw * recRate;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dp, -1.44, 1.44);
+    player.yaw -= dy;
+    player.recoilRecoverPitch -= dp;
+    player.recoilRecoverYaw -= dy;
+  }
+
+  let isSilentWalk = false;
   if (player.slideTimer > 0) {
     player.slideTimer -= dt;
     player.vel.x *= Math.max(0, 1 - 1.8 * dt);
     player.vel.z *= Math.max(0, 1 - 1.8 * dt);
-    if (player.slideTimer <= 0) player.crouch = false;
+    if (player.slideTimer <= 0) player.toggleCrouch = false;
   } else {
     const fwdIn = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) - touchHud.joy.y;
     const latIn = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touchHud.joy.x;
-    const sprinting = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchHud.joy.sprint) && fwdIn > 0.1 && !player.ads && !player.crouch && !player.downed;
-    const moveSpeed = player.downed ? 1.3 : player.parachute ? 12.0 : player.crouch ? 2.55 : player.ads ? 2.85 : sprinting ? 7.6 : 4.35;
+    isSilentWalk = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.crouch && !player.downed;
+    const weaponWeight = weapons?.activeDef?.moveSpeedMult || 1.0;
+    const baseRun = (touchHud.joy.sprint ? 7.2 : 5.35) * weaponWeight;
+    const moveSpeed = player.downed ? 1.3 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun;
 
     const mag = Math.hypot(fwdIn, latIn);
     const norm = mag > 1 ? 1 / mag : 1;
@@ -1051,7 +1140,8 @@ function updatePlayerLocomotion(dt) {
     const targetVx = (latIn * norm * c - fwdIn * norm * s) * moveSpeed;
     const targetVz = (-latIn * norm * s - fwdIn * norm * c) * moveSpeed;
 
-    const accel = player.grounded ? (mag > 0.05 ? 14 : 18) : 3.5;
+    // 128-tick CS:GO snappy counter-strafe acceleration (20) & instant braking (28)!
+    const accel = player.grounded ? (mag > 0.05 ? 20 : 28) : 4.2;
     const blend = 1 - Math.exp(-accel * dt);
     player.vel.x += (targetVx - player.vel.x) * blend;
     player.vel.z += (targetVz - player.vel.z) * blend;
@@ -1076,6 +1166,7 @@ function updatePlayerLocomotion(dt) {
       player.vel.y = 0;
       player.grounded = true;
       player.parachute = false;
+      weapons?.addJumpImpulse(-2.2);
       audio.playFootstep(player.inWater ? 'water' : 'stone', 5.5);
     }
   } else if (!res.grounded && player.pos.y > res.groundY + 0.45) {
@@ -1083,7 +1174,8 @@ function updatePlayerLocomotion(dt) {
   }
 
   const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
-  if (player.grounded && horizSpeed > 0.5 && player.slideTimer <= 0) {
+  // CS:GO Silent Walk (Shift) & Crouch emit zero audible footsteps!
+  if (player.grounded && horizSpeed > 1.2 && !isSilentWalk && !player.crouch && player.slideTimer <= 0) {
     player.stepPhase += horizSpeed * dt * 2.2;
     const half = Math.floor(player.stepPhase / Math.PI);
     if (half !== player.lastStepHalf) {
@@ -1112,23 +1204,42 @@ function updatePlayerLocomotion(dt) {
 
 function updateCamera(dt) {
   const def = weapons.activeDef;
+  const awpFov = player.awpZoomStage === 1 ? 34 : def.adsFov;
+  const adsFov = def.id === 'awm' ? awpFov : (def.optic === '4x' ? def.adsFov : 58);
   const targetFov = player.vehicle
     ? (player.vehicle.domain === 'space' ? 76 : 70)
     : player.ads
-    ? def.adsFov
+    ? adsFov
     : player.slideTimer > 0
-    ? 78
+    ? 80
     : player.firstPerson
-    ? 72
+    ? 74
     : 64;
   if (Math.abs(camera.fov - targetFov) > 0.08) {
-    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 15));
+    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 16));
     camera.updateProjectionMatrix();
   }
 
   const showScope = !player.vehicle && player.ads && (def.optic === '4x' || def.optic === '8x');
   $('scopeOverlay').hidden = !showScope;
-  $('crosshair').style.opacity = showScope ? '0' : '1';
+  const chEl = $('crosshair');
+  chEl.style.opacity = showScope || player.vehicle ? '0' : '1';
+  chEl.classList.toggle('awp-unscoped', def.id === 'awm' && !player.ads);
+
+  // Live CS:GO Dynamic Crosshair Gap (contracts sharply on counter-strafe/crouch, blooms on run/jump/spray!)
+  if (!showScope && !player.vehicle) {
+    const spd = Math.hypot(player.vel.x, player.vel.z);
+    const dynSpread = weapons.getDynamicSpread(spd, player.grounded, player.crouch, player.ads);
+    const gapPx = THREE.MathUtils.clamp(2.2 + dynSpread * 380, 2.0, 22.0);
+    const chT = chEl.querySelector('.ch-t');
+    const chB = chEl.querySelector('.ch-b');
+    const chL = chEl.querySelector('.ch-l');
+    const chR = chEl.querySelector('.ch-r');
+    if (chT) chT.style.transform = `translateY(${(-gapPx).toFixed(1)}px)`;
+    if (chB) chB.style.transform = `translateY(${gapPx.toFixed(1)}px)`;
+    if (chL) chL.style.transform = `translateX(${(-gapPx).toFixed(1)}px)`;
+    if (chR) chR.style.transform = `translateX(${gapPx.toFixed(1)}px)`;
+  }
 
   const lookYaw = player.yaw + (keys.has('AltLeft') || keys.has('AltRight') ? player.freeLookYawOffset : 0);
 
@@ -1220,7 +1331,7 @@ function updateHUD(stats) {
     const def = weapons.activeDef;
     const st = weapons.activeState;
     $('hudWeaponName').textContent = def.name;
-    $('hudWeaponMeta').textContent = `${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · ${weapons.laserEnabled ? '激光开(U)' : '激光关(U)'} · 检视(I)`;
+    $('hudWeaponMeta').textContent = `${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · Q切枪 · Shift静步 · F检视`;
     $('hudAmmo').innerHTML = `${st.ammo} <span>/ ${st.reserve}</span>`;
     document.querySelectorAll('[data-slot]').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.slot) === def.slot);
