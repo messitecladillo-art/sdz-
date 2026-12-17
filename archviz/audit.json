@@ -1,0 +1,1144 @@
+{
+  "ok": true,
+  "file": "campus_1640.blend",
+  "checks": {
+    "dataset": 9,
+    "rendering": 52,
+    "camera_cuts": 63,
+    "light_and_post": 17,
+    "optical_materials": 66,
+    "finishes": 8,
+    "openings": 2,
+    "interiors": 5,
+    "vegetation": 24,
+    "south_cameras": 26,
+    "chengda": 20,
+    "photographic_revision": 32,
+    "field_revision": 30,
+    "extension_revision": 250
+  },
+  "failed": [],
+  "metrics": {
+    "units": {
+      "system": "METRIC",
+      "length_unit": "METERS",
+      "scale_length": 1.0
+    },
+    "packed_files": {
+      "externals": [],
+      "packed_images": 0,
+      "libraries": []
+    },
+    "timeline": {
+      "frame_start": 1,
+      "frame_end": 288,
+      "frame_step": 1
+    },
+    "output": {
+      "engine": "CYCLES",
+      "resolution_x": 1920,
+      "resolution_y": 1080,
+      "resolution_percentage": 100,
+      "pixel_aspect_x": 1.0,
+      "pixel_aspect_y": 1.0,
+      "fps": 24,
+      "fps_base": 1.0,
+      "use_compositing": true,
+      "use_sequencer": false,
+      "film_transparent": false,
+      "use_overwrite": false,
+      "use_border": false,
+      "use_file_extension": true,
+      "use_persistent_data": true,
+      "use_placeholder": false,
+      "use_motion_blur": true,
+      "motion_blur_shutter": 0.4000000059604645
+    },
+    "image": {
+      "file_format": "PNG",
+      "color_depth": "16",
+      "color_mode": "RGB",
+      "compression": 30
+    },
+    "color_management": {
+      "view_transform": "AgX",
+      "look": "AgX - Medium High Contrast",
+      "exposure": -0.12200000137090683,
+      "gamma": 1.0
+    },
+    "cycles": {
+      "device": "GPU",
+      "samples": 384,
+      "max_bounces": 12,
+      "diffuse_bounces": 4,
+      "glossy_bounces": 4,
+      "transmission_bounces": 12,
+      "transparent_max_bounces": 16,
+      "volume_bounces": 2,
+      "sample_clamp_direct": 0.0,
+      "sample_clamp_indirect": 10.0,
+      "use_adaptive_sampling": true,
+      "adaptive_threshold": 0.009999999776482582,
+      "adaptive_min_samples": 8,
+      "use_denoising": true,
+      "denoiser": "OPENIMAGEDENOISE",
+      "denoising_input_passes": "RGB_ALBEDO_NORMAL",
+      "denoising_prefilter": "ACCURATE",
+      "denoising_use_gpu": false,
+      "use_light_tree": true,
+      "seed": 1408,
+      "use_animated_seed": false,
+      "use_auto_tile": false
+    },
+    "sample_profiles": {
+      "saved_animation": 384,
+      "job_verification": 512,
+      "job_preview": 12
+    },
+    "shots": [
+      {
+        "camera": "01 · 南门 · 新民西路",
+        "frames": [
+          {
+            "f": 1,
+            "lens_mm": 28.0,
+            "f_stop": 4.0,
+            "eye_xyz": [
+              -33.72,
+              -186.58,
+              1.658
+            ],
+            "ground_surface": "05 总图｜场地与街廓",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 29.963
+          },
+          {
+            "f": 48,
+            "lens_mm": 28.0,
+            "f_stop": 4.0,
+            "eye_xyz": [
+              -32.295,
+              -185.902,
+              1.658
+            ],
+            "ground_surface": "05 总图｜场地与街廓",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 29.002
+          },
+          {
+            "f": 96,
+            "lens_mm": 28.0,
+            "f_stop": 4.0,
+            "eye_xyz": [
+              -30.84,
+              -185.21,
+              1.658
+            ],
+            "ground_surface": "05 总图｜场地与街廓",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 28.078
+          }
+        ]
+      },
+      {
+        "camera": "02 · 砚池 · 东桥",
+        "frames": [
+          {
+            "f": 97,
+            "lens_mm": 50.0,
+            "f_stop": 3.2,
+            "eye_xyz": [
+              -27.13,
+              -35.68,
+              1.663
+            ],
+            "ground_surface": "06 南苑｜砚池 · 岸线与环山水道",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 25.394
+          },
+          {
+            "f": 144,
+            "lens_mm": 50.0,
+            "f_stop": 3.2,
+            "eye_xyz": [
+              -27.189,
+              -36.763,
+              1.663
+            ],
+            "ground_surface": "06 南苑｜砚池 · 岸线与环山水道",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 25.474
+          },
+          {
+            "f": 192,
+            "lens_mm": 50.0,
+            "f_stop": 3.2,
+            "eye_xyz": [
+              -27.25,
+              -37.87,
+              1.663
+            ],
+            "ground_surface": "06 南苑｜砚池 · 岸线与环山水道",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 25.604
+          }
+        ]
+      },
+      {
+        "camera": "03 · 来秀楼 · 外廊与晚自习",
+        "frames": [
+          {
+            "f": 193,
+            "lens_mm": 28.0,
+            "f_stop": 3.5,
+            "eye_xyz": [
+              -3.34,
+              -36.5,
+              1.718
+            ],
+            "ground_surface": "05 总图｜南北主路与校前广场",
+            "above_grade_m": 1.637,
+            "focus_distance_m": 33.886
+          },
+          {
+            "f": 240,
+            "lens_mm": 28.0,
+            "f_stop": 3.5,
+            "eye_xyz": [
+              -3.978,
+              -35.169,
+              1.718
+            ],
+            "ground_surface": "05 总图｜南北主路与校前广场",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 32.457
+          },
+          {
+            "f": 288,
+            "lens_mm": 28.0,
+            "f_stop": 3.5,
+            "eye_xyz": [
+              -4.63,
+              -33.81,
+              1.718
+            ],
+            "ground_surface": "05 总图｜南北主路与校前广场",
+            "above_grade_m": 1.65,
+            "focus_distance_m": 31.002
+          }
+        ]
+      }
+    ],
+    "sun": {
+      "energy": 5.349999904632568,
+      "angle": 0.015009831637144089
+    },
+    "sun_vector": {
+      "elevation_deg": 13.0,
+      "azimuth_deg": 207.0
+    },
+    "glare": {
+      "glare_type": "FOG_GLOW",
+      "quality": "HIGH",
+      "threshold": 1.7999999523162842,
+      "mix": -0.800000011920929,
+      "size": 7
+    },
+    "optics": {
+      "glass_materials": 62,
+      "water_materials": [
+        "砚池 @375845"
+      ]
+    },
+    "finishes": {
+      "material_counts": {
+        "雨后柏油": 3,
+        "水洗面砖": 45,
+        "青石铺装": 20,
+        "林地": 11,
+        "旧木": 52,
+        "池岸湖石": 31,
+        "天然石材": 62
+      },
+      "renderable_building_bevels": 32
+    },
+    "openings": {
+      "count_by_building": [
+        150,
+        140,
+        150,
+        60,
+        88,
+        88,
+        90,
+        72,
+        129
+      ],
+      "tested": 967,
+      "failed": 0
+    },
+    "interior": {
+      "furnished_rooms": 250,
+      "area_lights": 250,
+      "tube_materials": 1,
+      "area_spectrum": [
+        "blackbody"
+      ]
+    },
+    "botany": {
+      "rendered_leaf_graphs": 8,
+      "leaf_materials": 7,
+      "prototype_points": 187302,
+      "fallen_leaf_points": 1272
+    },
+    "south": [
+      {
+        "shot": "S01 · 新民西路 · 校门与文昌苑",
+        "frame": 24,
+        "height_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      },
+      {
+        "shot": "S02 · 铭墙侧面 · 值班室",
+        "frame": 72,
+        "height_m": [
+          1.65,
+          1.6495,
+          1.65
+        ]
+      },
+      {
+        "shot": "S03 · 门内 · 林荫主路",
+        "frame": 120,
+        "height_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      },
+      {
+        "shot": "S04 · 南苑 · 万理澄澈坊",
+        "frame": 168,
+        "height_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      },
+      {
+        "shot": "S05 · 文昌苑 · 食堂与架空廊",
+        "frame": 216,
+        "height_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      },
+      {
+        "shot": "S06 · 濂溪楼 · 智慧英语课程基地",
+        "frame": 264,
+        "height_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      }
+    ],
+    "chengda_study": [
+      {
+        "name": "C01 · 成达楼 · 双柱正门",
+        "above_grade_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      },
+      {
+        "name": "C02 · 科创中心 · 浮雕与挑空门厅",
+        "above_grade_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      },
+      {
+        "name": "C03 · 成达楼 · 四层连廊与草坪",
+        "above_grade_m": [
+          1.65,
+          1.65,
+          1.65
+        ]
+      }
+    ],
+    "photo_revision": {
+      "cloud_spans": {
+        "卵石拱桥与长圆孔栏": {
+          "spans": 12,
+          "clear_probe_rays": 24,
+          "solid_centres": 0,
+          "apertures": 12
+        },
+        "米色条石驳岸": {
+          "spans": 312,
+          "clear_probe_rays": 624,
+          "solid_centres": 184,
+          "apertures": 496
+        }
+      },
+      "raft": {
+        "raft_diameter_m": 5.88,
+        "raft_cells": 249,
+        "raft_plant_clumps": 213
+      },
+      "ashlars": 2564,
+      "reeds": 288,
+      "palms": 14,
+      "campus": {
+        "窗洞直径_m": 2.88,
+        "网架雨篷格": 32,
+        "原位体育馆南门幕墙列": 28,
+        "对称折返梯道": 4,
+        "每梯级数": 18,
+        "字形": "文昌楼爱国勤奋创新体育馆",
+        "构件面数": {
+          "文昌楼西入口 · 圆窗与空间网架雨篷": 2698,
+          "体育馆南入口 · 绿幕墙折返双梯": 8152
+        },
+        "检查机位": {
+          "文昌楼西向圆窗": [
+            [
+              130.05,
+              257.92,
+              2.34
+            ],
+            [
+              149.98,
+              253.55,
+              8.68
+            ]
+          ],
+          "体育馆南面": [
+            [
+              277.31,
+              203.6,
+              2.68
+            ],
+            [
+              277.3,
+              185.6,
+              7.09
+            ]
+          ]
+        }
+      }
+    },
+    "details": [
+      "archive",
+      "archive_eighty",
+      "archive_lattice",
+      "archive_rows",
+      "art_glazing",
+      "art_music",
+      "art_north",
+      "art_studies",
+      "art_wall",
+      "attic",
+      "backboard",
+      "basins",
+      "beast",
+      "bike_vault",
+      "board_walk",
+      "bulletin",
+      "canal_rail",
+      "canal_window",
+      "canopy",
+      "canteen",
+      "cd_activity13",
+      "cd_black_windows",
+      "cd_broom",
+      "cd_exit",
+      "cd_iron",
+      "cd_landing",
+      "cd_office",
+      "cd_open_tile",
+      "cd_passage",
+      "cd_threshold",
+      "cd_understairs",
+      "chengda_cabinets",
+      "chengda_countdown",
+      "chengda_desks",
+      "chengda_timber",
+      "court",
+      "court_parking",
+      "cross_stair",
+      "curve",
+      "dc_court",
+      "dc_porch",
+      "dc_tower",
+      "dc_window",
+      "dining_balcony",
+      "dining_service",
+      "dining_students",
+      "dining_tables",
+      "dual_projectors",
+      "ecology",
+      "enclosed",
+      "english_steps",
+      "exhibit",
+      "gallery",
+      "gate",
+      "grandstand",
+      "green_board",
+      "grove_bank",
+      "grove_steps",
+      "gym",
+      "gym_diamonds",
+      "gym_glass",
+      "gym_stage",
+      "hill_pause",
+      "ink_rock",
+      "lab_benches",
+      "lab_stair",
+      "lab_walk",
+      "laixiu_class",
+      "laixiu_gallery",
+      "laixiu_landing",
+      "laixiu_rear",
+      "lane_gallery",
+      "lane_gym",
+      "lane_service",
+      "lane_tower",
+      "leaf_lamps",
+      "library",
+      "library_entry",
+      "lift",
+      "microscopy",
+      "notice_walk",
+      "old_end",
+      "open_walk",
+      "palm_court",
+      "palm_stair",
+      "pingpong",
+      "plaza_frame",
+      "plaza_grid",
+      "plaza_kong",
+      "pond",
+      "reading_corner",
+      "reading_glass",
+      "rear_motto",
+      "roof_walk",
+      "service_bay",
+      "service_ramp",
+      "side_stair",
+      "side_trike",
+      "sign",
+      "sill_ac",
+      "sill_court",
+      "sill_end",
+      "sill_panel",
+      "sill_red",
+      "sill_steps",
+      "sill_walk",
+      "stele",
+      "steps",
+      "stone",
+      "stone_da",
+      "stone_stair",
+      "stone_wen",
+      "study_hall",
+      "sunken",
+      "theatre",
+      "third_floor",
+      "tile_lobby",
+      "tiles",
+      "trackside",
+      "truss",
+      "vine_walk",
+      "wainscot",
+      "wash_square",
+      "waste_kiosk",
+      "wenchang",
+      "wenchang_302",
+      "wenchang_atrium",
+      "wenchang_round",
+      "wenchang_steps",
+      "west_bow",
+      "west_lane",
+      "west_open",
+      "west_round",
+      "west_three",
+      "west_upper",
+      "west_urns",
+      "wing_glass",
+      "wing_orchard",
+      "wing_side_door",
+      "workroom",
+      "xu_bust",
+      "xu_palms",
+      "xuesi",
+      "xuesi_name",
+      "yard_blue",
+      "yard_booth",
+      "yard_end",
+      "yard_grille",
+      "yard_parking",
+      "yard_utility"
+    ],
+    "v3": {
+      "library_v3_metrics": {
+        "依据": [
+          "P257",
+          "P207"
+        ],
+        "位置": "钟楼南侧，推定",
+        "主体南侧窗洞": 16,
+        "弧形门垛": 2,
+        "门厅开间": 2,
+        "每开间玻璃分格": 5,
+        "雨棚分格": 8
+      },
+      "rooms_v3": {
+        "floor": 3,
+        "rooms": 7,
+        "desks": 245,
+        "doors": 7,
+        "windows": 7,
+        "fans": 14,
+        "boards": 7,
+        "lamps": 10,
+        "stair_flights": 8,
+        "rear_boards": 5,
+        "removed_detail_vertices": 1868
+      },
+      "art_v3": {
+        "origin": [
+          190.42756237797215,
+          295.1617535322334,
+          0.704
+        ],
+        "angle": 8.5,
+        "doors": 6,
+        "music_desks": 6,
+        "signs": 15,
+        "frames": 58,
+        "vertices": 14670
+      },
+      "site_v3_built": {
+        "_west": 1260,
+        "_stand": 8637,
+        "_canopy": 2118,
+        "_racks": 12012,
+        "_border": 7002,
+        "_minigoals": 2044,
+        "_paint": 436,
+        "_entrance": 854,
+        "篮球架": 14,
+        "东西练习门": 4,
+        "旗座中心": [
+          239.02,
+          171.05
+        ],
+        "看台层数": 8,
+        "网架下弦节点": 28,
+        "幕墙开间": 16,
+        "替换旧方柱": 4
+      },
+      "terrace_v3": {
+        "_floor": 3732,
+        "_vents": 624,
+        "_outer": 1416,
+        "_gallery": 4476,
+        "_services": 2200,
+        "_pots": 4038,
+        "_banners": 834,
+        "标语网格": 58
+      },
+      "chengda_class_v3": {
+        "floor": 4,
+        "rooms": 2,
+        "seats": 64,
+        "inverted_chairs": 27,
+        "doors": 4,
+        "glazing": 4,
+        "removed_vertices": 520,
+        "cut_pieces": [
+          3,
+          3,
+          3,
+          3
+        ],
+        "locker_bins": 32,
+        "ceiling_fans": 4,
+        "countdown": "013",
+        "other_reference": "038"
+      },
+      "measured_m": {
+        "xuesi": [
+          0.1812,
+          0.8832,
+          1.0947,
+          0.9884,
+          0.0974,
+          -0.537
+        ],
+        "steps": [
+          -0.533,
+          -0.413,
+          -0.293,
+          -0.173,
+          -0.053,
+          0.067
+        ],
+        "entrance": [
+          0.7046,
+          0.5456,
+          0.3866,
+          0.2276
+        ],
+        "terrace": [
+          11.1,
+          11.196,
+          11.1
+        ]
+      }
+    },
+    "v4": {
+      "modules": {
+        "chengda_extra_v4": {
+          "faces": 29773,
+          "features": {
+            "activity_room": 13,
+            "glazed_doors": 4,
+            "linked_to_campus": false,
+            "student_desks": 36,
+            "suites": 2
+          },
+          "meshes": 54
+        },
+        "chengda_rooms_v4": {
+          "faces": 28849,
+          "features": {
+            "doors_to_terrace": 2,
+            "flights": 8,
+            "office": 1,
+            "office_seats": 4,
+            "original_seats": 160,
+            "removed_vertices": [
+              136,
+              2272,
+              24
+            ],
+            "risers": 88,
+            "shaft_cuts": 4,
+            "slab_layers": 12,
+            "study_rooms": 4,
+            "study_seats": 48,
+            "threshold_cuts": 3
+          },
+          "meshes": 12
+        },
+        "corners_v4": {
+          "faces": 108882,
+          "features": {
+            "clipped_crowns": 4,
+            "linked_to_campus": false,
+            "rocks": 2,
+            "unplaced_units": 4
+          },
+          "meshes": 50
+        },
+        "dacheng_v4": {
+          "faces": 19884,
+          "features": {
+            "balustrade_levels": 4,
+            "court_columns": 11,
+            "notice_cases": 3,
+            "planters": 6,
+            "porch_risers": 3,
+            "portico_bays": 4
+          },
+          "meshes": 11
+        },
+        "dining_v4": {
+          "faces": 101145,
+          "features": {
+            "area_lights": 4,
+            "modelled_seats": 1200,
+            "north_tables": 120,
+            "shells": [
+              1,
+              1
+            ],
+            "south_tables": 60,
+            "windows": 8
+          },
+          "meshes": 194
+        },
+        "garden_v4": {
+          "faces": 58013,
+          "features": {
+            "anniversary": 80,
+            "bust_study": 1,
+            "clerestory": 4,
+            "front_windows": 4,
+            "palms": 4
+          },
+          "meshes": 24
+        },
+        "gym_v4": {
+          "faces": 77470,
+          "features": {
+            "acoustic_panels": 80,
+            "boards": 2,
+            "fixed_seats": 592,
+            "pendants": 32,
+            "stools": 308,
+            "table_tennis": 6
+          },
+          "meshes": 485
+        },
+        "inside_turn_v4": {
+          "faces": 10774,
+          "features": {
+            "lights": 7,
+            "linked_to_campus": false,
+            "units": 2,
+            "views": 3
+          },
+          "meshes": 4
+        },
+        "lanes_v4": {
+          "faces": 47242,
+          "features": {
+            "bridge_bays": 6,
+            "condensers": 98,
+            "linked_to_campus": false,
+            "studies": 3
+          },
+          "meshes": 101
+        },
+        "learning_v4": {
+          "faces": 111762,
+          "features": {
+            "lab_taps": 6,
+            "linked_to_campus": false,
+            "microscopes": 12,
+            "office_desks": 12,
+            "suites": 9
+          },
+          "meshes": 61
+        },
+        "library_side_v4": {
+          "faces": 56849,
+          "features": {
+            "exterior_ac": 16,
+            "facade_openings": 69,
+            "flights": 6,
+            "floors": 4,
+            "young_trees": 17
+          },
+          "meshes": 39
+        },
+        "passages_v4": {
+          "faces": 41090,
+          "features": {
+            "unregistered_spaces": 9
+          },
+          "meshes": 20
+        },
+        "plaza_v4": {
+          "faces": 110070,
+          "features": {
+            "chain_links": 188,
+            "inscription_walls": 2,
+            "rock_groups": 1,
+            "trees_braced": 6
+          },
+          "meshes": 56
+        },
+        "rear_yards_v4": {
+          "faces": 18751,
+          "features": {
+            "bins": 10,
+            "cars": 5,
+            "linked_to_campus": false,
+            "stools": 8,
+            "yards": 3
+          },
+          "meshes": 43
+        },
+        "service_v4": {
+          "faces": 94557,
+          "features": {
+            "backdrop_cut_m2": 598.18,
+            "bins": 8,
+            "garage_scooters": 63,
+            "grade_cuts": 6,
+            "roof_bays": 3,
+            "shed_scooters": 8
+          },
+          "meshes": 87
+        },
+        "side_stair_v4": {
+          "faces": 8415,
+          "features": {
+            "flights": 2,
+            "gables": 5,
+            "landings": 2,
+            "linked_to_campus": false,
+            "steps": 28,
+            "trikes": 1
+          },
+          "meshes": 3
+        },
+        "water_lane_v4": {
+          "faces": 48795,
+          "features": {
+            "arch_spans": 1,
+            "canal_bays": 19,
+            "parked_vehicles": 24,
+            "studies": 2
+          },
+          "meshes": 49
+        },
+        "wenchang_v4": {
+          "faces": 30655,
+          "features": {
+            "area_lights": 4,
+            "levels": 3,
+            "oculi": 2,
+            "office_plate": 302,
+            "placeholder_rooms_removed": 12,
+            "risers": 44,
+            "vases": 4
+          },
+          "meshes": 27
+        },
+        "west_wings_v4": {
+          "faces": 535597,
+          "features": {
+            "curved_risers": 5,
+            "linked_to_campus": false,
+            "round_windows": 11,
+            "steel_risers": 24,
+            "suites": 4,
+            "urns": 2
+          },
+          "meshes": 165
+        },
+        "woodland_v4": {
+          "faces": 58584,
+          "features": {
+            "court_palms": 3,
+            "display_frames": 11,
+            "rest_benches": 2,
+            "stone_calligraphy": 1,
+            "vine_bays": 9
+          },
+          "meshes": 90
+        }
+      },
+      "views": [
+        "archive",
+        "archive_eighty",
+        "archive_lattice",
+        "archive_rows",
+        "attic",
+        "basins",
+        "bike_vault",
+        "board_walk",
+        "bulletin",
+        "canal_rail",
+        "canal_window",
+        "cd_activity13",
+        "cd_black_windows",
+        "cd_broom",
+        "cd_exit",
+        "cd_iron",
+        "cd_landing",
+        "cd_office",
+        "cd_open_tile",
+        "cd_passage",
+        "cd_threshold",
+        "cd_understairs",
+        "court_parking",
+        "cross_stair",
+        "dc_court",
+        "dc_porch",
+        "dc_tower",
+        "dc_window",
+        "dining_balcony",
+        "dining_service",
+        "dining_students",
+        "dining_tables",
+        "dual_projectors",
+        "ecology",
+        "enclosed",
+        "english_steps",
+        "exhibit",
+        "green_board",
+        "grove_bank",
+        "grove_steps",
+        "gym_diamonds",
+        "gym_glass",
+        "gym_stage",
+        "hill_pause",
+        "ink_rock",
+        "lab_benches",
+        "lab_stair",
+        "lab_walk",
+        "lane_gallery",
+        "lane_gym",
+        "lane_service",
+        "lane_tower",
+        "leaf_lamps",
+        "lift",
+        "microscopy",
+        "notice_walk",
+        "old_end",
+        "open_walk",
+        "palm_court",
+        "palm_stair",
+        "pingpong",
+        "plaza_frame",
+        "plaza_grid",
+        "plaza_kong",
+        "reading_corner",
+        "reading_glass",
+        "rear_motto",
+        "roof_walk",
+        "service_bay",
+        "service_ramp",
+        "side_stair",
+        "side_trike",
+        "sill_ac",
+        "sill_court",
+        "sill_end",
+        "sill_panel",
+        "sill_red",
+        "sill_steps",
+        "sill_walk",
+        "stone_da",
+        "stone_stair",
+        "stone_wen",
+        "study_hall",
+        "third_floor",
+        "tile_lobby",
+        "vine_walk",
+        "wainscot",
+        "wash_square",
+        "waste_kiosk",
+        "wenchang_302",
+        "wenchang_atrium",
+        "wenchang_round",
+        "wenchang_steps",
+        "west_bow",
+        "west_lane",
+        "west_open",
+        "west_round",
+        "west_three",
+        "west_upper",
+        "west_urns",
+        "wing_glass",
+        "wing_orchard",
+        "wing_side_door",
+        "workroom",
+        "xu_bust",
+        "xu_palms",
+        "yard_blue",
+        "yard_booth",
+        "yard_end",
+        "yard_grille",
+        "yard_parking",
+        "yard_utility"
+      ],
+      "detached_views": [
+        "archive",
+        "archive_rows",
+        "attic",
+        "basins",
+        "bulletin",
+        "canal_rail",
+        "canal_window",
+        "cd_activity13",
+        "cd_black_windows",
+        "cd_broom",
+        "cd_open_tile",
+        "cd_passage",
+        "cd_understairs",
+        "court_parking",
+        "cross_stair",
+        "dual_projectors",
+        "ecology",
+        "enclosed",
+        "english_steps",
+        "exhibit",
+        "green_board",
+        "grove_bank",
+        "grove_steps",
+        "lab_benches",
+        "lab_stair",
+        "lab_walk",
+        "lane_gallery",
+        "lane_gym",
+        "lane_service",
+        "lane_tower",
+        "leaf_lamps",
+        "lift",
+        "microscopy",
+        "notice_walk",
+        "old_end",
+        "open_walk",
+        "palm_court",
+        "palm_stair",
+        "reading_corner",
+        "reading_glass",
+        "rear_motto",
+        "roof_walk",
+        "side_stair",
+        "side_trike",
+        "sill_ac",
+        "sill_court",
+        "sill_end",
+        "sill_panel",
+        "sill_red",
+        "sill_steps",
+        "sill_walk",
+        "stone_da",
+        "stone_stair",
+        "stone_wen",
+        "study_hall",
+        "third_floor",
+        "tile_lobby",
+        "wainscot",
+        "wash_square",
+        "waste_kiosk",
+        "west_bow",
+        "west_lane",
+        "west_open",
+        "west_round",
+        "west_three",
+        "west_upper",
+        "west_urns",
+        "wing_glass",
+        "wing_orchard",
+        "wing_side_door",
+        "workroom",
+        "xu_bust",
+        "xu_palms",
+        "yard_blue",
+        "yard_booth",
+        "yard_end",
+        "yard_grille",
+        "yard_parking",
+        "yard_utility"
+      ],
+      "camera_clearance_m": 0.39
+    }
+  },
+  "job_id": "danyang-1640-v4",
+  "scene_sha256": "efe3f4f68c970f5569d3690065c9426e849a9c6fa68cca9674c1eaea85996f1f"
+}

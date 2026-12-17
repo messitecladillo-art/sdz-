@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新民西路 138 号 · 旧校区影像导览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f0;color:#203a31;font-family:"Microsoft YaHei",system-ui,sans-serif}body,button{font-size:14px}h1,h2,p,figure{margin:0}button,a{color:inherit;font:inherit}a{text-decoration:none}button{border:0;cursor:pointer;background:none}a:hover{text-decoration:underline}button:focus-visible,a:focus-visible{outline:3px solid #af6b3a;outline-offset:4px}main{width:min(1510px,94vw);margin:auto}header,footer,.bar,.caption{display:flex;align-items:center;justify-content:space-between;gap:16px}header{padding:24px 0 21px;border-bottom:1px solid #a8b2a8}h1,h2{font-family:"Songti SC","SimSun",serif;font-weight:600;letter-spacing:.05em}h1{font-size:clamp(22px,2.5vw,36px)}.meta,footer{color:#64756a;letter-spacing:.08em;font-size:12px}.meta{margin:0 0 7px}header a{font-size:14px;padding:10px 17px;background:#203f34;color:#fff;border-radius:2px;white-space:nowrap}section{display:grid;grid-template-columns:minmax(0,.79fr) minmax(0,1.63fr);gap:3vw;margin:24px 0}aside{position:relative;align-self:start}#map{position:relative;margin:auto;width:100%;max-width:550px}#map img{width:100%;display:block}.pin{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);width:clamp(25px,2.4vw,35px);aspect-ratio:1;border-radius:50%;color:white;font:600 13px Georgia,serif;border:1.5px solid #fff;box-shadow:0 1px 6px #182f2644;background:#21463e}.pin:hover,.pin.on{background:#a54b2c;z-index:3}.pin.on{outline:5px solid #fff8}.pin::after{display:none;content:attr(aria-label);font:13px "Microsoft YaHei",sans-serif;position:absolute;bottom:123%;width:max-content;max-width:185px;color:white;background:#18382e;padding:6px 11px;border-radius:2px}.pin:hover:after,.pin:focus-visible:after{display:block}.bar{padding-top:12px;font-size:12px;color:#4f685c}.bar a{border-bottom:1px solid #829388}article{min-width:0;align-self:start}.frame{background:#e0e3dc;aspect-ratio:1.85;display:grid;place-items:center;overflow:hidden;position:relative}#photo{width:100%;height:100%;object-fit:contain;position:absolute}.frame span{position:absolute;right:12px;bottom:12px;background:#172f28db;color:#fff;font-size:12px;padding:7px 12px}.caption{padding:22px 0 12px}.caption>div{display:flex;align-items:center;gap:10px}#count{color:#985334;font:italic 22px Georgia,serif;padding-right:3px}h2{font-size:clamp(22px,2.2vw,32px)}.step{width:35px;height:35px;border:1px solid #9eaca0;border-radius:50%;font-size:19px;line-height:28px;padding:0}.step:hover,.tab.on{background:#23463c;color:white}#note{line-height:1.85;color:#55665c;font-size:14px;min-height:3.85em;margin-bottom:14px}nav{display:flex;gap:7px;flex-wrap:wrap}.tab{padding:6px 9px;font-size:13px;background:#eaeee6}.tab:hover{box-shadow:inset 0 0 0 1px #49675b}footer{border-top:1px solid #bbc3ba;padding:15px 0 24px;line-height:1.7}
+@media(max-width:780px){main{width:91vw}section{grid-template-columns:1fr;gap:26px;margin-top:16px}aside{order:2}header{padding:18px 0 15px;gap:7px}header a{font-size:12px;padding:9px 10px}h1{font-size:20px}#count{font-size:17px}.caption{padding:15px 0 9px}.caption>div{gap:5px}.step{width:30px;height:30px}h2{font-size:20px}#note{font-size:13px}.pin{width:29px}footer{display:block}.meta{font-size:11px}.tab{font-size:12px}.frame span{font-size:11px;padding:5px 7px;bottom:6px;right:6px}}
+.pin:after{pointer-events:none}
+.pin:nth-of-type(4){margin-left:9px}.pin:nth-of-type(5){margin-left:-9px}.pin:nth-of-type(11){margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="meta">江苏省丹阳高级中学　/　新民西路 138 号</div><h1>走过旧校区</h1></div><a href="index.html">三维漫游　↗</a></header>
+<section>
+<aside><div id="map"><img src="images/plan.jpg" width="2600" height="3250" style="height:auto" alt="省丹中旧校区正投影总图，校门在下方，操场在右上方"></div><div class="bar"><span>点击编号查看对应场景</span><a href="images/plan.jpg" target="_blank">查看无标注总图 ↗</a></div></aside>
+<article>
+<a class="frame" id="large" href="images/gate.jpg" target="_blank"><img id="photo" src="images/gate.jpg" alt="南门"><span>打开原图　↗</span></a>
+<div class="caption"><div><span id="count">01</span><h2 id="title">新民西路南门</h2></div><div><button class="step" id="prev" aria-label="上一站">←</button><button class="step" id="next" aria-label="下一站">→</button></div></div>
+<p id="note" aria-live="polite"></p><nav id="spots" aria-label="各站近景"></nav>
+</article>
+</section>
+<footer><span>旧址外观复原　·　以 2018 至 2021 年影像为主，部分位置与细节为推定。</span><a href="images/aerial.jpg" target="_blank">查看整校鸟瞰图　↗</a></footer>
+</main>
+<script>
+const list=[
+['gate',123,371,'南门','新民西路南门','仰头能看到双塔之间的圆形校徽。门楣下挂着四盏红灯笼，左侧石墙上的校名按老照片描出。檐顶彩旗取自校庆时的布置。'],
+['gatearch',94,337,'牌坊','万里澄澈坊','进校后向西，穿过石坊，可以望见广场上的孔子像。横额从右向左读，柱身还有两行长联。'],
+['garden',64,276,'笔架山','笔架山与读书亭','从山上往北看，长廊把两座读书亭连在一起。树梢外边就是两座石桥和来秀楼的南向外廊。'],
+['lake',98,246,'环青桥','砚池 · 环青桥','从东岸沿水面望向西边，石拱和倒影合成一个圆。桥栏的石雕、岸边的台阶和水里的菖蒲都可以近看。'],
+['bridge',80,247,'锁翠桥畔','锁翠桥畔望向东岸','从西桥桥头回望，另一座桥、木花架和文昌苑高楼沿水面依次展开。'],
+['court',145,215,'来秀楼','来秀楼与跨街廊','沿主路向北走，玻璃连廊跨过车道，两侧楼里的走廊在这里相接。栏杆上方的小格栅也能从桥下看见。'],
+['hall',57,151,'校史馆','校史陈列室','深色瓦屋面下是格扇窗与木门。门脸依据旧址照片，馆舍在食堂以南的具体落位和屋后开窗仍待核实。'],
+['field',205,135,'田径场','操场边的红顶方钟','站在跑道东南弯道看向西侧，香樟上方露出方形钟面和一排蓝窗。升旗台在草坪西侧。'],
+['ball',277,161,'体育馆','体育馆与看台','体育馆赭红色立面正对跑道，英文馆名下方是整排横窗。主席台两侧为阶梯看台，后面可见东侧宿舍。'],
+['south',165,307,'国际部','国际部与文昌苑','玻璃门厅朝向校内主路，南侧一段封闭连廊通向文昌苑。近处的白柱和木色格栅依据正面照片建模。'],
+['dusk',110.8,395.2,'归途','暮光里的校门','回到新民西路，从西侧再看一眼校门。这个视角使用低角度暖色日光，展示同一组石材与树木在暮色里的变化。']];
+const Q=id=>document.getElementById(id);let now=0;
+function show(i){
+ now=(i+list.length)%list.length;let [name,x,y,short,t,note]=list[now];
+ Q('large').href=Q('photo').src='images/'+name+'.jpg';Q('photo').alt=t;Q('title').textContent=t;Q('note').textContent=note;Q('count').textContent=String(now+1).padStart(2,'0');
+ for(const s of ['.pin','.tab'])document.querySelectorAll(s).forEach((b,k)=>{b.classList.toggle('on',k===now);b.setAttribute('aria-pressed',k===now?'true':'false')});
+}
+list.forEach(([name,x,y,short,title],i)=>{
+ let dot=document.createElement('button');dot.textContent=String(i+1).padStart(2,'0');dot.className='pin';dot.setAttribute('aria-label',title);dot.style.left=(50+100*(x-150)/375)+'%';dot.style.top=(50+100*(y-218)/468.75)+'%';dot.onclick=()=>{show(i);if(innerWidth<781)Q('large').scrollIntoView({block:'start'})};Q('map').append(dot);
+ let button=document.createElement('button');button.className='tab';button.textContent=short;button.onclick=()=>show(i);Q('spots').append(button);
+});
+Q('prev').onclick=()=>show(now-1);Q('next').onclick=()=>show(now+1);
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')show(now-1);else if(e.key==='ArrowRight')show(now+1)});show(0);
+</script></body></html>

@@ -1,0 +1,143 @@
+{
+  "schema": "sdz.archviz.v4",
+  "job_id": "danyang-1640-v4",
+  "blender_version": "4.3.2",
+  "engine": "CYCLES",
+  "device": "AUTO",
+  "scene": "campus_1640.blend",
+  "source": "Danyang.blend",
+  "builder": "build_scene.py",
+  "resolution": [
+    1920,
+    1080
+  ],
+  "frame_start": 1,
+  "frame_end": 288,
+  "fps": 24,
+  "verify_frames": [
+    48,
+    144,
+    240
+  ],
+  "encode_mp4": true,
+  "samples": 384,
+  "still_samples": 512,
+  "preview_samples": 12,
+  "preview_resolution": [
+    960,
+    540
+  ],
+  "format": "PNG",
+  "bit_depth": 16,
+  "overwrite": false,
+  "units_per_metre": 1,
+  "look": "AgX - Medium High Contrast",
+  "sun_elevation_deg": 13,
+  "sun_energy": 5.35,
+  "world_strength": 0.355,
+  "exposure": -0.122,
+  "gpu_policy": {
+    "A100": "CUDA",
+    "L4": "OPTIX",
+    "G4": "OPTIX"
+  },
+  "art_time": "16:40",
+  "shots": [
+    {
+      "name": "南门 · 新民西路",
+      "start": 1,
+      "end": 96,
+      "lens_mm": 28,
+      "f_stop": 4
+    },
+    {
+      "name": "砚池 · 东桥",
+      "start": 97,
+      "end": 192,
+      "lens_mm": 50,
+      "f_stop": 3.2
+    },
+    {
+      "name": "来秀楼 · 外廊与晚自习",
+      "start": 193,
+      "end": 288,
+      "lens_mm": 28,
+      "f_stop": 3.5
+    }
+  ],
+  "south_shots": [
+    {
+      "name": "新民西路 · 校门与文昌苑",
+      "start": 1,
+      "end": 48,
+      "lens_mm": 28,
+      "f_stop": 4
+    },
+    {
+      "name": "铭墙侧面 · 值班室",
+      "start": 49,
+      "end": 96,
+      "lens_mm": 28,
+      "f_stop": 3.2
+    },
+    {
+      "name": "门内 · 林荫主路",
+      "start": 97,
+      "end": 144,
+      "lens_mm": 28,
+      "f_stop": 4
+    },
+    {
+      "name": "南苑 · 万理澄澈坊",
+      "start": 145,
+      "end": 192,
+      "lens_mm": 28,
+      "f_stop": 4
+    },
+    {
+      "name": "文昌苑 · 食堂与架空廊",
+      "start": 193,
+      "end": 240,
+      "lens_mm": 28,
+      "f_stop": 4
+    },
+    {
+      "name": "濂溪楼 · 智慧英语课程基地",
+      "start": 241,
+      "end": 288,
+      "lens_mm": 28,
+      "f_stop": 4
+    }
+  ],
+  "south_preview_frames": [
+    24,
+    72,
+    120,
+    168,
+    216,
+    264
+  ],
+  "chengda_shots": [
+    {
+      "name": "成达楼 · 双柱正门",
+      "start": 1,
+      "end": 96,
+      "lens_mm": 16,
+      "f_stop": 4
+    },
+    {
+      "name": "科创中心 · 浮雕与挑空门厅",
+      "start": 97,
+      "end": 192,
+      "lens_mm": 15,
+      "f_stop": 3.5
+    },
+    {
+      "name": "成达楼 · 四层连廊与草坪",
+      "start": 193,
+      "end": 288,
+      "lens_mm": 22,
+      "f_stop": 3.5
+    }
+  ]
+}

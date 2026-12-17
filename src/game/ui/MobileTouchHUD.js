@@ -1,0 +1,205 @@
+/**
+ * SDZGTA 手机/平板 PUBG Mobile 级人体工学多点触控操作系统
+ * - 左半屏动态拇指摇杆（推满外圈自动疾跑）
+ * - 右半屏多指 PointerId 隔离划屏自由瞄准
+ * - 左右双开火键（支持二指/三指同时走位+压枪开火）、开镜 ADS、蹲伏、跳跃、换弹、左右探头
+ * - 进入陆/水/空/天载具后自动变形为对应载具触控布局（油门转向 / 直升机升降 / 穿梭机点火入轨与再入跳伞）
+ */
+export class MobileTouchHUD {
+  constructor(rootEl, handlers = {}) {
+    this.root = rootEl;
+    this.handlers = handlers;
+    this.joy = { x: 0, y: 0, sprint: false };
+    this.firing = false;
+    this.vehicleBtns = { forward: 0, backward: 0, left: 0, right: 0, up: 0, down: 0, boost: 0 };
+
+    this._joyPid = null;
+    this._lookPid = null;
+    this._lookLast = { x: 0, y: 0 };
+    this.enabled = false;
+    this.vehicleDomain = null;
+
+    this._buildDOM();
+    this._bindEvents();
+  }
+
+  _buildDOM() {
+    this.root.innerHTML = `
+      <div class="touch-look-zone" id="touchLookZone"></div>
+      <div class="touch-stick-base" id="touchStickBase">
+        <div class="touch-stick-ring"></div>
+        <div class="touch-stick-nub" id="touchStickNub"></div>
+      </div>
+
+      <!-- 左上三指辅助开火键 + 探头 -->
+      <div class="touch-left-actions" id="touchCombatLeft">
+        <button type="button" class="tbtn tbtn-fire-mini" data-hold="fire">开火</button>
+        <div class="touch-lean-row">
+          <button type="button" class="tbtn tbtn-sm" data-tap="leanLeft">Q左探</button>
+          <button type="button" class="tbtn tbtn-sm" data-tap="leanRight">E右探</button>
+        </div>
+      </div>
+
+      <!-- 右下步战核心战术动作簇 -->
+      <div class="touch-right-actions" id="touchCombatRight">
+        <button type="button" class="tbtn tbtn-ads" data-tap="ads">开镜</button>
+        <button type="button" class="tbtn tbtn-jump" data-tap="jump">跳</button>
+        <button type="button" class="tbtn tbtn-crouch" data-tap="crouch">蹲</button>
+        <button type="button" class="tbtn tbtn-reload" data-tap="reload">换弹</button>
+        <button type="button" class="tbtn tbtn-grenade" data-tap="grenade">投雷</button>
+        <button type="button" class="tbtn tbtn-heal" data-tap="heal">修复</button>
+        <button type="button" class="tbtn tbtn-fire" data-hold="fire">射击</button>
+      </div>
+
+      <!-- 载具专属触控面板（驾驶/飞行/太空时自动替换步战按钮） -->
+      <div class="touch-veh-left" id="touchVehLeft" hidden>
+        <button type="button" class="tbtn tbtn-veh" data-vhold="left">◀ 左转</button>
+        <button type="button" class="tbtn tbtn-veh" data-vhold="right">右转 ▶</button>
+      </div>
+      <div class="touch-veh-right" id="touchVehRight" hidden>
+        <button type="button" class="tbtn tbtn-veh tbtn-accent" data-vhold="forward">加速 ▲</button>
+        <button type="button" class="tbtn tbtn-veh" data-vhold="backward">倒车 ▼</button>
+        <button type="button" class="tbtn tbtn-veh tbtn-air" id="touchVehUp" data-vhold="up">拉升 ↑</button>
+        <button type="button" class="tbtn tbtn-veh tbtn-air" id="touchVehDown" data-vhold="down">下降 ↓</button>
+        <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
+      </div>
+
+      <!-- 上下车 / 视角 / 全屏 悬浮快捷条 -->
+      <div class="touch-context-bar">
+        <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互/乘降 F</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="view">视角 V</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="vehMenu">召唤载具</button>
+      </div>
+    `;
+
+    this.stickBase = this.root.querySelector('#touchStickBase');
+    this.stickNub = this.root.querySelector('#touchStickNub');
+    this.lookZone = this.root.querySelector('#touchLookZone');
+    this.combatLeft = this.root.querySelector('#touchCombatLeft');
+    this.combatRight = this.root.querySelector('#touchCombatRight');
+    this.vehLeft = this.root.querySelector('#touchVehLeft');
+    this.vehRight = this.root.querySelector('#touchVehRight');
+    this.vehUp = this.root.querySelector('#touchVehUp');
+    this.vehDown = this.root.querySelector('#touchVehDown');
+    this.interactBtn = this.root.querySelector('#touchInteractBtn');
+  }
+
+  setEnabled(flag) {
+    this.enabled = !!flag;
+    this.root.hidden = !this.enabled;
+    document.body.classList.toggle('touch-mode', this.enabled);
+  }
+
+  setVehicleDomain(domain) {
+    this.vehicleDomain = domain;
+    const inVeh = !!domain;
+    this.stickBase.hidden = inVeh;
+    this.combatLeft.hidden = inVeh;
+    this.combatRight.hidden = inVeh;
+    this.vehLeft.hidden = !inVeh;
+    this.vehRight.hidden = !inVeh;
+    const isAirOrSpace = domain === 'air' || domain === 'space';
+    this.vehUp.hidden = !isAirOrSpace;
+    this.vehDown.hidden = !isAirOrSpace;
+    this.interactBtn.textContent = inVeh
+      ? (domain === 'space' ? '再入跳伞 F' : '离开载具 F')
+      : '乘降/交互 F';
+    if (!inVeh) {
+      for (const k of Object.keys(this.vehicleBtns)) this.vehicleBtns[k] = 0;
+    }
+  }
+
+  _bindEvents() {
+    // Left Thumbstick
+    const moveStick = (e) => {
+      const r = this.stickBase.getBoundingClientRect();
+      const maxR = r.width * 0.36;
+      const dx = (e.clientX - (r.left + r.width / 2)) / maxR;
+      const dy = (e.clientY - (r.top + r.height / 2)) / maxR;
+      const len = Math.hypot(dx, dy);
+      const clamped = len > 1 ? 1 / len : 1;
+      this.joy.x = dx * clamped;
+      this.joy.y = dy * clamped;
+      this.joy.sprint = len > 0.88 && this.joy.y < -0.35;
+      this.stickNub.style.transform = `translate(${(this.joy.x * maxR).toFixed(1)}px, ${(this.joy.y * maxR).toFixed(1)}px)`;
+    };
+
+    this.stickBase.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this._joyPid = e.pointerId;
+      this.stickBase.setPointerCapture?.(e.pointerId);
+      moveStick(e);
+    });
+    this.stickBase.addEventListener('pointermove', (e) => {
+      if (e.pointerId === this._joyPid) moveStick(e);
+    });
+    const endStick = (e) => {
+      if (e.pointerId !== this._joyPid) return;
+      this._joyPid = null;
+      this.joy.x = 0; this.joy.y = 0; this.joy.sprint = false;
+      this.stickNub.style.transform = '';
+    };
+    this.stickBase.addEventListener('pointerup', endStick);
+    this.stickBase.addEventListener('pointercancel', endStick);
+
+    // Right Free-Touch Aim Zone
+    this.lookZone.addEventListener('pointerdown', (e) => {
+      if (this._lookPid !== null) return;
+      this._lookPid = e.pointerId;
+      this._lookLast.x = e.clientX;
+      this._lookLast.y = e.clientY;
+      this.lookZone.setPointerCapture?.(e.pointerId);
+    });
+    this.lookZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this._lookPid) return;
+      const dx = e.clientX - this._lookLast.x;
+      const dy = e.clientY - this._lookLast.y;
+      this._lookLast.x = e.clientX;
+      this._lookLast.y = e.clientY;
+      this.handlers.onAimDelta?.(dx, dy);
+    });
+    const endLook = (e) => {
+      if (e.pointerId === this._lookPid) this._lookPid = null;
+    };
+    this.lookZone.addEventListener('pointerup', endLook);
+    this.lookZone.addEventListener('pointercancel', endLook);
+
+    // Combat Tap & Hold Buttons
+    this.root.querySelectorAll('[data-tap]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.handlers.onAction?.(btn.dataset.tap);
+      });
+    });
+
+    this.root.querySelectorAll('[data-hold="fire"]').forEach((btn) => {
+      const start = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.firing = true;
+        btn.classList.add('active');
+        this.handlers.onFireStart?.();
+      };
+      const stop = () => {
+        this.firing = false;
+        btn.classList.remove('active');
+      };
+      btn.addEventListener('pointerdown', start);
+      btn.addEventListener('pointerup', stop);
+      btn.addEventListener('pointercancel', stop);
+      btn.addEventListener('pointerleave', stop);
+    });
+
+    // Vehicle Hold Buttons
+    this.root.querySelectorAll('[data-vhold]').forEach((btn) => {
+      const k = btn.dataset.vhold;
+      const on = (e) => { e.preventDefault(); e.stopPropagation(); this.vehicleBtns[k] = 1; btn.classList.add('active'); };
+      const off = () => { this.vehicleBtns[k] = 0; btn.classList.remove('active'); };
+      btn.addEventListener('pointerdown', on);
+      btn.addEventListener('pointerup', off);
+      btn.addEventListener('pointercancel', off);
+      btn.addEventListener('pointerleave', off);
+    });
+  }
+}

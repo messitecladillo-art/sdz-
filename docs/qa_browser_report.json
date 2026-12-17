@@ -1,0 +1,273 @@
+{
+  "ok": true,
+  "gpuRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "desktopSteady": {
+    "gpuRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "fps": 71,
+    "emaMs": 14.05,
+    "dpr": 1,
+    "drawCalls": 621,
+    "triangles": 3468087,
+    "interiorsLoaded": true,
+    "interiorDrawCalls": 107,
+    "portalCuts": 8431,
+    "colliderFaces": 1146055,
+    "mode": "sandbox",
+    "weather": "rain1640",
+    "pos": {
+      "x": -29.12,
+      "y": 0.07,
+      "z": 180.1
+    },
+    "sitePos": {
+      "x": 120.88,
+      "y": 393.1,
+      "z": 0.07
+    },
+    "area": "新民西路 · 南门",
+    "hp": 45,
+    "armor": 71,
+    "kills": 0,
+    "weapon": "qbz191",
+    "ammo": 29,
+    "vehicle": null,
+    "botsAlive": 4,
+    "peersConnected": 0,
+    "wsConnected": true,
+    "touchEnabled": false
+  },
+  "mobileSteady": {
+    "gpuRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "fps": 160,
+    "emaMs": 6.25,
+    "dpr": 1.23,
+    "drawCalls": 741,
+    "triangles": 2998789,
+    "interiorsLoaded": true,
+    "interiorDrawCalls": 107,
+    "portalCuts": 8431,
+    "colliderFaces": 1146055,
+    "mode": "sandbox",
+    "weather": "rain1640",
+    "pos": {
+      "x": -28.5,
+      "y": 0.08,
+      "z": 172
+    },
+    "sitePos": {
+      "x": 121.5,
+      "y": 385,
+      "z": 0.08
+    },
+    "area": "新民西路 · 南门",
+    "hp": 100,
+    "armor": 100,
+    "kills": 0,
+    "weapon": "qbz191",
+    "ammo": 27,
+    "vehicle": null,
+    "botsAlive": 8,
+    "peersConnected": 0,
+    "wsConnected": true,
+    "touchEnabled": true
+  },
+  "browserErrors": [],
+  "screenshotCount": 15,
+  "shots": [
+    {
+      "filename": "01_south_gate_rain1640.png",
+      "desc": "新民西路南门 · 雨后16:40晚晴与战术突击车",
+      "fps": 39,
+      "drawCalls": 850,
+      "triangles": 3408187,
+      "area": "新民西路 · 南门",
+      "sitePos": {
+        "x": 118.2,
+        "y": 396.5,
+        "z": 0.08
+      }
+    },
+    {
+      "filename": "02_yan_pond_boat.png",
+      "desc": "砚池双桥 · 实时池水反射与蛟龙战术快艇",
+      "fps": 34,
+      "drawCalls": 551,
+      "triangles": 3692128,
+      "area": "砚池",
+      "sitePos": {
+        "x": 111.76,
+        "y": 270.7,
+        "z": -1.26
+      }
+    },
+    {
+      "filename": "03_arch_plaza_combat.png",
+      "desc": "万里澄澈坊与孔子广场 · 空投箱与体素数字解构",
+      "fps": 35,
+      "drawCalls": 223,
+      "triangles": 3180087,
+      "area": "孔子广场 · 万里澄澈坊",
+      "sitePos": {
+        "x": 115.9,
+        "y": 341.6,
+        "z": 0.12
+      }
+    },
+    {
+      "filename": "04_laixiu_corridor.png",
+      "desc": "来秀楼折返外梯与跨街连廊实景",
+      "fps": 37,
+      "drawCalls": 416,
+      "triangles": 3008327,
+      "area": "来秀楼",
+      "sitePos": {
+        "x": 147.1,
+        "y": 239.7,
+        "z": 0.07
+      }
+    },
+    {
+      "filename": "05_track_heli_flight.png",
+      "desc": "田径场与钟楼体育馆 · 蜂鸟MH-6战术直升机起飞",
+      "fps": 42,
+      "drawCalls": 432,
+      "triangles": 2646972,
+      "area": "田径场",
+      "sitePos": {
+        "x": 187.96,
+        "y": 173.33,
+        "z": 12.76
+      }
+    },
+    {
+      "filename": "06_space_leo_station.png",
+      "desc": "SDZ-LEO 近地轨道空间站 · 天梭SSTO空天穿梭机",
+      "fps": 71,
+      "drawCalls": 32,
+      "triangles": 4842,
+      "area": "SDZ-LEO · 近地轨道空间站",
+      "sitePos": {
+        "x": 150,
+        "y": 308,
+        "z": 2065
+      }
+    },
+    {
+      "filename": "07_interior_chengda_foyer.png",
+      "desc": "成达楼科创中心三层挑空大厅（铜浮雕/借阅柜/卷铁楼梯）",
+      "fps": 31,
+      "drawCalls": 286,
+      "triangles": 2885420,
+      "area": "成达楼 · 科创中心门厅",
+      "sitePos": {
+        "x": 136.6,
+        "y": 107.84,
+        "z": 0.72
+      }
+    },
+    {
+      "filename": "08_interior_chengda_4f_terrace.png",
+      "desc": "成达楼四层东西双草坪连廊与励志横幅",
+      "fps": 30,
+      "drawCalls": 255,
+      "triangles": 1927751,
+      "area": "成达楼4F · 双草坪连廊",
+      "sitePos": {
+        "x": 111.5,
+        "y": 102.2,
+        "z": 11.22
+      }
+    },
+    {
+      "filename": "09_interior_chengda_013_ads.png",
+      "desc": "成达楼4F高三(013)倒计时教室 · 第一人称红点开镜",
+      "fps": 31,
+      "drawCalls": 153,
+      "triangles": 1763627,
+      "area": "成达楼4F · 高三(013)教室",
+      "sitePos": {
+        "x": 117.2,
+        "y": 96.4,
+        "z": 11.22
+      }
+    },
+    {
+      "filename": "10_interior_wenchang_steps.png",
+      "desc": "文昌楼挑空西厅 · 44级大台阶与青花落地瓶",
+      "fps": 37,
+      "drawCalls": 454,
+      "triangles": 2632255,
+      "area": "文昌楼 · 挑空西厅与大台阶",
+      "sitePos": {
+        "x": 153.75,
+        "y": 253.2,
+        "z": 0.14
+      }
+    },
+    {
+      "filename": "11_interior_canteen_pve.png",
+      "desc": "北苑蓝檐学生食堂二层 · 彩色连排餐桌与L4D2智械狂潮PVE",
+      "fps": 39,
+      "drawCalls": 107,
+      "triangles": 1782201,
+      "area": "学生食堂 · 二层大厅",
+      "sitePos": {
+        "x": 82.8,
+        "y": 119.7,
+        "z": 4.55
+      }
+    },
+    {
+      "filename": "12_pubg_8x_scope_zone.png",
+      "desc": "PUBG 战术竞技 · AWM 8倍密位镜开镜瞄准",
+      "fps": 31,
+      "drawCalls": 139,
+      "triangles": 2927618,
+      "area": "砚池",
+      "sitePos": {
+        "x": 83.3,
+        "y": 239.3,
+        "z": 0.01
+      }
+    },
+    {
+      "filename": "13_pubg_tactical_map.png",
+      "desc": "省丹中数字孪生全校战术大地图与电磁缩圈",
+      "fps": 30,
+      "drawCalls": 138,
+      "triangles": 2927294,
+      "area": "砚池",
+      "sitePos": {
+        "x": 83.3,
+        "y": 239.3,
+        "z": 0.01
+      }
+    },
+    {
+      "filename": "14_multiplayer_peer_sync.png",
+      "desc": "双浏览器实机联机同框 · 远程特勤队友实时同步",
+      "fps": 37,
+      "drawCalls": 592,
+      "triangles": 3536255,
+      "area": "南门林荫道",
+      "sitePos": {
+        "x": 125,
+        "y": 360.8,
+        "z": 0.1
+      }
+    },
+    {
+      "filename": "15_mobile_touch_hud.png",
+      "desc": "手机横屏 844×390 多点触控实战画面（摇杆/双开火/探头/自适应高帧）",
+      "fps": 150,
+      "drawCalls": 741,
+      "triangles": 2998729,
+      "area": "新民西路 · 南门",
+      "sitePos": {
+        "x": 121.5,
+        "y": 385,
+        "z": 0.08
+      }
+    }
+  ]
+}

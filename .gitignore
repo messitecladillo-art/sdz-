@@ -1,0 +1,14 @@
+# Large raw archives & build caches (keep all Git blobs < 45 MB)
+archviz-job.zip
+__pycache__/
+*.pyc
+*.blend1
+*.blend2
+node_modules/
+.cache/
+temp_*/
+dist/*.map
+renders*/
+out/
+.DS_Store
+Thumbs.db

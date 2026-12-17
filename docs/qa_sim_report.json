@@ -1,0 +1,46 @@
+{
+  "passed": 10,
+  "checks": [
+    {
+      "name": "Real 3D campus + v4 interiors loaded (portalCuts=8431, faces=1146055, floors=106890)",
+      "ok": true
+    },
+    {
+      "name": "All 18 campus outdoor & v4 indoor stops spawn cleanly on valid walkable floors",
+      "ok": true
+    },
+    {
+      "name": "Continuous walking from street into Chengda foyer open zone without shell blocking",
+      "ok": true
+    },
+    {
+      "name": "3D DDA World Raycast returns valid surface hits in < 1ms",
+      "ok": true
+    },
+    {
+      "name": "All 5 PUBG weapons fire ballistic projectiles, apply gravity drop, and reload cleanly",
+      "ok": true
+    },
+    {
+      "name": "Combat damage triggers zero-gore Digital Voxel Deconstruction upon bot elimination",
+      "ok": true
+    },
+    {
+      "name": "All 4 vehicle domains (Ground/Water/Air/Space) simulate physically without NaN",
+      "ok": true
+    },
+    {
+      "name": "PUBG Blue-Zone shrinks dynamically & Airdrop crates spawn cleanly",
+      "ok": true
+    },
+    {
+      "name": "L4D2 PVE spawns 3 AI squadmates + Rogue Synth horde + supports squad revive",
+      "ok": true
+    },
+    {
+      "name": "4-client WebSocket multiplayer relay + Gzip mobile asset compression verified",
+      "ok": true
+    }
+  ],
+  "elapsedSec": 2.79
+}

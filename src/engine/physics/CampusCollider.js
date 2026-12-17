@@ -1,0 +1,750 @@
+import * as THREE from 'three';
+import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, isInsideOpenZone, isInPondXZ } from '../CampusCoords.js';
+
+const CELL = 4;
+const RADIUS = 0.28;
+const STEP_HEIGHT = 0.38;
+const STAND_HEAD = 1.68;
+const CROUCH_HEAD = 1.15;
+const DIR_EPS = 1e-7;
+
+const cellKey = (i, j) => i + j * 65536;
+
+// Pre-allocated zero-GC scratch objects
+const _v = new THREE.Vector3();
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _vC = new THREE.Vector3();
+const _e1 = new THREE.Vector3();
+const _e2 = new THREE.Vector3();
+const _pvec = new THREE.Vector3();
+const _tvec = new THREE.Vector3();
+const _qvec = new THREE.Vector3();
+const _localBox = new THREE.Box3();
+const _localMat = new THREE.Matrix4();
+const _clipA = new Float64Array(18);
+const _clipB = new Float64Array(18);
+const _contact = { x: 0, z: 0 };
+
+/**
+ * 门洞与改造区外壳裁剪表（精确世界坐标，同步对应 archviz v3/v4 实拍室内入口）
+ */
+const PORTAL_CUTS = [
+  // 1. 环青桥北端冲突铁栏（沿用源仓库 openEastLanding）
+  {
+    matchName: /环青桥/,
+    matchMat: /^#(?:A19F90|C2C0B1|BEBCAC|C4C0B1|D1CAB9)$/i,
+    minX: -53.58, maxX: -51.12, minZ: 27.35, maxZ: 29.15, minY: -2, maxY: 5,
+  },
+  // 2. 成达楼旧内庭连桥、东门厅门洞、四层南露台门洞（含旧窗框彻底清理）
+  {
+    matchName: /内庭与北楼/,
+    minX: 105.5 - ORIGIN_X, maxX: 140.5 - ORIGIN_X,
+    minZ: 100.05 - ORIGIN_Y, maxZ: 115.65 - ORIGIN_Y,
+    minY: -0.2, maxY: 11.4,
+  },
+  {
+    matchName: /内庭与北楼/,
+    minX: 114.6 - ORIGIN_X, maxX: 131.4 - ORIGIN_X,
+    minZ: 99.4 - ORIGIN_Y, maxZ: 100.9 - ORIGIN_Y,
+    minY: 11.0, maxY: 14.5,
+  },
+  // 3. 文昌楼西门挑空厅（严格对齐 archviz/wenchang_v4.py limit）
+  {
+    matchName: /过街廊与文体楼/,
+    minX: 150.2 - ORIGIN_X, maxX: 169.9 - ORIGIN_X,
+    minZ: 236.4 - ORIGIN_Y, maxZ: 259.65 - ORIGIN_Y,
+    minY: -0.1, maxY: 11.05,
+  },
+  // 4. 北苑学生食堂二层折返梯入口与旧实心二层箱体
+  {
+    matchName: /学生食堂/,
+    minX: 38.0 - ORIGIN_X, maxX: 88.2 - ORIGIN_X,
+    minZ: 107.2 - ORIGIN_Y, maxZ: 132.2 - ORIGIN_Y,
+    minY: 4.42, maxY: 9.8,
+  },
+  // 5. 学思桥南岸旧步道段防 Z-fighting
+  {
+    matchName: /环池步道与花架/,
+    minX: 88.8 - ORIGIN_X, maxX: 93.2 - ORIGIN_X,
+    minZ: 300.6 - ORIGIN_Y, maxZ: 320.2 - ORIGIN_Y,
+    minY: -0.8, maxY: 1.5,
+  },
+];
+
+/**
+ * 在 batchCampus 与物理建树前，对 campus.glb 执行精确门洞三角面裁剪。
+ * 视觉渲染和物理碰撞共享裁剪结果，保证无空气墙、无重面遮挡。
+ */
+export function openTacticalPortals(campusRoot) {
+  campusRoot.updateMatrixWorld(true);
+  let removedTriangles = 0;
+
+  // Remove legacy outdoor courtyard trees/hedges that collide inside the newly opened Chengda Foyer / Wenchang Atrium
+  for (let i = campusRoot.children.length - 1; i >= 0; i--) {
+    const child = campusRoot.children[i];
+    const cname = child.userData?.name || child.name || '';
+    if (/^~?(cam[012]|cedar|willow|gold|hedge)(?:[.\d_]|$)/i.test(cname)) {
+      const sx = child.position.x + ORIGIN_X;
+      const sy = child.position.z + ORIGIN_Y;
+      const inChengda = sx >= 105.5 && sx <= 139.8 && sy >= 99.5 && sy <= 116.0;
+      const inWenchang = sx >= 150.0 && sx <= 170.0 && sy >= 237.0 && sy <= 260.0;
+      if (inChengda || inWenchang) {
+        campusRoot.remove(child);
+        continue;
+      }
+    }
+  }
+
+  for (const owner of campusRoot.children) {
+    const ownerName = owner.userData?.name || owner.name || '';
+    const activeCuts = PORTAL_CUTS.filter((c) => c.matchName.test(ownerName));
+    if (!activeCuts.length) continue;
+
+    owner.traverse((mesh) => {
+      if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+      const matName = mesh.material?.name || '';
+      const meshCuts = activeCuts.filter((c) => !c.matchMat || c.matchMat.test(matName));
+      if (!meshCuts.length) return;
+
+      const geo = mesh.geometry;
+      const pos = geo.attributes.position;
+      const index = geo.index;
+      const count = index ? index.count : pos.count;
+      const xyz = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        _v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        xyz[i * 3] = _v.x;
+        xyz[i * 3 + 1] = _v.y;
+        xyz[i * 3 + 2] = _v.z;
+      }
+
+      const keep = [];
+      let cutCount = 0;
+      for (let j = 0; j < count; j += 3) {
+        const ia = index ? index.getX(j) : j;
+        const ib = index ? index.getX(j + 1) : j + 1;
+        const ic = index ? index.getX(j + 2) : j + 2;
+        const a = ia * 3, b = ib * 3, c = ic * 3;
+        const cx = (xyz[a] + xyz[b] + xyz[c]) / 3;
+        const cy = (xyz[a + 1] + xyz[b + 1] + xyz[c + 1]) / 3;
+        const cz = (xyz[a + 2] + xyz[b + 2] + xyz[c + 2]) / 3;
+
+        let drop = false;
+        for (let k = 0; k < meshCuts.length; k++) {
+          const box = meshCuts[k];
+          if (cx >= box.minX && cx <= box.maxX && cy >= box.minY && cy <= box.maxY && cz >= box.minZ && cz <= box.maxZ) {
+            drop = true;
+            break;
+          }
+        }
+        if (drop) {
+          cutCount++;
+        } else {
+          keep.push(ia, ib, ic);
+        }
+      }
+
+      if (cutCount > 0) {
+        const cloned = geo.clone();
+        cloned.setIndex(keep);
+        mesh.geometry = cloned;
+        removedTriangles += cutCount;
+      }
+    });
+  }
+  return removedTriangles;
+}
+
+function clipAt(input, count, output, level, above) {
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const j = ((i + count - 1) % count) * 3;
+    const k = i * 3;
+    const inside = above ? input[k + 1] >= level : input[k + 1] <= level;
+    const prev = above ? input[j + 1] >= level : input[j + 1] <= level;
+    if (inside !== prev) {
+      const denom = input[k + 1] - input[j + 1];
+      const t = Math.abs(denom) > 1e-9 ? (level - input[j + 1]) / denom : 0;
+      output[n++] = input[j] + t * (input[k] - input[j]);
+      output[n++] = level;
+      output[n++] = input[j + 2] + t * (input[k + 2] - input[j + 2]);
+    }
+    if (inside) {
+      output[n++] = input[k];
+      output[n++] = input[k + 1];
+      output[n++] = input[k + 2];
+    }
+  }
+  return n / 3;
+}
+
+function intersectsBody(face, x, z, bottom, top, radius, contact) {
+  if (
+    x < face.minX - radius || x > face.maxX + radius ||
+    z < face.minZ - radius || z > face.maxZ + radius ||
+    bottom >= face.hi || top <= face.lo
+  ) {
+    return false;
+  }
+  let n = clipAt(face.v, 3, _clipA, bottom, true);
+  if (!n) return false;
+  n = clipAt(_clipA, n, _clipB, top, false);
+  if (!n) return false;
+  let best = Infinity, vx = 0, vz = 0, positive = false, negative = false;
+  for (let i = 0; i < n; i++) {
+    const j = i * 3, k = ((i + 1) % n) * 3;
+    const ex = _clipB[k] - _clipB[j];
+    const ez = _clipB[k + 2] - _clipB[j + 2];
+    const px = x - _clipB[j];
+    const pz = z - _clipB[j + 2];
+    const cross = ex * pz - ez * px;
+    if (cross > 1e-8) positive = true;
+    if (cross < -1e-8) negative = true;
+    const t = Math.max(0, Math.min(1, (px * ex + pz * ez) / (ex * ex + ez * ez || 1)));
+    const dx = px - ex * t;
+    const dz = pz - ez * t;
+    const d = dx * dx + dz * dz;
+    if (d < best) { best = d; vx = dx; vz = dz; }
+  }
+  if (best > radius * radius && (positive === negative || Math.abs(face.ny) < 1e-7)) return false;
+  const len = Math.sqrt(best);
+  if (len > 1e-6) {
+    contact.x = vx / len;
+    contact.z = vz / len;
+  } else {
+    const l = Math.hypot(face.nx, face.nz) || 1;
+    contact.x = face.nx / l;
+    contact.z = face.nz / l;
+  }
+  return true;
+}
+
+function atXZ(face, x, z) {
+  if (x < face.minX - 1e-5 || x > face.maxX + 1e-5 || z < face.minZ - 1e-5 || z > face.maxZ + 1e-5) return null;
+  const v = face.v;
+  const dx = x - v[0], dz = z - v[2];
+  const u = (dx * (v[8] - v[2]) - dz * (v[6] - v[0])) * face.inv;
+  const w = ((v[3] - v[0]) * dz - (v[5] - v[2]) * dx) * face.inv;
+  if (u < -1e-5 || w < -1e-5 || u + w > 1.00001) return null;
+  return v[1] + u * (v[4] - v[1]) + w * (v[7] - v[1]);
+}
+
+function inferSurfaceRole(name, matName) {
+  const s = `${name} ${matName}`;
+  if (/玻璃|glass|@/i.test(s)) return 'glass';
+  if (/砚池|375845|water/i.test(s)) return 'water';
+  if (/草|grass|turf|笔架山|林下/i.test(s)) return 'grass';
+  if (/木|wood|timber|oak|cherry|桌|椅/i.test(s)) return 'wood';
+  if (/铁|钢|铝|steel|iron|metal|车/i.test(s)) return 'metal';
+  if (/田径|跑道|球场/i.test(s)) return 'track';
+  return 'stone';
+}
+
+export class CampusCollider {
+  constructor() {
+    this.cells = new Map();
+    this.templates = new Map();
+    this.samples = [];
+    this.bounds = new THREE.Box3();
+    this.faceCount = 0;
+    this.floorCount = 0;
+    this.wallCount = 0;
+    this.proxyCount = 0;
+    this._rayStamp = 0;
+  }
+
+  _cellAt(x, z) {
+    return this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+  }
+
+  _store(face, category, radius = 0) {
+    const i0 = Math.floor((face.minX - radius) / CELL);
+    const i1 = Math.floor((face.maxX + radius) / CELL);
+    const j0 = Math.floor((face.minZ - radius) / CELL);
+    const j1 = Math.floor((face.maxZ + radius) / CELL);
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const id = cellKey(i, j);
+        let bucket = this.cells.get(id);
+        if (!bucket) {
+          bucket = { floor: [], wall: [], shell: [], proxy: [], ray: [] };
+          this.cells.set(id, bucket);
+        }
+        bucket[category].push(face);
+      }
+    }
+  }
+
+  _addProxy(owner, kind) {
+    const meshes = [];
+    owner.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    if (!meshes.length) return;
+    const id = meshes[0].geometry.uuid;
+    let shape = this.templates.get(id);
+    if (!shape) {
+      const box = new THREE.Box3();
+      const inv = owner.matrixWorld.clone().invert();
+      const trunk = kind === 'tree';
+      for (const mesh of meshes) {
+        if (trunk && mesh !== meshes[0]) continue;
+        const g = mesh.geometry;
+        _localMat.multiplyMatrices(inv, mesh.matrixWorld);
+        if (trunk) {
+          const pos = g.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            _v.fromBufferAttribute(pos, i).applyMatrix4(_localMat);
+            if (_v.y > 0.4 && _v.y < 1.35) box.expandByPoint(_v);
+          }
+        } else {
+          if (!g.boundingBox) g.computeBoundingBox();
+          _localBox.copy(g.boundingBox).applyMatrix4(_localMat);
+          box.union(_localBox);
+        }
+      }
+      if (box.isEmpty()) box.set(new THREE.Vector3(-0.24, 0, -0.24), new THREE.Vector3(0.24, 1, 0.24));
+      shape = { box };
+      this.templates.set(id, shape);
+    }
+    const b = shape.box;
+    const e = owner.matrixWorld.elements;
+    const cx = (b.min.x + b.max.x) * 0.5;
+    const cz = (b.min.z + b.max.z) * 0.5;
+    _v.set(cx, 0, cz).applyMatrix4(owner.matrixWorld);
+    const x = _v.x, z = _v.z;
+    const sx = Math.hypot(e[0], e[2]) || 1;
+    const sz = Math.hypot(e[8], e[10]) || 1;
+    const ux = e[0] / sx, uz = e[2] / sx, vx = e[8] / sz, vz = e[10] / sz;
+    const shrink = kind === 'hedge' ? 0.67 : kind === 'car' ? 0.92 : 0.9;
+    const rx = Math.max(0.08, (b.max.x - b.min.x) * 0.5 * sx * shrink);
+    const rz = Math.max(0.08, (b.max.z - b.min.z) * 0.5 * sz * shrink);
+    const ax = Math.abs(ux) * rx + Math.abs(vx) * rz;
+    const az = Math.abs(uz) * rx + Math.abs(vz) * rz;
+    const base = e[13];
+    const lo = base + (kind === 'tree' ? 0 : b.min.y) * e[5];
+    const hi = kind === 'tree' ? base + 3.5 * e[5] : base + b.max.y * e[5];
+    this._store(
+      { x, z, ux, uz, vx, vz, rx, rz, lo, hi, minX: x - ax, maxX: x + ax, minZ: z - az, maxZ: z + az, round: kind !== 'car', kind },
+      'proxy',
+      RADIUS
+    );
+    this.proxyCount++;
+  }
+
+  _ingestMesh(mesh, ownerName, isInterior = false) {
+    const g = mesh.geometry;
+    const p = g?.attributes?.position;
+    if (!p) return;
+    const matName = mesh.material?.name || '';
+    if (/砚池.*@|@375845/i.test(matName)) return;
+
+    const hill = /林下山径/.test(ownerName);
+    const bridge = /锁翠桥|环青桥|学思桥/.test(ownerName);
+    const summit = /读书亭|山顶读书长廊/.test(ownerName);
+    const road = /总图|田径场|球场|岸线与环山水道|池北扶栏与小径|环池步道|禁停黄格/.test(ownerName);
+    const building = /教学区|北苑|东区|南区|校史陈列室|南门|孔子广场/.test(ownerName);
+    const stair = isInterior || /来秀楼|体育馆与看台|国际部|文昌苑|成达|文昌|食堂|台阶|梯|露台/.test(ownerName);
+    const bridgeFloor = /#c4bba6|#c9c0a8|slab|step/i.test(matName);
+    const summitFloor = /#afa798|#c6bcac|#82856a|#868673|#a4a192|#bcb3a0/i.test(matName);
+    const naturalSlope = hill && /#(?:6b7b47|6e8148|73864e|6a804b|718149)/i.test(matName);
+    const rock = /临水叠石/.test(ownerName);
+    const role = inferSurfaceRole(ownerName, matName);
+    const isMicroProp = mesh.userData?.sdz_tier === 'micro' || /书脊|花束|铁树|单车|吊扇/.test(ownerName);
+
+    const xyz = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      _v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
+      xyz[3 * i] = _v.x;
+      xyz[3 * i + 1] = _v.y;
+      xyz[3 * i + 2] = _v.z;
+    }
+
+    const ids = g.index;
+    const indices = ids?.array;
+    const count = ids?.count ?? p.count;
+
+    for (let i = 0; i < count; i += 3) {
+      const a = (indices ? indices[i] : i) * 3;
+      const b = (indices ? indices[i + 1] : i + 1) * 3;
+      const c = (indices ? indices[i + 2] : i + 2) * 3;
+      const ax = xyz[a], ay = xyz[a + 1], az = xyz[a + 2];
+      const bx = xyz[b], by = xyz[b + 1], bz = xyz[b + 2];
+      const cx = xyz[c], cy = xyz[c + 1], cz = xyz[c + 2];
+
+      const lo = Math.min(ay, by, cy);
+      const hi = Math.max(ay, by, cy);
+      if (hi < -2.0 || lo > 26.0) continue;
+
+      const x1 = bx - ax, y1 = by - ay, z1 = bz - az;
+      const x2 = cx - ax, y2 = cy - ay, z2 = cz - az;
+      const nx = y1 * z2 - z1 * y2;
+      const ny = z1 * x2 - x1 * z2;
+      const nz = x1 * y2 - y1 * x2;
+      const L = Math.hypot(nx, ny, nz);
+      if (L < 1e-6) continue;
+
+      const up = ny / L;
+      const minX = Math.min(ax, bx, cx), maxX = Math.max(ax, bx, cx);
+      const minZ = Math.min(az, bz, cz), maxZ = Math.max(az, bz, cz);
+      const spanX = maxX - minX, spanZ = maxZ - minZ;
+
+      const isFloorCandidate =
+        !rock &&
+        !isMicroProp &&
+        (isInterior
+          ? up > 0.56 && L > 0.002 && lo >= -0.35
+          : (road || hill || (bridge && (bridgeFloor || spanX > 2.2 || spanZ > 2.2)) || (summit && summitFloor) || stair || hi < 0.42 || hi > 9.5) &&
+            (up > 0.56 || (road && hi < 0.35 && Math.abs(up) > 0.97)) &&
+            lo >= -0.25 && L > 0.0012);
+
+      // Rooftops & upper terraces (>9.5m) also act as helicopter / parachute landing floors
+      const isSolidShell = !isInterior && building && Math.abs(up) > 0.97 && L > 0.065;
+      const isWall = !isMicroProp && hi > -0.1 && ((!isFloorCandidate && Math.abs(up) < 0.58) || (up < -0.58 && hi > 0.39 && lo < 18));
+
+      const face = {
+        v: [ax, ay, az, bx, by, bz, cx, cy, cz],
+        minX, maxX, minZ, maxZ, lo, hi,
+        nx, ny, nz,
+        inv: ny ? -1 / ny : 0,
+        naturalSlope,
+        role,
+        rayStamp: 0,
+      };
+      this.faceCount++;
+
+      if (isFloorCandidate) {
+        this._store(face, 'floor');
+        this.floorCount++;
+        this.bounds.expandByPoint(_v.set(ax, ay, az));
+        this.bounds.expandByPoint(_v.set(bx, by, bz));
+        this.bounds.expandByPoint(_v.set(cx, cy, cz));
+        if (!isInterior && L > 3 && road) {
+          this.samples.push([(ax + bx + cx) / 3, (az + bz + cz) / 3]);
+        }
+      }
+      if (isWall) {
+        this._store(face, 'wall', RADIUS);
+        this.wallCount++;
+      }
+      if (isSolidShell) {
+        this._store(face, 'shell');
+      }
+      // Store larger triangles in ray index for ultra-fast bullet & LOS raycasting
+      if ((isFloorCandidate || isWall) && L > 0.004) {
+        this._store(face, 'ray');
+      }
+    }
+  }
+
+  ingestCampus(root) {
+    root.updateMatrixWorld(true);
+    const isCampus = root.children.some((o) => /总图|教学区/.test(o.userData?.name || o.name));
+    for (const owner of root.children) {
+      const name = owner.userData?.name || owner.name || '';
+      const type = /^~?(cam[012]|cedar|willow|gold)(?:[.\d_]|$)/i.test(name)
+        ? 'tree'
+        : /^~?car[0-9]/i.test(name)
+        ? 'car'
+        : /^~?hedge/i.test(name)
+        ? 'hedge'
+        : null;
+      if (type) {
+        this._addProxy(owner, type);
+        continue;
+      }
+      if (isCampus && (/菖蒲芒苇|岸坡低灌|零星荷叶|铭牌|檐顶校庆|四盏红灯笼/.test(name) || !/｜|南门/.test(name))) {
+        continue;
+      }
+      owner.traverse((o) => {
+        if (o.isMesh) this._ingestMesh(o, name, false);
+      });
+    }
+  }
+
+  ingestInteriors(root) {
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const name = o.name || o.parent?.name || 'interior';
+      // Desks, dining tables & bikes become lightweight box proxies rather than thousands of tiny wall triangles
+      if (/课桌|餐桌|单车|自行车|回收车/.test(name)) {
+        this._addProxy(o, 'car');
+        return;
+      }
+      this._ingestMesh(o, name, true);
+    });
+  }
+
+  floorAt(x, z, limit = Infinity, min = -Infinity) {
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return null;
+    let best = -Infinity;
+    const floors = bucket.floor;
+    for (let i = 0; i < floors.length; i++) {
+      const f = floors[i];
+      if (f.naturalSlope && f.hi > limit + 1e-4) {
+        const top = atXZ(f, x, z);
+        if (top !== null && top > limit + 1e-4) return null;
+      }
+      if (f.lo > limit || f.hi < min || f.hi <= best) continue;
+      const y = atXZ(f, x, z);
+      if (y !== null && y <= limit + 1e-4 && y >= min - 1e-4 && y > best) {
+        best = y;
+      }
+    }
+    return best === -Infinity ? null : best;
+  }
+
+  blocked(x, y, z, headHeight = STAND_HEAD, radius = RADIUS) {
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return false; // Allow exploring beyond plinth & high altitude / space
+    _contact.x = 0;
+    _contact.z = 0;
+    const bottom = y + STEP_HEIGHT + 0.02;
+    const top = y + headHeight;
+
+    const proxies = bucket.proxy;
+    for (let i = 0; i < proxies.length; i++) {
+      const p = proxies[i];
+      if (bottom >= p.hi || top <= p.lo) continue;
+      const dx = x - p.x, dz = z - p.z;
+      const u = dx * p.ux + dz * p.uz;
+      const v = dx * p.vx + dz * p.vz;
+      let du, dv;
+      if (p.round) {
+        const ru = p.rx + radius, rv = p.rz + radius;
+        if ((u / ru) ** 2 + (v / rv) ** 2 >= 1) continue;
+        du = u / (ru * ru);
+        dv = v / (rv * rv);
+      } else {
+        du = u - Math.max(-p.rx, Math.min(p.rx, u));
+        dv = v - Math.max(-p.rz, Math.min(p.rz, v));
+        if (du * du + dv * dv >= radius * radius) continue;
+      }
+      const len = Math.hypot(du, dv) || 1;
+      _contact.x = (du * p.ux + dv * p.vx) / len;
+      _contact.z = (du * p.uz + dv * p.vz) / len;
+      return true;
+    }
+
+    const walls = bucket.wall;
+    for (let i = 0; i < walls.length; i++) {
+      if (intersectsBody(walls[i], x, z, bottom, top, radius, _contact)) return true;
+    }
+
+    // Inside explicitly modelled open tactical interiors (Chengda, Wenchang, Canteens),
+    // skip legacy closed-building shell winding check!
+    if (isInsideOpenZone(x, y, z)) return false;
+
+    let winding = 0;
+    const sample = y + 0.88;
+    const shells = bucket.shell;
+    for (let i = 0; i < shells.length; i++) {
+      const f = shells[i];
+      if (f.lo > sample) continue;
+      const h = atXZ(f, x + 0.00019, z + 0.00013);
+      if (h !== null && h < sample) winding += f.ny < 0 ? 1 : -1;
+    }
+    return winding > 0;
+  }
+
+  heightAt(x, z, maxY = Infinity) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const y = this.floorAt(x, z, maxY);
+    if (y !== null && !this.blocked(x, y, z)) return y;
+    // Allow water swimming surface inside Yan Pond
+    if (isInPondXZ(x, z)) return POND_BOUNDS.bedY;
+    return null;
+  }
+
+  spawn(x, z, hintY = null) {
+    if (this.bounds.isEmpty()) return new THREE.Vector3(x, hintY ?? 0.1, z);
+    const maxY = hintY !== null ? hintY + 1.2 : Infinity;
+    let y = this.floorAt(x, z, maxY, hintY !== null ? hintY - 1.5 : -Infinity);
+    if (y !== null && !this.blocked(x, y, z)) return new THREE.Vector3(x, y, z);
+
+    // Search outward spiral near requested hintY
+    for (let r = 0.5; r <= 18; r += 0.5) {
+      const n = Math.ceil((2 * Math.PI * r) / 0.8);
+      for (let i = 0; i < n; i++) {
+        const a = (2 * Math.PI * i) / n;
+        const xx = x + r * Math.cos(a);
+        const zz = z + r * Math.sin(a);
+        y = this.floorAt(xx, zz, maxY, hintY !== null ? hintY - 1.5 : -Infinity);
+        if (y !== null && !this.blocked(xx, y, zz)) return new THREE.Vector3(xx, y, zz);
+      }
+    }
+    // Fallback to ground
+    y = this.heightAt(x, z);
+    return new THREE.Vector3(x, y ?? (hintY ?? 0.12), z);
+  }
+
+  /**
+   * 角色水平移动 + 楼梯攀爬 + 跌落重力检测（零 GC）
+   */
+  moveCharacter(pos, dx, dz, opts = {}) {
+    const head = opts.crouch ? CROUCH_HEAD : STAND_HEAD;
+    const radius = opts.radius ?? RADIUS;
+    const airborne = !!opts.airborne;
+    if (!Number.isFinite(dx) || !Number.isFinite(dz)) return { grounded: !airborne, inWater: false };
+
+    const length = Math.hypot(dx, dz);
+    if (length >= DIR_EPS) {
+      const steps = Math.min(24, Math.ceil(length / 0.19));
+      const sx = dx / steps;
+      const sz = dz / steps;
+
+      const tryStep = (ox, oz) => {
+        const nx = pos.x + ox;
+        const nz = pos.z + oz;
+        if (airborne) {
+          if (this.blocked(nx, pos.y, nz, head, radius)) return false;
+          pos.x = nx;
+          pos.z = nz;
+          return true;
+        }
+        const y = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, pos.y - 0.55);
+        if (y !== null) {
+          if (this.blocked(nx, y, nz, head, radius)) return false;
+          pos.x = nx;
+          pos.y = y;
+          pos.z = nz;
+          return true;
+        }
+        // Check drop off ledge or entering pond water
+        const lowerY = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, -2.0);
+        const inPond = isInPondXZ(nx, nz);
+        if ((lowerY !== null && lowerY < pos.y - 0.55) || inPond) {
+          if (this.blocked(nx, pos.y, nz, head, radius)) return false;
+          pos.x = nx;
+          pos.z = nz;
+          return true;
+        }
+        // Outside campus plinth urban street apron
+        if (!this._cellAt(nx, nz) && Math.abs(nx) < 420 && Math.abs(nz) < 420) {
+          pos.x = nx;
+          pos.z = nz;
+          pos.y = Math.max(-0.78, pos.y);
+          return true;
+        }
+        return false;
+      };
+
+      for (let i = 0; i < steps; i++) {
+        if (tryStep(sx, sz)) continue;
+        const nx = _contact.x, nz = _contact.z;
+        const dot = sx * nx + sz * nz;
+        if (dot < 0 && Math.hypot(sx - nx * dot, sz - nz * dot) > 1e-5 && tryStep(sx - nx * dot, sz - nz * dot)) continue;
+        if (Math.abs(sx) > Math.abs(sz)) {
+          if (Math.abs(sx) > DIR_EPS && tryStep(sx, 0)) continue;
+          if (Math.abs(sz) > DIR_EPS && tryStep(0, sz)) continue;
+        } else {
+          if (Math.abs(sz) > DIR_EPS && tryStep(0, sz)) continue;
+          if (Math.abs(sx) > DIR_EPS && tryStep(sx, 0)) continue;
+        }
+        break;
+      }
+    }
+
+    const inWater = isInPondXZ(pos.x, pos.z) && pos.y < WATER_Y - 0.15;
+    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -2.0);
+    const groundY = supportY !== null ? supportY : isInPondXZ(pos.x, pos.z) ? POND_BOUNDS.bedY : -0.78;
+    const grounded = pos.y <= groundY + 0.06;
+    return { grounded, groundY, inWater };
+  }
+
+  /**
+   * 3D DDA 网格步进射线检测（弹道/悬挂/AI视线共用，零内存分配）
+   */
+  raycastWorld(origin, dir, maxDist = 250, outHit = null) {
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const dx = dir.x, dy = dir.y, dz = dir.z;
+    const stamp = ++this._rayStamp;
+
+    let bestT = maxDist;
+    let hitFace = null;
+
+    // 2D XZ Amanatides-Woo grid traversal across 4m cells
+    let gx = Math.floor(ox / CELL);
+    let gz = Math.floor(oz / CELL);
+    const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+    const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+    const tDeltaX = Math.abs(dx) > 1e-8 ? Math.abs(CELL / dx) : 1e12;
+    const tDeltaZ = Math.abs(dz) > 1e-8 ? Math.abs(CELL / dz) : 1e12;
+    let tMaxX = stepX !== 0 ? ((gx + (stepX > 0 ? 1 : 0)) * CELL - ox) / dx : 1e12;
+    let tMaxZ = stepZ !== 0 ? ((gz + (stepZ > 0 ? 1 : 0)) * CELL - oz) / dz : 1e12;
+
+    let tCurrent = 0;
+    const maxSteps = Math.min(200, Math.ceil(maxDist / CELL) + 4);
+
+    for (let s = 0; s < maxSteps && tCurrent < bestT; s++) {
+      const bucket = this.cells.get(cellKey(gx, gz));
+      if (bucket) {
+        const list = bucket.ray;
+        for (let i = 0; i < list.length; i++) {
+          const f = list[i];
+          if (f.rayStamp === stamp) continue;
+          f.rayStamp = stamp;
+
+          // Quick Möller–Trumbore intersection
+          const fv = f.v;
+          const e1x = fv[3] - fv[0], e1y = fv[4] - fv[1], e1z = fv[5] - fv[2];
+          const e2x = fv[6] - fv[0], e2y = fv[7] - fv[1], e2z = fv[8] - fv[2];
+          const px = dy * e2z - dz * e2y;
+          const py = dz * e2x - dx * e2z;
+          const pz = dx * e2y - dy * e2x;
+          const det = e1x * px + e1y * py + e1z * pz;
+          if (Math.abs(det) < 1e-8) continue;
+          const invDet = 1 / det;
+          const tx = ox - fv[0], ty = oy - fv[1], tz = oz - fv[2];
+          const u = (tx * px + ty * py + tz * pz) * invDet;
+          if (u < 0 || u > 1) continue;
+          const qx = ty * e1z - tz * e1y;
+          const qy = tz * e1x - tx * e1z;
+          const qz = tx * e1y - ty * e1x;
+          const v = (dx * qx + dy * qy + dz * qz) * invDet;
+          if (v < 0 || u + v > 1) continue;
+          const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+          if (t > 0.001 && t < bestT) {
+            bestT = t;
+            hitFace = f;
+          }
+        }
+      }
+
+      if (tMaxX < tMaxZ) {
+        tCurrent = tMaxX;
+        tMaxX += tDeltaX;
+        gx += stepX;
+      } else {
+        tCurrent = tMaxZ;
+        tMaxZ += tDeltaZ;
+        gz += stepZ;
+      }
+    }
+
+    // Also test Yan Pond water plane
+    if (dy < -1e-5 && oy > WATER_Y) {
+      const wt = (WATER_Y - oy) / dy;
+      if (wt > 0.001 && wt < bestT) {
+        const wx = ox + dx * wt;
+        const wz = oz + dz * wt;
+        if (isInPondXZ(wx, wz)) {
+          bestT = wt;
+          hitFace = { nx: 0, ny: 1, nz: 0, role: 'water' };
+        }
+      }
+    }
+
+    if (!hitFace) return null;
+    const hit = outHit || { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+    hit.point.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT);
+    const nlen = Math.hypot(hitFace.nx, hitFace.ny, hitFace.nz) || 1;
+    let nx = hitFace.nx / nlen, ny = hitFace.ny / nlen, nz = hitFace.nz / nlen;
+    if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
+    hit.normal.set(nx, ny, nz);
+    hit.distance = bestT;
+    hit.role = hitFace.role;
+    return hit;
+  }
+}

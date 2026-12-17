@@ -1,0 +1,26 @@
+{
+  "name": "sdzgta",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SDZGTA：基于省丹中数字孪生底座的写实开放世界多人战术沙盒演训游戏（GTA5×PUBG×L4D2 · 桌面+手机全端畅玩）",
+  "scripts": {
+    "setup:assets": "python scripts/restore_assets.py",
+    "build:client": "node scripts/build_client.mjs",
+    "build": "npm run build:client",
+    "start": "node server/index.mjs",
+    "dev": "node scripts/build_client.mjs --watch",
+    "test:sim": "node scripts/qa_headless_sim.mjs",
+    "test:e2e": "node scripts/qa_browser_visual.mjs",
+    "test:all": "npm run build && npm run test:sim && npm run test:e2e",
+    "check:git-size": "node scripts/check_git_size.mjs"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "playwright-core": "^1.49.1"
+  }
+}

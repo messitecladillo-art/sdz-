@@ -1,0 +1,11 @@
+{
+  "name": "SDZGTA · 省丹中数字孪生战术演训场",
+  "short_name": "SDZGTA",
+  "description": "基于江苏省丹阳高级中学实景三维底座的写实开放世界多人战术沙盒演训游戏",
+  "start_url": "/?mode=sandbox",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1118",
+  "theme_color": "#0e1722",
+  "icons": []
+}
