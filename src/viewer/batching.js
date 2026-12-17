@@ -10,7 +10,7 @@ function paintSignature(mesh) {
       Object.keys(g.morphAttributes).length || g.getAttribute('color')) return null;
   return [m.roughness,m.metalness,m.side,m.flatShading,m.emissive.getHexString(),
           m.emissiveIntensity,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits,
-          !!g.index,Object.keys(g.attributes).sort().join(',')].join('/');
+          Object.keys(g.attributes).sort().join(',')].join('/');
 }
 
 function combine(parts, parent) {
@@ -26,14 +26,15 @@ function combine(parts, parent) {
       const mesh=set[0];result.push({geometry:mesh.geometry,material:mesh.material,matrix:mesh===parent?new THREE.Matrix4():mesh.matrix});continue;
     }
     const geometries=set.map(mesh=>{
-      const geometry=mesh.geometry.clone();
+      const base=mesh.geometry;
+      const geometry=base.index?base.toNonIndexed():base.clone();
       if(mesh!==parent) geometry.applyMatrix4(mesh.matrix);
       const rgb=mesh.material.color,colors=new Float32Array(geometry.getAttribute('position').count*3);
       for(let k=0;k<colors.length;k+=3){colors[k]=rgb.r;colors[k+1]=rgb.g;colors[k+2]=rgb.b;}
       geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
       return geometry;
     });
-    const merged=mergeGeometries(geometries);
+    const merged=mergeGeometries(geometries,false);
     for(const g of geometries)g.dispose();
     if(!merged){
       for(const mesh of set)result.push({geometry:mesh.geometry,material:mesh.material,matrix:mesh===parent?new THREE.Matrix4():mesh.matrix});
@@ -81,7 +82,7 @@ export function batchCampus(gltf) {
     const cells=new Map();
     for(const {obj} of nodes){
       const transform=inverseRoot.clone().multiply(obj.matrixWorld),e=transform.elements;
-      const cell=Math.floor(e[12]/75)+','+Math.floor(e[14]/75);
+      const cell=Math.floor(e[12]/125)+','+Math.floor(e[14]/125);
       if(!cells.has(cell))cells.set(cell,[]);
       cells.get(cell).push(transform);obj.removeFromParent();
     }

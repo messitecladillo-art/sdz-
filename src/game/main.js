@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import {
   ORIGIN_X, ORIGIN_Y, WATER_Y, SPACE_STATION_Y, TACTICAL_STOPS,
-  siteToWorld, campusAreaName, isInPondXZ,
+  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS,
 } from '../engine/CampusCoords.js';
 import { CampusWorld } from '../engine/CampusWorld.js';
 import { AtmosphereSystem } from '../engine/render/AtmosphereAndSpace.js';
-import { createPostPipeline, AdaptiveQualityGovernor } from '../engine/render/PerformanceOptimizer.js';
+import { createDeltaPostPipeline, AdaptiveQualityGovernor } from '../engine/render/PerformanceOptimizer.js';
 import { VFXPool } from '../engine/render/VFXPool.js';
 import { ProceduralAudio } from './audio/ProceduralAudio.js';
-import { TacticalAvatar } from './entities/TacticalAvatar.js';
+import { TacticalAvatar, DREAMCORE_OPERATORS, OPERATOR_ORDER } from './entities/TacticalAvatar.js';
 import { WeaponSystem } from './weapons/WeaponSystem.js';
 import { VehicleSystem } from './vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from './ai/BotAndHordeDirector.js';
@@ -24,13 +24,12 @@ const isTouchDevice =
   navigator.maxTouchPoints > 0;
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
-// Register PWA Service Worker for instant mobile repeat loading
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 // =========================================================================
-// 1. Renderer, Scene, Camera & Next-Gen Post-Processing Setup
+// 1. Renderer, Scene, Camera & Delta UE5-Style Post Pipeline Setup
 // =========================================================================
 const canvas = $('view');
 const renderer = new THREE.WebGLRenderer({
@@ -42,7 +41,7 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.96;
+renderer.toneMappingExposure = 0.98;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -53,13 +52,14 @@ const gpuRenderer = dbgExt ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : '
 const isSoftwareGpu = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 6500);
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 7200);
 scene.add(camera);
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
-const postPipeline = !isSoftwareGpu && renderer.extensions.has('EXT_color_buffer_float')
-  ? createPostPipeline(renderer, !isMobile)
-  : null;
+const postPipeline =
+  !isSoftwareGpu && renderer.extensions.has('EXT_color_buffer_float')
+    ? createDeltaPostPipeline(renderer, !isMobile)
+    : null;
 
 const atmosphere = new AtmosphereSystem(scene, renderer, isMobile || isSoftwareGpu);
 const world = new CampusWorld(scene, renderer, atmosphere, isMobile || isSoftwareGpu);
@@ -67,12 +67,15 @@ const vfx = new VFXPool(scene);
 const audio = new ProceduralAudio();
 
 // =========================================================================
-// 2. Player State, Articulated Avatar, CCC & Camera Spring-Arm
+// 2. Player State, Dreamcore Operator Avatar, Body Parts & Skills
 // =========================================================================
+const initialOperator = DREAMCORE_OPERATORS[params.get('op')] ? params.get('op') : 'watcher';
+
 const player = {
   id: 'local',
-  name: params.get('name') || `特勤-${Math.floor(100 + Math.random() * 899)}`,
+  name: params.get('name') || `干员-${Math.floor(100 + Math.random() * 899)}`,
   team: 'alpha',
+  operatorId: initialOperator,
   scale: 1.0,
   pos: siteToWorld(120.88, 393.1, 0.08),
   vel: new THREE.Vector3(),
@@ -82,13 +85,15 @@ const player = {
   maxHp: 100,
   armor: 100,
   maxArmor: 100,
+  parts: { head: 100, chest: 100, armL: 100, armR: 100, legL: 100, legR: 100 },
   alive: true,
   downed: false,
   crouch: false,
-  lean: 0, // -1 left, 0 center, +1 right
+  slideTimer: 0,
+  slideDir: new THREE.Vector3(),
+  lean: 0,
   firstPerson: false,
   ads: false,
-  freeLook: false,
   freeLookYawOffset: 0,
   grounded: true,
   parachute: false,
@@ -98,24 +103,35 @@ const player = {
   stepPhase: 0,
   lastStepHalf: 0,
   damageFlash: 0,
+  skillCd: 0,
+  sonarTimer: 0,
+  sonarRadius: -1,
+  shieldTimer: 0,
 };
 
-const playerAvatar = new TacticalAvatar({ team: 'alpha', role: 'operator', weaponId: 'qbz191' });
+const playerAvatar = new TacticalAvatar({
+  team: 'alpha',
+  role: 'operator',
+  operatorId: player.operatorId,
+  weaponId: 'qbz191',
+});
 playerAvatar.root.position.copy(player.pos);
 scene.add(playerAvatar.root);
 
 let weapons, vehicles, director, net;
 
 // =========================================================================
-// 3. Input & PUBG-Mobile Touch HUD
+// 3. Input, Notices, Loot Drawer & Mobile Touch HUD
 // =========================================================================
 const keys = new Set();
 let mouseDownLeft = false;
 let mouseDownRight = false;
 let dragLook = null;
 let uiPaused = false;
-let selectedMode = params.get('mode') || 'sandbox';
+let selectedMode = params.get('mode') || 'hazard';
 let noticeTimeout = 0;
+let activeLootBox = null;
+let mapZoomMode = 'full'; // 'full' (1.4km) | 'campus'
 
 function showNotice(text, ms = 2600) {
   const el = $('noticeToast');
@@ -143,6 +159,108 @@ function triggerHitMarker(headshot = false) {
   hitMarkerTimer = 0.14;
 }
 
+function setOperator(opId) {
+  if (!DREAMCORE_OPERATORS[opId]) return false;
+  player.operatorId = opId;
+  player.skillCd = 0;
+  player.shieldTimer = 0;
+  playerAvatar.setShieldVisible(false);
+  playerAvatar.setOperator(opId);
+  $('optOperator').value = opId;
+  const op = DREAMCORE_OPERATORS[opId];
+  $('hudOperatorName').textContent = op.shortName;
+  showNotice(`切换梦核干员：${op.name}（X 技能：${op.skillName}）`);
+  return true;
+}
+
+function cycleOperator() {
+  const idx = OPERATOR_ORDER.indexOf(player.operatorId);
+  const next = OPERATOR_ORDER[(idx + 1) % OPERATOR_ORDER.length];
+  setOperator(next);
+}
+
+function triggerTacticalSlide(boostSpeed = 13.5) {
+  if (player.vehicle || !player.grounded || player.downed) return false;
+  player.slideTimer = 0.72;
+  player.crouch = true;
+  player.slideDir.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).normalize();
+  player.vel.x = player.slideDir.x * boostSpeed;
+  player.vel.z = player.slideDir.z * boostSpeed;
+  return true;
+}
+
+function triggerOperatorSkill() {
+  if (!player.alive || player.vehicle) return false;
+  if (player.skillCd > 0) {
+    showNotice(`干员技能充能中（剩余 ${player.skillCd.toFixed(1)}s）`, 1400);
+    return false;
+  }
+  const op = DREAMCORE_OPERATORS[player.operatorId];
+  player.skillCd = op.cooldown;
+
+  if (op.skillId === 'sonar') {
+    player.sonarTimer = 6.5;
+    player.sonarRadius = 1.0;
+    director?.setSonarHighlightAll(true);
+    showNotice('【声呐脉冲】已扫描周边 140m，红框透视敌方干员与高价值梦核物资！', 3200);
+  } else if (op.skillId === 'slide') {
+    triggerTacticalSlide(16.5);
+    showNotice('【外骨骼滑铲】爆发高速突击！', 1800);
+  } else if (op.skillId === 'nanoheal') {
+    vfx.spawnSmokeCloud(player.pos, 10.0, 0x62f5d8);
+    player.hp = Math.min(player.maxHp, player.hp + 60);
+    player.armor = Math.min(player.maxArmor, player.armor + 55);
+    for (const k of Object.keys(player.parts)) player.parts[k] = 100;
+    showNotice('【青花纳米医疗烟】释放！生命、护甲与全部位完整度已大幅恢复！', 2800);
+  } else if (op.skillId === 'shield') {
+    player.shieldTimer = 7.5;
+    playerAvatar.setShieldVisible(true);
+    showNotice('【全息防爆护盾】展开！7.5 秒内抵御 75% 正面弹道伤害！', 2800);
+  }
+  return true;
+}
+
+function closeLootDrawer() {
+  activeLootBox = null;
+  $('lootDrawer').hidden = true;
+}
+
+function renderLootDrawer() {
+  if (!activeLootBox) {
+    $('lootDrawer').hidden = true;
+    return;
+  }
+  $('lootDrawer').hidden = false;
+  $('lootBoxTitle').textContent = activeLootBox.label;
+  $('lootBagTotal').textContent = `当前安全箱估值：₩${director.bagValue.toLocaleString()}`;
+  const grid = $('lootGrid');
+  grid.innerHTML = '';
+  activeLootBox.items.forEach((it, idx) => {
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = `loot-cell r-${it.rarity}`;
+    cell.style.opacity = it.taken ? '0.32' : '1';
+    cell.disabled = it.taken;
+    cell.innerHTML = `<strong>${it.name}</strong><span class="loot-val">₩${it.value.toLocaleString()}</span><span style="color:#9cb0c4;font-size:10px;">${it.taken ? '已入安全箱' : '点击收取'}</span>`;
+    cell.onclick = () => {
+      const taken = director.takeLootItem(activeLootBox, idx);
+      if (taken) {
+        showNotice(`收入安全箱：${taken.name} (+₩${taken.value.toLocaleString()})`, 1800);
+        renderLootDrawer();
+      }
+    };
+    grid.appendChild(cell);
+  });
+}
+
+$('lootTakeAllBtn').onclick = () => {
+  if (!activeLootBox) return;
+  const { gained, count } = director.takeAllFromBox(activeLootBox);
+  if (count > 0) showNotice(`一键搜刮 ${count} 件梦核物资 (+₩${gained.toLocaleString()})！`, 2200);
+  closeLootDrawer();
+};
+$('lootCloseBtn').onclick = closeLootDrawer;
+
 const touchHud = new MobileTouchHUD($('touchHud'), {
   onAimDelta(dx, dy) {
     const sens = player.ads ? 0.0022 : 0.0044;
@@ -157,7 +275,10 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     audio.unlock();
     if (action === 'ads') player.ads = !player.ads;
     else if (action === 'jump') triggerJumpOrParachute();
-    else if (action === 'crouch') player.crouch = !player.crouch;
+    else if (action === 'crouch') {
+      if (touchHud.joy.sprint) triggerTacticalSlide(12.5);
+      else player.crouch = !player.crouch;
+    }
     else if (action === 'reload') weapons?.startReload();
     else if (action === 'grenade') triggerThrowGrenade();
     else if (action === 'heal') triggerUseMedkit();
@@ -165,13 +286,15 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     else if (action === 'leanRight') player.lean = player.lean === 1 ? 0 : 1;
     else if (action === 'view') player.firstPerson = !player.firstPerson;
     else if (action === 'interact') triggerInteract();
+    else if (action === 'skill') triggerOperatorSkill();
+    else if (action === 'inspect') triggerWeaponInspect();
     else if (action === 'vehMenu') toggleModal('vehModal');
   },
 });
 touchHud.setEnabled(isTouchDevice);
 
 // =========================================================================
-// 4. Gameplay Actions (Teleport, Fire, Interact Vehicle, Space Drop, Medkit)
+// 4. Gameplay Actions (Teleport, Fire, Inspect, Interact, Vehicles, Damage)
 // =========================================================================
 function teleportToStop(stopIdOrIndex) {
   const stop = typeof stopIdOrIndex === 'number'
@@ -179,6 +302,7 @@ function teleportToStop(stopIdOrIndex) {
     : TACTICAL_STOPS.find((s) => s.id === stopIdOrIndex);
   if (!stop) return false;
   if (player.vehicle) exitVehicle(false);
+  closeLootDrawer();
   const wpos = siteToWorld(stop.x, stop.y, stop.z);
   const safe = world.collider.spawn(wpos.x, wpos.z, stop.z);
   player.pos.copy(safe);
@@ -193,6 +317,17 @@ function teleportToStop(stopIdOrIndex) {
   return true;
 }
 
+function triggerWeaponInspect() {
+  if (!weapons || player.vehicle) return false;
+  if (!player.firstPerson) {
+    player.firstPerson = true;
+    player.ads = false;
+  }
+  const ok = weapons.startInspect();
+  if (ok) showNotice(`检视写实梦核武器：${weapons.activeDef.name}`, 2400);
+  return ok;
+}
+
 function triggerJumpOrParachute() {
   if (player.vehicle) return;
   if (!player.grounded && player.pos.y > 4.5 && !player.parachute) {
@@ -204,15 +339,17 @@ function triggerJumpOrParachute() {
     player.vel.y = 5.4;
     player.grounded = false;
     player.crouch = false;
+    player.slideTimer = 0;
   }
 }
 
 function triggerUseMedkit() {
-  if (!weapons || weapons.medkits <= 0 || (player.hp >= player.maxHp && player.armor >= player.maxArmor)) return;
+  if (!weapons || weapons.medkits <= 0) return;
   weapons.medkits--;
   player.hp = Math.min(player.maxHp, player.hp + 55);
   player.armor = Math.min(player.maxArmor, player.armor + 50);
-  showNotice(`已使用战术修复包（剩余 ${weapons.medkits}）`);
+  for (const k of Object.keys(player.parts)) player.parts[k] = Math.min(100, player.parts[k] + 65);
+  showNotice(`已使用战术纳米修复包（全部位恢复，剩余 ${weapons.medkits}）`);
 }
 
 function triggerThrowGrenade() {
@@ -226,6 +363,7 @@ function triggerThrowGrenade() {
 
 function enterVehicle(v) {
   if (!v) return;
+  closeLootDrawer();
   player.vehicle = v;
   player.ads = false;
   player.parachute = false;
@@ -256,16 +394,32 @@ function exitVehicle(autoParachute = true) {
 }
 
 function triggerInteract() {
+  if (activeLootBox) {
+    const { gained, count } = director.takeAllFromBox(activeLootBox);
+    if (count > 0) showNotice(`一键收入 ${count} 件物资 (+₩${gained.toLocaleString()})`, 2000);
+    closeLootDrawer();
+    return;
+  }
   if (player.vehicle) {
     exitVehicle(true);
     return;
   }
+  // Priority 1: Hazard Operations Dreamcore Supply Case
+  if (director.mode === 'hazard') {
+    const nearBox = director.findNearestLootBox(player.pos, 4.8);
+    if (nearBox) {
+      activeLootBox = nearBox;
+      renderLootDrawer();
+      return;
+    }
+  }
+  // Priority 2: Nearby Vehicle
   const nearVeh = vehicles.findNearest(player.pos, 8.5);
   if (nearVeh) {
     enterVehicle(nearVeh);
     return;
   }
-  // Check airdrop crates
+  // Priority 3: PUBG Airdrop Crate
   for (const d of director.airdrops) {
     if (!d.looted && player.pos.distanceTo(d.pos) < 4.5) {
       d.looted = true;
@@ -276,7 +430,7 @@ function triggerInteract() {
       return;
     }
   }
-  showNotice('附近无载具或补给箱（按 J 随时召唤四域载具）');
+  showNotice('附近无物资箱或载具（按 J 随时召唤四域载具）');
 }
 
 function deployVehiclePreset(code) {
@@ -289,7 +443,7 @@ function deployVehiclePreset(code) {
     shuttle.yaw = 0;
     enterVehicle(shuttle);
     atmosphere.update(shuttle.pos, 0, true);
-    showNotice('天梭 SSTO 已抵达 SDZ-LEO 近地轨道演训空间站 (2,065m)！按 F 可执行 HALO 再入跳伞');
+    showNotice('天梭 SSTO 已抵达 SDZ-LEO 近地轨道空间站 (2,065m)！按 F 可执行 HALO 再入跳伞');
     return;
   }
   if (code === 'halo_drop') {
@@ -298,13 +452,19 @@ function deployVehiclePreset(code) {
     player.vel.set(0, -4, 0);
     player.parachute = true;
     player.grounded = false;
-    showNotice('已启动 360m 高空 HALO 战术伞降！WASD 控伞落向省丹中任意屋顶');
+    showNotice('已启动 360m 高空 HALO 战术伞降！WASD 控伞落向全图任意屋顶');
     return;
   }
   if (player.vehicle) exitVehicle(false);
   if (code === 'boat') {
     const boat = vehicles.spawn('boat', siteToWorld(112.5, 274.0, WATER_Y), 0.22);
     enterVehicle(boat);
+    return;
+  }
+  if (code === 'boat_lake') {
+    const boat = vehicles.spawn('boat', new THREE.Vector3(-315, WATER_Y, 128), Math.PI * 0.5);
+    enterVehicle(boat);
+    showNotice('已部署至 680m 练湖开阔水域 · 高速快艇就绪！');
     return;
   }
   const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
@@ -316,7 +476,6 @@ function deployVehiclePreset(code) {
 function tryFireLocal() {
   if (!weapons || uiPaused || !player.alive) return;
   if (player.vehicle && (player.vehicle.domain === 'air' || player.vehicle.domain === 'space')) {
-    // Aircraft / Shuttle mounted nose cannon fire!
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
     const muzzle = player.vehicle.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).addScaledVector(dir, 3.8);
@@ -337,29 +496,44 @@ function tryFireLocal() {
   }
 }
 
-function applyPlayerDamage(rawDmg, attackerName, fromPos) {
+function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso') {
   if (!player.alive) return;
+  let dmg = rawDmg;
+  if (player.shieldTimer > 0) dmg *= 0.25; // Energy Riot Shield blocks 75% incoming fire!
   const mit = player.armor > 0 ? 0.62 : 1.0;
-  const dealt = Math.max(2, Math.round(rawDmg * mit));
+  const dealt = Math.max(2, Math.round(dmg * mit));
   if (player.armor > 0) player.armor = Math.max(0, player.armor - Math.round(dealt * 0.5));
   player.hp -= dealt;
   player.damageFlash = 1.0;
+  if (fromPos) director.emitSound(fromPos, 'fire');
+
+  // Update Delta Force Body-Part Integrity Doll
+  if (zone === 'head') player.parts.head = Math.max(10, player.parts.head - dealt * 1.1);
+  else if (zone === 'limb') {
+    const pick = Math.random() < 0.5 ? 'legL' : 'legR';
+    player.parts[pick] = Math.max(10, player.parts[pick] - dealt * 1.2);
+  } else {
+    player.parts.chest = Math.max(10, player.parts.chest - dealt * 0.9);
+    const arm = Math.random() < 0.5 ? 'armL' : 'armR';
+    player.parts[arm] = Math.max(15, player.parts[arm] - dealt * 0.45);
+  }
 
   if (player.hp <= 0) {
     if (director.mode === 'pve' && !player.downed) {
       player.hp = 35;
       player.downed = true;
-      showNotice('战术护甲过载倒地！AI 小队队友正在赶来数字修复救援…', 4000);
+      showNotice('战术护甲过载倒地！AI 梦核队友正在赶来数字修复救援…', 4000);
       return;
     }
     player.hp = 0;
     player.alive = false;
     vfx.spawnDigitalDeconstruct(player.pos, 0x38e8ff);
-    addKillfeed(`${attackerName} [数字解构] ${player.name}`);
-    showNotice('已触发虚拟数字解构退场 · 3 秒后自动重新部署…', 3000);
+    addKillfeed(`${attackerName} [梦核解构] ${player.name}`);
+    showNotice('已触发虚拟梦核解构退场 · 3 秒后自动重新部署…', 3000);
     setTimeout(() => {
       player.hp = 100;
       player.armor = 100;
+      for (const k of Object.keys(player.parts)) player.parts[k] = 100;
       player.alive = true;
       player.downed = false;
       teleportToStop(0);
@@ -368,7 +542,190 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos) {
 }
 
 // =========================================================================
-// 5. Modals, Map Pins, Keyboard & Pointer Lock Listeners
+// 5. Dual-Zoom 1.4km Full-Map Canvas + Delta Force 360° Sound-Wave Compass
+// =========================================================================
+const campusMapImg = new Image();
+campusMapImg.src = '/assets/map.jpg';
+
+const compassCanvas = $('compassCanvas');
+const compassCtx = compassCanvas.getContext('2d');
+
+function drawCompass() {
+  const w = compassCanvas.width, h = compassCanvas.height;
+  compassCtx.clearRect(0, 0, w, h);
+
+  // Heading in degrees (0 = North/-Z, 90 = East/+X, 180 = South/+Z, 270 = West/-X)
+  const headingDeg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
+  const pxPerDeg = 2.6;
+  const labels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+
+  compassCtx.font = 'bold 10px monospace';
+  compassCtx.textAlign = 'center';
+
+  const startDeg = Math.floor(headingDeg - w / (2 * pxPerDeg));
+  const endDeg = Math.ceil(headingDeg + w / (2 * pxPerDeg));
+  for (let d = startDeg; d <= endDeg; d++) {
+    if (d % 5 !== 0) continue;
+    const norm = ((d % 360) + 360) % 360;
+    const x = w * 0.5 + (d - headingDeg) * pxPerDeg;
+    const major = norm % 15 === 0;
+    compassCtx.fillStyle = labels[norm] ? '#38e8ff' : major ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.22)';
+    compassCtx.fillRect(x - 0.5, major ? 15 : 19, 1, major ? 10 : 6);
+    if (labels[norm]) {
+      compassCtx.fillText(labels[norm], x, 13);
+    } else if (norm % 30 === 0) {
+      compassCtx.fillStyle = 'rgba(220,235,248,0.72)';
+      compassCtx.fillText(String(norm), x, 13);
+    }
+  }
+
+  const drawMarker = (wx, wz, color, symbol) => {
+    const ang = Math.atan2(wx - player.pos.x, -(wz - player.pos.z)) * (180 / Math.PI);
+    let diff = ((ang - headingDeg + 540) % 360) - 180;
+    if (Math.abs(diff) > 72) return;
+    const x = w * 0.5 + diff * pxPerDeg;
+    compassCtx.fillStyle = color;
+    compassCtx.font = 'bold 11px sans-serif';
+    compassCtx.fillText(symbol, x, 24);
+  };
+
+  // Directional acoustic sound blips (gunfire chevrons!)
+  if (director) {
+    for (const se of director.soundEvents) {
+      drawMarker(se.x, se.z, se.kind === 'fire' ? '#ff5c38' : '#38e8ff', '▲');
+    }
+    if (director.mode === 'hazard') {
+      for (const ez of director.extractionZones) drawMarker(ez.pos.x, ez.pos.z, '#38f2a8', '✦');
+    } else if (director.mode === 'havoc') {
+      for (const sec of director.sectors) {
+        const col = sec.owner === 'alpha' ? '#38e8ff' : sec.owner === 'bravo' ? '#ff4e38' : '#f8fafc';
+        drawMarker(sec.pos.x, sec.pos.z, col, sec.code);
+      }
+    }
+  }
+}
+
+const fullMapCanvas = $('fullMapCanvas');
+const fullMapCtx = fullMapCanvas.getContext('2d');
+
+function drawFullMapCanvas() {
+  const w = fullMapCanvas.width, h = fullMapCanvas.height;
+  const ctx = fullMapCtx;
+  ctx.fillStyle = '#0d1620';
+  ctx.fillRect(0, 0, w, h);
+
+  const span = mapZoomMode === 'full' ? 1400 : 480; // meters across canvas
+  const toCanvas = (wx, wz) => [((wx + span * 0.5) / span) * w, ((wz + span * 0.5) / span) * h];
+
+  // Outer 1.4km Urban Roads & Lian Lake when in full-map zoom
+  if (mapZoomMode === 'full') {
+    // Lian Lake basin
+    const [lx0, lz0] = toCanvas(LIAN_LAKE_BOUNDS.minX, LIAN_LAKE_BOUNDS.minZ);
+    const [lx1, lz1] = toCanvas(LIAN_LAKE_BOUNDS.maxX, LIAN_LAKE_BOUNDS.maxZ);
+    ctx.fillStyle = '#184452';
+    ctx.fillRect(lx0, lz0, lx1 - lx0, lz1 - lz0);
+    ctx.fillStyle = '#7ad4e6';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('练湖水域', (lx0 + lx1) * 0.5 - 24, (lz0 + lz1) * 0.5);
+
+    // Outer 4-ring arterial avenues
+    ctx.strokeStyle = '#334150';
+    ctx.lineWidth = 7;
+    for (const [ax, az, bx, bz] of [
+      [-660, 214, 660, 214], [-660, 440, 660, 440],
+      [-660, -256, 660, -256], [-660, -480, 660, -480],
+      [248, -630, 248, 630], [485, -610, 485, 610], [-228, -630, -228, 630],
+    ]) {
+      const [x0, y0] = toCanvas(ax, az);
+      const [x1, y1] = toCanvas(bx, bz);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+
+    // District labels
+    ctx.fillStyle = 'rgba(210,226,240,0.65)';
+    ctx.font = '11px sans-serif';
+    for (const [label, wx, wz] of [
+      ['新民西路商业街 · 16:40', -20, 268],
+      ['北环运河货运堆场', -10, -370],
+      ['东环高架停机坪', 365, -20],
+    ]) {
+      const [x, y] = toCanvas(wx, wz);
+      ctx.fillText(label, x - 45, y);
+    }
+  }
+
+  // Authentic Campus Orthographic Map centered accurately inside the 1.4km world!
+  if (campusMapImg.complete && campusMapImg.naturalWidth > 0) {
+    const [cx0, cy0] = toCanvas(-187.5, -230);
+    const [cx1, cy1] = toCanvas(187.5, 238.75);
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    ctx.drawImage(campusMapImg, cx0, cy0, cx1 - cx0, cy1 - cy0);
+    ctx.restore();
+  }
+
+  // Mode overlays: PUBG Blue-Zone, Hazard Extractions & Loot, Havoc A-E Sectors
+  if (director) {
+    if (director.mode === 'pubg') {
+      const [zx, zy] = toCanvas(director.zoneCenter.x, director.zoneCenter.z);
+      const r = (director.zoneRadius / span) * w;
+      ctx.strokeStyle = '#38a6ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(zx, zy, r, 0, Math.PI * 2); ctx.stroke();
+    } else if (director.mode === 'hazard') {
+      for (const lb of director.lootBoxes) {
+        if (lb.opened) continue;
+        const [bx, by] = toCanvas(lb.pos.x, lb.pos.z);
+        ctx.fillStyle = lb.isVault ? '#ffd452' : '#38e8ff';
+        ctx.fillRect(bx - 2.5, by - 2.5, 5, 5);
+      }
+      for (const ez of director.extractionZones) {
+        const [ex, ey] = toCanvas(ez.pos.x, ez.pos.z);
+        ctx.strokeStyle = '#38f2a8';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(ex, ey, 8, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#38f2a8';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('撤', ex - 5, ey + 3.5);
+      }
+    } else if (director.mode === 'havoc') {
+      for (const sec of director.sectors) {
+        const [sx, sy] = toCanvas(sec.pos.x, sec.pos.z);
+        ctx.fillStyle = sec.owner === 'alpha' ? 'rgba(56,232,255,0.88)' : sec.owner === 'bravo' ? 'rgba(255,78,56,0.88)' : 'rgba(200,210,220,0.85)';
+        ctx.beginPath(); ctx.arc(sx, sy, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#071018';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(sec.code, sx - 4, sy + 4);
+      }
+    }
+  }
+
+  // 28 Tactical Stop Pins
+  TACTICAL_STOPS.forEach((s, idx) => {
+    const wx = s.x - ORIGIN_X, wz = s.y - ORIGIN_Y;
+    const [px, py] = toCanvas(wx, wz);
+    if (px < 4 || px > w - 4 || py < 4 || py > h - 4) return;
+    ctx.fillStyle = s.outer ? '#38f2a8' : s.indoor ? '#ffb838' : '#18283b';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(px, py, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = s.outer || s.indoor ? '#091118' : '#ffffff';
+    ctx.font = 'bold 8.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(idx + 1), px, py + 3);
+  });
+  ctx.textAlign = 'left';
+
+  // Live Player Marker
+  const [plx, ply] = toCanvas(player.pos.x, player.pos.z);
+  ctx.fillStyle = '#38e8ff';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(plx, ply, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+// =========================================================================
+// 6. Modals, Map List, Keyboard & Pointer Lock Listeners
 // =========================================================================
 const MODALS = ['mapModal', 'vehModal', 'lobbyModal'];
 function closeAllModals() {
@@ -385,34 +742,60 @@ function toggleModal(id) {
     keys.clear();
     mouseDownLeft = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+    if (id === 'mapModal') drawFullMapCanvas();
   }
 }
 
 function buildMapUI() {
-  const wrap = $('mapCanvasWrap');
   const list = $('stopList');
   TACTICAL_STOPS.forEach((s, idx) => {
-    const leftPct = 50 + (s.x - 150) / 3.75;
-    const topPct = 50 + (s.y - 218) / 4.6875;
-    const pin = document.createElement('button');
-    pin.type = 'button';
-    pin.className = 'map-pin' + (s.indoor ? ' indoor' : '');
-    pin.style.left = `${leftPct}%`;
-    pin.style.top = `${topPct}%`;
-    pin.textContent = String(idx + 1);
-    pin.title = s.name;
-    pin.onclick = () => { teleportToStop(idx); closeAllModals(); };
-    wrap.appendChild(pin);
-
     const item = document.createElement('button');
     item.type = 'button';
-    item.className = 'stop-item';
+    item.className = 'stop-item' + (s.outer ? ' outer' : s.indoor ? ' indoor' : '');
     item.textContent = `${String(idx + 1).padStart(2, '0')} · ${s.name}`;
     item.onclick = () => { teleportToStop(idx); closeAllModals(); };
     list.appendChild(item);
   });
+
+  // Clicking near any pin on the 1.4km tactical canvas teleports straight there!
+  fullMapCanvas.addEventListener('click', (e) => {
+    const rect = fullMapCanvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * fullMapCanvas.width;
+    const cy = ((e.clientY - rect.top) / rect.height) * fullMapCanvas.height;
+    const span = mapZoomMode === 'full' ? 1400 : 480;
+    const wx = (cx / fullMapCanvas.width) * span - span * 0.5;
+    const wz = (cy / fullMapCanvas.height) * span - span * 0.5;
+    // Find nearest tactical stop within 32m, else teleport directly to clicked 1.4km spot!
+    let bestIdx = -1, bestD = 32;
+    TACTICAL_STOPS.forEach((s, idx) => {
+      const d = Math.hypot((s.x - ORIGIN_X) - wx, (s.y - ORIGIN_Y) - wz);
+      if (d < bestD) { bestD = d; bestIdx = idx; }
+    });
+    if (bestIdx >= 0) {
+      teleportToStop(bestIdx);
+    } else {
+      const safe = world.collider.spawn(wx, wz, 2.0);
+      player.pos.copy(safe);
+      player.vel.set(0, 0, 0);
+      showNotice(`空降部署至坐标 (${Math.round(wx)}, ${Math.round(wz)})`);
+    }
+    closeAllModals();
+  });
 }
 buildMapUI();
+
+$('btnMapZoomFull').onclick = () => {
+  mapZoomMode = 'full';
+  $('btnMapZoomFull').classList.add('active');
+  $('btnMapZoomCampus').classList.remove('active');
+  drawFullMapCanvas();
+};
+$('btnMapZoomCampus').onclick = () => {
+  mapZoomMode = 'campus';
+  $('btnMapZoomCampus').classList.add('active');
+  $('btnMapZoomFull').classList.remove('active');
+  drawFullMapCanvas();
+};
 
 $('btnMap').onclick = $('radarBox').onclick = () => toggleModal('mapModal');
 $('closeMapBtn').onclick = closeAllModals;
@@ -420,6 +803,13 @@ $('btnVehMenu').onclick = () => toggleModal('vehModal');
 $('closeVehBtn').onclick = closeAllModals;
 $('btnLobby').onclick = () => toggleModal('lobbyModal');
 $('closeLobbyBtn').onclick = closeAllModals;
+$('btnOperator').onclick = () => cycleOperator();
+$('btnInspect').onclick = () => triggerWeaponInspect();
+$('btnLaser').onclick = () => {
+  const on = weapons?.toggleLaser();
+  $('btnLaser').classList.toggle('active', !!on);
+  showNotice(on ? 'PEQ-15 战术激光：开启' : 'PEQ-15 战术激光：关闭', 1400);
+};
 $('btnWeather').onclick = () => {
   const p = atmosphere.cyclePreset();
   $('btnWeather').textContent = p.label.split(' · ')[0];
@@ -448,10 +838,12 @@ $('applyLobbyBtn').onclick = () => {
   const botN = Number($('optBots').value) || 0;
   const diff = $('optDiff').value;
   const wIdx = Number($('optWeather').value) || 0;
+  const opId = $('optOperator').value;
   const qual = $('optQuality').value;
   const touchOpt = $('optTouch').value;
   const room = $('optRoom').value.trim() || 'sdz-main';
 
+  setOperator(opId);
   atmosphere.applyPreset(wIdx);
   $('btnWeather').textContent = atmosphere.currentPreset.label.split(' · ')[0];
   governor.setMode(qual);
@@ -461,8 +853,17 @@ $('applyLobbyBtn').onclick = () => {
   player.kills = 0;
   player.hp = 100;
   player.armor = 100;
+  for (const k of Object.keys(player.parts)) player.parts[k] = 100;
+  closeLootDrawer();
   closeAllModals();
-  showNotice(`已启动：${selectedMode === 'pubg' ? 'PUBG 战术竞技' : selectedMode === 'pve' ? 'L4D2 智械狂潮 PVE' : 'GTA5 开放世界沙盒'}（${botN} Bots）`);
+  const modeNames = {
+    hazard: '三角洲 · 烽火地带搜打撤',
+    havoc: '三角洲 · 全面战场五区征服',
+    sandbox: 'GTA5 全图开放世界沙盒',
+    pubg: 'PUBG 战术竞技缩圈',
+    pve: 'L4D2 梦核守卫狂潮 PVE',
+  };
+  showNotice(`已启动：${modeNames[selectedMode] || selectedMode}（${botN} Bots）`);
 };
 
 document.querySelectorAll('[data-slot]').forEach((btn) => {
@@ -476,7 +877,11 @@ document.querySelectorAll('[data-slot]').forEach((btn) => {
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   audio.unlock();
-  if (e.code === 'Escape') { toggleModal('lobbyModal'); return; }
+  if (e.code === 'Escape') {
+    if (activeLootBox) { closeLootDrawer(); return; }
+    toggleModal('lobbyModal');
+    return;
+  }
   if (e.code === 'KeyM' && !e.repeat) { toggleModal('mapModal'); return; }
   if (e.code === 'KeyJ' && !e.repeat) { toggleModal('vehModal'); return; }
   if (uiPaused) return;
@@ -484,7 +889,15 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.repeat) return;
   if (e.code === 'Space') { e.preventDefault(); triggerJumpOrParachute(); }
-  else if (e.code === 'KeyC') player.crouch = !player.crouch;
+  else if (e.code === 'KeyC') {
+    const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    if (sprinting && Math.hypot(player.vel.x, player.vel.z) > 4.2) triggerTacticalSlide(13.2);
+    else player.crouch = !player.crouch;
+  }
+  else if (e.code === 'KeyX') triggerOperatorSkill();
+  else if (e.code === 'KeyO') cycleOperator();
+  else if (e.code === 'KeyI') triggerWeaponInspect();
+  else if (e.code === 'KeyU') $('btnLaser').click();
   else if (e.code === 'KeyV') { player.firstPerson = !player.firstPerson; showNotice(player.firstPerson ? '切换：第一人称视角 (1P)' : '切换：第三人称越肩视角 (3P)'); }
   else if (e.code === 'KeyQ') player.lean = player.lean === -1 ? 0 : -1;
   else if (e.code === 'KeyE') player.lean = player.lean === 1 ? 0 : 1;
@@ -566,7 +979,7 @@ window.addEventListener('resize', () => {
 });
 
 // =========================================================================
-// 6. Main Simulation & Rendering Loop
+// 7. Main Simulation & Delta Engine Rendering Loop
 // =========================================================================
 const _camDir = new THREE.Vector3();
 const _camOrigin = new THREE.Vector3();
@@ -577,6 +990,20 @@ let lastWorldStats = { calls: 0, triangles: 0 };
 
 function updatePlayerLocomotion(dt) {
   if (!player.alive) return;
+
+  if (player.skillCd > 0) player.skillCd = Math.max(0, player.skillCd - dt);
+  if (player.shieldTimer > 0) {
+    player.shieldTimer -= dt;
+    if (player.shieldTimer <= 0) playerAvatar.setShieldVisible(false);
+  }
+  if (player.sonarTimer > 0) {
+    player.sonarTimer -= dt;
+    player.sonarRadius = player.sonarRadius < 155 ? player.sonarRadius + dt * 58 : -1;
+    if (player.sonarTimer <= 0) {
+      player.sonarRadius = -1;
+      director?.setSonarHighlightAll(false);
+    }
+  }
 
   if (player.vehicle) {
     const v = player.vehicle;
@@ -595,7 +1022,7 @@ function updatePlayerLocomotion(dt) {
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || !!tb.boost,
       handbrake: keys.has('Space') && v.domain === 'ground',
     };
-    vehicles.update(dt, v, input);
+    vehicles.update(dt, v, input, camera.position);
     player.pos.copy(v.pos);
     player.yaw = v.yaw;
     playerAvatar.root.visible = v.domain === 'water' || v.type === 'heli';
@@ -605,26 +1032,31 @@ function updatePlayerLocomotion(dt) {
     return;
   }
 
-  vehicles.update(dt, null, null);
+  vehicles.update(dt, null, null, camera.position);
 
-  // On-foot movement (Keyboard + Mobile Touch Joystick)
-  const fwdIn = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) - touchHud.joy.y;
-  const latIn = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touchHud.joy.x;
-  const sprinting = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchHud.joy.sprint) && fwdIn > 0.1 && !player.ads && !player.crouch && !player.downed;
-  const moveSpeed = player.downed ? 1.3 : player.parachute ? 11.5 : player.crouch ? 2.45 : player.ads ? 2.8 : sprinting ? 7.35 : 4.25;
+  if (player.slideTimer > 0) {
+    player.slideTimer -= dt;
+    player.vel.x *= Math.max(0, 1 - 1.8 * dt);
+    player.vel.z *= Math.max(0, 1 - 1.8 * dt);
+    if (player.slideTimer <= 0) player.crouch = false;
+  } else {
+    const fwdIn = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) - touchHud.joy.y;
+    const latIn = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touchHud.joy.x;
+    const sprinting = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchHud.joy.sprint) && fwdIn > 0.1 && !player.ads && !player.crouch && !player.downed;
+    const moveSpeed = player.downed ? 1.3 : player.parachute ? 12.0 : player.crouch ? 2.55 : player.ads ? 2.85 : sprinting ? 7.6 : 4.35;
 
-  const mag = Math.hypot(fwdIn, latIn);
-  const norm = mag > 1 ? 1 / mag : 1;
-  const c = Math.cos(player.yaw), s = Math.sin(player.yaw);
-  const targetVx = (latIn * norm * c - fwdIn * norm * s) * moveSpeed;
-  const targetVz = (-latIn * norm * s - fwdIn * norm * c) * moveSpeed;
+    const mag = Math.hypot(fwdIn, latIn);
+    const norm = mag > 1 ? 1 / mag : 1;
+    const c = Math.cos(player.yaw), s = Math.sin(player.yaw);
+    const targetVx = (latIn * norm * c - fwdIn * norm * s) * moveSpeed;
+    const targetVz = (-latIn * norm * s - fwdIn * norm * c) * moveSpeed;
 
-  const accel = player.grounded ? (mag > 0.05 ? 14 : 18) : 3.5;
-  const blend = 1 - Math.exp(-accel * dt);
-  player.vel.x += (targetVx - player.vel.x) * blend;
-  player.vel.z += (targetVz - player.vel.z) * blend;
+    const accel = player.grounded ? (mag > 0.05 ? 14 : 18) : 3.5;
+    const blend = 1 - Math.exp(-accel * dt);
+    player.vel.x += (targetVx - player.vel.x) * blend;
+    player.vel.z += (targetVz - player.vel.z) * blend;
+  }
 
-  // Vertical Gravity & Parachute Terminal Velocity
   if (!player.grounded) {
     const grav = player.parachute ? 3.2 : 12.8;
     player.vel.y -= grav * dt;
@@ -632,7 +1064,7 @@ function updatePlayerLocomotion(dt) {
   }
 
   const res = world.collider.moveCharacter(player.pos, player.vel.x * dt, player.vel.z * dt, {
-    crouch: player.crouch,
+    crouch: player.crouch || player.slideTimer > 0,
     airborne: !player.grounded,
   });
   player.inWater = res.inWater;
@@ -651,7 +1083,7 @@ function updatePlayerLocomotion(dt) {
   }
 
   const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
-  if (player.grounded && horizSpeed > 0.5) {
+  if (player.grounded && horizSpeed > 0.5 && player.slideTimer <= 0) {
     player.stepPhase += horizSpeed * dt * 2.2;
     const half = Math.floor(player.stepPhase / Math.PI);
     if (half !== player.lastStepHalf) {
@@ -660,12 +1092,17 @@ function updatePlayerLocomotion(dt) {
     }
   }
 
+  if (activeLootBox && player.pos.distanceTo(activeLootBox.pos) > 5.5) {
+    closeLootDrawer();
+  }
+
   playerAvatar.root.visible = !player.firstPerson && !player.ads;
   playerAvatar.root.position.copy(player.pos);
   playerAvatar.root.rotation.y = player.yaw;
   playerAvatar.updateAnimation(dt, {
     speed: horizSpeed,
     crouch: player.crouch,
+    sliding: player.slideTimer > 0,
     lean: player.lean,
     pitch: player.pitch,
     parachute: player.parachute,
@@ -679,6 +1116,8 @@ function updateCamera(dt) {
     ? (player.vehicle.domain === 'space' ? 76 : 70)
     : player.ads
     ? def.adsFov
+    : player.slideTimer > 0
+    ? 78
     : player.firstPerson
     ? 72
     : 64;
@@ -705,7 +1144,7 @@ function updateCamera(dt) {
     return;
   }
 
-  const eyeH = player.downed ? 0.55 : player.crouch ? 1.15 : 1.62;
+  const eyeH = player.downed ? 0.55 : player.slideTimer > 0 ? 0.85 : player.crouch ? 1.15 : 1.62;
   const leanOff = player.lean * 0.42;
   const rx = Math.cos(lookYaw), rz = -Math.sin(lookYaw);
 
@@ -717,9 +1156,8 @@ function updateCamera(dt) {
     );
     camera.rotation.set(player.pitch, lookYaw, -player.lean * 0.12, 'YXZ');
   } else {
-    // 3P Over-the-Shoulder spring-arm with zero-clip wall raycast!
     const shoulder = (player.lean === -1 ? -0.58 : 0.58) + leanOff * 0.5;
-    const armDist = player.parachute ? 6.5 : 3.1;
+    const armDist = player.parachute ? 6.5 : 3.05;
     _camOrigin.set(player.pos.x + rx * shoulder, player.pos.y + eyeH + 0.12, player.pos.z + rz * shoulder);
     const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
     _camDir.set(Math.sin(lookYaw) * cp, -sp, Math.cos(lookYaw) * cp).normalize();
@@ -727,6 +1165,23 @@ function updateCamera(dt) {
     const safeDist = hit ? Math.max(0.45, hit.distance - 0.25) : armDist;
     camera.position.copy(_camOrigin).addScaledVector(_camDir, safeDist);
     camera.rotation.set(player.pitch, lookYaw, 0, 'YXZ');
+  }
+}
+
+function updateBodyPartDoll() {
+  const map = {
+    partHead: player.parts.head,
+    partChest: player.parts.chest,
+    partArmL: player.parts.armL,
+    partArmR: player.parts.armR,
+    partLegL: player.parts.legL,
+    partLegR: player.parts.legR,
+  };
+  for (const [id, val] of Object.entries(map)) {
+    const el = $(id);
+    if (!el) continue;
+    el.classList.toggle('warn', val < 70 && val >= 35);
+    el.classList.toggle('crit', val < 35);
   }
 }
 
@@ -740,12 +1195,20 @@ function updateHUD(stats) {
   $('hpVal').textContent = String(Math.round(player.hp));
   $('armorBar').style.width = `${Math.max(0, player.armor)}%`;
   $('armorVal').textContent = String(Math.round(player.armor));
+  updateBodyPartDoll();
+
   $('hudStance').textContent = player.vehicle
     ? `${player.vehicle.spec.name}`
-    : `${player.parachute ? '伞降' : player.crouch ? '蹲姿' : player.inWater ? '涉水' : '站立'} · ${player.firstPerson ? '1P' : '3P'}`;
+    : `${player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '蹲姿' : player.inWater ? '涉水' : '站立'} · ${player.firstPerson ? '1P' : '3P'}`;
 
   const th = weapons.activeThrowable;
-  $('hudThrow').textContent = `${th.name.slice(0, 3)} ×${weapons.throwableCounts[th.id]} | 修复 ×${weapons.medkits}`;
+  $('hudThrow').textContent = `${th.name.slice(0, 2)}×${weapons.throwableCounts[th.id]} · 药×${weapons.medkits}`;
+
+  const op = DREAMCORE_OPERATORS[player.operatorId];
+  $('hudOperatorName').textContent = op.shortName;
+  $('hudSkillStatus').innerHTML = player.skillCd > 0
+    ? `<span style="color:var(--amber)">${player.skillCd.toFixed(0)}s 充能</span>`
+    : `<span class="skill-key">X</span> ${op.skillName.slice(0, 4)}就绪`;
 
   if (player.vehicle) {
     const v = player.vehicle;
@@ -757,58 +1220,75 @@ function updateHUD(stats) {
     const def = weapons.activeDef;
     const st = weapons.activeState;
     $('hudWeaponName').textContent = def.name;
-    $('hudWeaponMeta').textContent = `${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · ${def.optic.toUpperCase()}`;
+    $('hudWeaponMeta').textContent = `${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · ${weapons.laserEnabled ? '激光开(U)' : '激光关(U)'} · 检视(I)`;
     $('hudAmmo').innerHTML = `${st.ammo} <span>/ ${st.reserve}</span>`;
     document.querySelectorAll('[data-slot]').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.slot) === def.slot);
     });
+    $('btnLaser').classList.toggle('active', weapons.laserEnabled);
   }
 
-  // Mode header stats
-  if (director.mode === 'pubg') {
+  // Mode header stats + Havoc Sector Bar + Hazard Extraction Banner
+  $('havocBar').hidden = director.mode !== 'havoc';
+  if (director.mode === 'hazard') {
+    const leftBoxes = director.lootBoxes.filter((b) => !b.opened).length;
+    $('hudModeStats').textContent = `烽火地带 · 资产 ₩${director.bagValue.toLocaleString()} · 物资箱 ${leftBoxes} · 淘汰 ${player.kills}`;
+    if (director.extractActiveZone && !director.hazardExtracted) {
+      const rem = Math.max(0, 10 - director.extractProgress);
+      $('extractBanner').textContent = `绿烟撤离中（${director.extractActiveZone.label}）… ${rem.toFixed(1)}s`;
+      $('extractBanner').hidden = false;
+    } else {
+      $('extractBanner').hidden = true;
+    }
+  } else if (director.mode === 'havoc') {
+    $('extractBanner').hidden = true;
+    $('hudModeStats').textContent = `全面战场 1.4km · 淘汰 ${player.kills}`;
+    $('havocAlphaTkt').textContent = String(director.alphaTickets);
+    $('havocBravoTkt').textContent = String(director.bravoTickets);
+    for (const sec of director.sectors) {
+      const pip = document.querySelector(`[data-sec="${sec.code}"]`);
+      if (pip) {
+        pip.classList.toggle('alpha', sec.owner === 'alpha');
+        pip.classList.toggle('bravo', sec.owner === 'bravo');
+      }
+    }
+  } else if (director.mode === 'pubg') {
+    $('extractBanner').hidden = true;
     const alive = director.bots.filter((b) => b.alive).length + (player.alive ? 1 : 0);
     $('hudModeStats').textContent = `PUBG 缩圈第${director.zonePhase}阶 · 存活 ${alive} · 淘汰 ${player.kills}`;
   } else if (director.mode === 'pve') {
+    $('extractBanner').hidden = true;
     const synths = director.bots.filter((b) => b.alive && b.team === 'synth').length + director.pveRemaining;
-    $('hudModeStats').textContent = `L4D2 智械狂潮 第${director.pveWave}波 · 残余 ${synths} · 淘汰 ${player.kills}`;
+    $('hudModeStats').textContent = `梦核狂潮 第${director.pveWave}波 · 残余 ${synths} · 淘汰 ${player.kills}`;
   } else {
-    $('hudModeStats').textContent = `沙盒演训 · 淘汰 ${player.kills} · 穿环 ${director.ringsCleared}/${director.stuntRings.length}`;
+    $('extractBanner').hidden = true;
+    $('hudModeStats').textContent = `全图沙盒 · 淘汰 ${player.kills} · 穿环 ${director.ringsCleared}/${director.stuntRings.length}`;
   }
   $('hudWanted').textContent = director.wantedLevel > 0 ? '★'.repeat(director.wantedLevel) : '';
 
-  // Interact prompt
+  // Contextual Interact Prompt
+  const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
   const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
-  if (nearVeh && !uiPaused) {
+  if (nearLoot && !activeLootBox && !uiPaused) {
+    $('interactPrompt').textContent = `按 F 搜索：${nearLoot.label}`;
+    $('interactPrompt').hidden = false;
+  } else if (nearVeh && !uiPaused) {
     $('interactPrompt').textContent = `按 F 驾驶：${nearVeh.spec.name}`;
     $('interactPrompt').hidden = false;
   } else {
     $('interactPrompt').hidden = true;
   }
 
-  // Radar & Fullscreen Map Player Dot
+  // Minimap radar shift
   const sx = player.pos.x + ORIGIN_X;
   const sy = player.pos.z + ORIGIN_Y;
-  const ux = 0.5 + (sx - 150) / 375;
-  const uy = 0.5 + (sy - 218) / 468.75;
+  const ux = THREE.MathUtils.clamp(0.5 + (sx - 150) / 375, 0.05, 0.95);
+  const uy = THREE.MathUtils.clamp(0.5 + (sy - 218) / 468.75, 0.05, 0.95);
   $('radarImg').style.transform = `translate(${(-ux * 100).toFixed(2)}%, ${(-uy * 100).toFixed(2)}%)`;
   $('radarPlayer').style.transform = `translate(-50%, -50%) rotate(${((-player.yaw * 180) / Math.PI).toFixed(1)}deg)`;
-  $('mapPlayerDot').style.left = `${(ux * 100).toFixed(2)}%`;
-  $('mapPlayerDot').style.top = `${(uy * 100).toFixed(2)}%`;
 
-  const zRing = $('mapZoneRing');
-  if (director.mode === 'pubg') {
-    const zux = 0.5 + (director.zoneCenter.x + ORIGIN_X - 150) / 375;
-    const zuy = 0.5 + (director.zoneCenter.z + ORIGIN_Y - 218) / 468.75;
-    const radPctW = (director.zoneRadius * 2 / 375) * 100;
-    const radPctH = (director.zoneRadius * 2 / 468.75) * 100;
-    zRing.hidden = false;
-    zRing.style.left = `${(zux * 100).toFixed(2)}%`;
-    zRing.style.top = `${(zuy * 100).toFixed(2)}%`;
-    zRing.style.width = `${radPctW.toFixed(1)}%`;
-    zRing.style.height = `${radPctH.toFixed(1)}%`;
-  } else {
-    zRing.hidden = true;
-  }
+  drawCompass();
+  if (!$('mapModal').hidden) drawFullMapCanvas();
 }
 
 function animate(now) {
@@ -825,13 +1305,14 @@ function animate(now) {
     updateCamera(dt);
 
     const actors = director.getCombatActors(player, net.getRemoteActors());
-    weapons.updateViewModel(dt, player.firstPerson || player.ads, player.ads, Math.hypot(player.vel.x, player.vel.z) > 0.3, Math.hypot(player.vel.x, player.vel.z), !!player.vehicle);
+    const spd = Math.hypot(player.vel.x, player.vel.z);
+    weapons.updateViewModel(dt, player.firstPerson || player.ads, player.ads, spd > 0.3, spd, !!player.vehicle);
     weapons.update(
       dt,
       actors,
       (ev) => {
         if (ev.target.id === 'local') {
-          applyPlayerDamage(ev.rawDamage, ev.attackerId, ev.point);
+          applyPlayerDamage(ev.rawDamage, ev.attackerId, ev.point, ev.zone);
         } else if (ev.target.avatar && ev.target.id.startsWith('bot_')) {
           const res = director.damageBot(ev.target, ev.rawDamage, ev.zone, ev.attackerId, (bot, killerId, head) => {
             if (killerId === 'local') {
@@ -839,14 +1320,13 @@ function animate(now) {
               director.triggerWanted(1, player.pos);
               audio.playHitConfirm(head, true);
             }
-            addKillfeed(`${killerId === 'local' ? player.name : killerId} ${head ? '[爆头解构]' : '[数字解构]'} ${bot.name}`);
+            addKillfeed(`${killerId === 'local' ? player.name : killerId} ${head ? '[爆头解构]' : '[梦核解构]'} ${bot.name}`);
           });
           if (ev.attackerId === 'local') {
             triggerHitMarker(ev.zone === 'head');
             if (!res.eliminated) audio.playHitConfirm(ev.zone === 'head', false);
           }
         } else if (ev.attackerId === 'local') {
-          // Remote multiplayer peer hit!
           triggerHitMarker(ev.zone === 'head');
           audio.playHitConfirm(ev.zone === 'head', false);
           net.sendHit(ev.target.id, ev.rawDamage, ev.zone, ev.weaponId);
@@ -858,7 +1338,7 @@ function animate(now) {
           const dist = a.pos.distanceTo(grenade.pos);
           if (dist < grenade.def.radius) {
             const dmg = grenade.def.damage * (1 - dist / grenade.def.radius);
-            if (a.id === 'local') applyPlayerDamage(dmg * 0.5, '脉冲手雷', grenade.pos);
+            if (a.id === 'local') applyPlayerDamage(dmg * 0.5, '脉冲手雷', grenade.pos, 'torso');
             else if (a.id.startsWith('bot_')) {
               director.damageBot(a, dmg, 'torso', grenade.ownerId, (bot, killerId) => {
                 if (killerId === 'local') player.kills++;
@@ -872,24 +1352,26 @@ function animate(now) {
 
     director.update(dt, player, net.getRemoteActors(), {
       onNotice: showNotice,
-      onZoneDamage: (d) => applyPlayerDamage(d, '电磁演训圈', player.pos),
+      onZoneDamage: (d) => applyPlayerDamage(d, '电磁演训圈', player.pos, 'torso'),
       onAirdropLoot: () => { player.armor = 100; showNotice('空投箱已搜刮：全弹药 + 三级护甲满充！'); },
-      onPlayerDamaged: (d, name, pos) => applyPlayerDamage(d, name, pos),
+      onPlayerDamaged: (d, name, pos, z) => applyPlayerDamage(d, name, pos, z),
       onSquadRevive: (mate) => {
         player.downed = false;
         player.hp = 75;
+        for (const k of Object.keys(player.parts)) player.parts[k] = 100;
         showNotice(`${mate} 已完成战术数字复苏救援！`);
       },
-      onBotEliminated: (bot, killer) => addKillfeed(`${killer} [数字解构] ${bot.name}`),
-      onVictory: (msg) => showNotice(msg, 6000),
+      onBotEliminated: (bot, killer) => addKillfeed(`${killer} [梦核解构] ${bot.name}`),
+      onVictory: (msg) => showNotice(msg, 6500),
     });
 
     net.update(dt, {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,
       yaw: player.yaw, pitch: player.pitch,
-      speed: Math.hypot(player.vel.x, player.vel.z),
+      speed: spd,
       crouch: player.crouch, lean: player.lean, parachute: player.parachute,
-      weaponId: weapons.activeId, vehicleId: player.vehicle?.id || null,
+      weaponId: weapons.activeId, operatorId: player.operatorId,
+      vehicleId: player.vehicle?.id || null,
       hp: player.hp, alive: player.alive, mode: director.mode,
     });
   }
@@ -901,11 +1383,20 @@ function animate(now) {
   }
   if (player.damageFlash > 0) {
     player.damageFlash = Math.max(0, player.damageFlash - dt * 2.8);
-    if (postPipeline) postPipeline.uniforms.uDamageFlash.value = player.damageFlash;
   }
 
   atmosphere.update(camera.position, dt, false);
   world.update(camera, now, dt, governor);
+
+  if (postPipeline) {
+    const preset = atmosphere.currentPreset;
+    postPipeline.uniforms.uDamageFlash.value = player.damageFlash;
+    postPipeline.uniforms.uDreamcore.value = preset.dreamcore ?? 0.72;
+    postPipeline.uniforms.uWetness.value = preset.wetness ?? 0.55;
+    postPipeline.uniforms.uSonarRadius.value = player.sonarRadius;
+    postPipeline.uniforms.uTime.value = now * 0.001;
+    atmosphere.updateSunScreenUniform(camera, postPipeline.uniforms.uSunScreenPos.value);
+  }
 
   let stats;
   if (postPipeline && governor.usePost && camera.position.y < 1400) {
@@ -918,14 +1409,14 @@ function animate(now) {
 
   governor.tick(rawMs, now);
   hudAcc += dt;
-  if (hudAcc >= 0.12) {
+  if (hudAcc >= 0.08) {
     hudAcc = 0;
     updateHUD(stats);
   }
 }
 
 // =========================================================================
-// 7. Boot Sequence + Deterministic QA Hook (window.__SDZGTA__)
+// 8. Boot Sequence + Shader Pre-Warm + Deterministic V2.0 QA Hook
 // =========================================================================
 async function boot() {
   const bar = $('splashBar');
@@ -941,22 +1432,27 @@ async function boot() {
   vehicles.spawnDefaults();
 
   director = new BotAndHordeDirector(scene, world.collider, weapons, vfx, audio);
-  const initBots = params.has('bots') ? Number(params.get('bots')) : 12;
+  const initBots = params.has('bots') ? Number(params.get('bots')) : 14;
   $('optBots').value = String(initBots);
+  $('optOperator').value = player.operatorId;
+  document.querySelectorAll('[data-mode]').forEach((b) => {
+    b.classList.toggle('selected', b.dataset.mode === selectedMode);
+  });
   director.configureMode(selectedMode, initBots, 'standard', player.pos);
 
   net = new MultiplayerClient(scene, {
     onStatus: (s) => { $('hudNet').textContent = s; },
     onRosterChange: (count) => { $('hudNet').textContent = `房间 ${net.roomId} · ${count}人在线`; },
     onRemoteFire: (m) => {
+      const orig = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
       weapons.spawnExternalShot(
-        m.id, 'alpha', m.weaponId,
-        new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z),
+        m.id, 'alpha', m.weaponId, orig,
         new THREE.Vector3(m.dir.x, m.dir.y, m.dir.z),
         camera.position
       );
+      director.emitSound(orig, 'fire');
     },
-    onLocalHit: (m) => applyPlayerDamage(m.damage, m.attackerName || '联机特勤', player.pos),
+    onLocalHit: (m) => applyPlayerDamage(m.damage, m.attackerName || '联机干员', player.pos, m.zone),
     onNotice: showNotice,
   });
   const room = params.get('room') || 'sdz-main';
@@ -964,12 +1460,16 @@ async function boot() {
   net.connect(room, player.name);
 
   teleportToStop(0);
+
+  // Delta UE5-Style Shader Pre-Warm (eliminates first-frame compile hitch!)
+  try { renderer.compile(scene, camera); } catch {}
+
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA)
+  // Expose deterministic QA & visual inspection API (SDZGTA V2.0)
   window.__SDZGTA__ = {
-    version: '1.0.0',
+    version: '2.0.0',
     gpuRenderer,
     isSoftwareGpu,
     isMobile,
@@ -987,12 +1487,40 @@ async function boot() {
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, true);
     },
+    setWorldPose: (wx, wy, wz, yaw = 0, pitch = 0) => {
+      if (player.vehicle) exitVehicle(false);
+      player.pos.set(wx, wy, wz);
+      player.yaw = yaw;
+      player.pitch = pitch;
+      player.vel.set(0, 0, 0);
+      player.grounded = true;
+      player.parachute = false;
+      $('noticeToast').hidden = true;
+      atmosphere.update(player.pos, 0, true);
+    },
     setView: ({ firstPerson, ads, weaponId }) => {
       if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
       if (typeof firstPerson === 'boolean') player.firstPerson = firstPerson;
       if (typeof ads === 'boolean') player.ads = ads;
     },
-    setMode: (mode, botN = 12) => {
+    setOperator: (opId) => setOperator(opId),
+    triggerSkill: () => { player.skillCd = 0; return triggerOperatorSkill(); },
+    triggerInspect: () => triggerWeaponInspect(),
+    toggleLaser: () => weapons.toggleLaser(),
+    openNearestLoot: () => {
+      const box = director.findNearestLootBox(player.pos, 40) || director.lootBoxes[0];
+      if (!box) return false;
+      activeLootBox = box;
+      renderLootDrawer();
+      return true;
+    },
+    takeAllLoot: () => {
+      if (!activeLootBox) return { gained: 0, count: 0 };
+      const r = director.takeAllFromBox(activeLootBox);
+      closeLootDrawer();
+      return r;
+    },
+    setMode: (mode, botN = 14) => {
       selectedMode = mode;
       director.configureMode(mode, botN, 'standard', player.pos);
     },
@@ -1005,8 +1533,8 @@ async function boot() {
     exitVehicle: () => exitVehicle(true),
     fire: () => tryFireLocal(),
     throwGrenade: () => triggerThrowGrenade(),
-    toggleMap: () => toggleModal('mapModal'),
-    closeModals: () => closeAllModals(),
+    toggleMap: (zoom = 'full') => { mapZoomMode = zoom; toggleModal('mapModal'); },
+    closeModals: () => { closeAllModals(); closeLootDrawer(); },
     triggerDemoDeconstruct: () => {
       const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
       const p = player.pos.clone().addScaledVector(fwd, 5.5);
@@ -1014,6 +1542,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
+      version: '2.0.0',
       gpuRenderer,
       fps: governor.fps,
       emaMs: Number(governor.emaMs.toFixed(2)),
@@ -1021,11 +1550,19 @@ async function boot() {
       drawCalls: lastWorldStats.calls,
       triangles: lastWorldStats.triangles,
       interiorsLoaded: world.interiorsLoaded,
+      sectorsLoaded: world.stats.sectorsLoaded,
       interiorDrawCalls: world.stats.interiorDrawCalls,
+      outerBuildings: world.stats.outerBuildings,
       portalCuts: world.stats.portalCuts,
       colliderFaces: world.collider.faceCount,
       mode: director.mode,
       weather: atmosphere.currentPreset.id,
+      operatorId: player.operatorId,
+      bagValue: director.bagValue,
+      lootBoxesTotal: director.lootBoxes.length,
+      extractionZones: director.extractionZones.length,
+      havocSectors: director.sectors.map((s) => ({ code: s.code, owner: s.owner })),
+      havocTickets: { alpha: director.alphaTickets, bravo: director.bravoTickets },
       pos: { x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2) },
       sitePos: { x: +(player.pos.x + ORIGIN_X).toFixed(2), y: +(player.pos.z + ORIGIN_Y).toFixed(2), z: +player.pos.y.toFixed(2) },
       area: campusAreaName(player.pos.x, player.pos.y, player.pos.z),
@@ -1034,6 +1571,8 @@ async function boot() {
       kills: player.kills,
       weapon: weapons.activeId,
       ammo: weapons.activeState.ammo,
+      laserEnabled: weapons.laserEnabled,
+      inspecting: weapons.inspectTimer > 0,
       vehicle: player.vehicle?.type || null,
       botsAlive: director.bots.filter((b) => b.alive).length,
       peersConnected: net.peers.size,
@@ -1046,6 +1585,6 @@ async function boot() {
 }
 
 boot().catch((err) => {
-  console.error('[SDZGTA] Boot failed:', err);
+  console.error('[SDZGTA V2.0] Boot failed:', err);
   $('splashMsg').textContent = `启动失败：${err.message}`;
 });

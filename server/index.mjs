@@ -156,13 +156,13 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         yaw: 0, pitch: 0,
         speed: 0, crouch: false,
         weaponId: 'qbz191',
+        operatorId: 'watcher',
         vehicleId: null,
         hp: 100, armor: 100, alive: true,
       },
     };
     members.set(clientId, entry);
 
-    // Send welcome snapshot with existing room roster
     const peers = [];
     for (const [cid, m] of members) {
       if (cid !== clientId) peers.push(m.state);
@@ -173,7 +173,35 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     ws.on('message', (buf) => {
       let msg;
       try { msg = JSON.parse(buf.toString()); } catch { return; }
-      if (!msg || typeof msg.type !== 'string') return;
+      if (!msg) return;
+
+      // V2.0 Compact delta-quantized state packet (`t: 's'`) — cuts mobile WS bandwidth by >64%!
+      if (msg.t === 's' && Array.isArray(msg.p) && msg.p.length >= 6) {
+        const p = msg.p;
+        const flags = Number(msg.f) || 0;
+        entry.state.x = Number(p[0]) || 0;
+        entry.state.y = Number(p[1]) || 0;
+        entry.state.z = Number(p[2]) || 0;
+        entry.state.yaw = Number(p[3]) || 0;
+        entry.state.pitch = Number(p[4]) || 0;
+        entry.state.speed = Number(p[5]) || 0;
+        entry.state.crouch = Boolean(flags & 1);
+        entry.state.parachute = Boolean(flags & 2);
+        entry.state.alive = Boolean(flags & 4);
+        entry.state.lean = ((flags >> 3) & 3) - 1;
+        if (msg.w) entry.state.weaponId = msg.w;
+        if (msg.o) entry.state.operatorId = msg.o;
+        if (msg.v !== undefined) entry.state.vehicleId = msg.v;
+
+        const out = { t: 'ps', id: clientId, p, f: flags };
+        if (msg.w) out.w = msg.w;
+        if (msg.o) out.o = msg.o;
+        if (msg.v !== undefined) out.v = msg.v;
+        broadcast(roomId, out, clientId);
+        return;
+      }
+
+      if (typeof msg.type !== 'string') return;
 
       if (msg.type === 'state') {
         Object.assign(entry.state, {
@@ -187,10 +215,11 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           lean: Number(msg.lean) || 0,
           parachute: !!msg.parachute,
           weaponId: msg.weaponId || 'qbz191',
+          operatorId: msg.operatorId || entry.state.operatorId || 'watcher',
           vehicleId: msg.vehicleId || null,
           hp: Number(msg.hp ?? 100),
           alive: msg.alive !== false,
-          mode: msg.mode || 'sandbox',
+          mode: msg.mode || 'hazard',
         });
         broadcast(roomId, { type: 'peer_state', peer: entry.state }, clientId);
       } else if (msg.type === 'fire') {

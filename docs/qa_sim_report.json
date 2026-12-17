@@ -1,32 +1,45 @@
 {
-  "passed": 10,
+  "version": "2.0.0",
+  "passed": 13,
   "checks": [
     {
-      "name": "Real 3D campus + v4 interiors loaded (portalCuts=8431, faces=1146055, floors=106890)",
+      "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
       "ok": true
     },
     {
-      "name": "All 18 campus outdoor & v4 indoor stops spawn cleanly on valid walkable floors",
+      "name": "All 28 full-map stops (campus + 10 interiors + 4 outer 1.4km) spawn cleanly",
       "ok": true
     },
     {
-      "name": "Continuous walking from street into Chengda foyer open zone without shell blocking",
+      "name": "Continuous walking into Chengda Foyer open interior zone without shell blocking",
       "ok": true
     },
     {
-      "name": "3D DDA World Raycast returns valid surface hits in < 1ms",
+      "name": "Open South Gate traversal from inside campus out onto 1.4km Xinmin West Rd avenue",
       "ok": true
     },
     {
-      "name": "All 5 PUBG weapons fire ballistic projectiles, apply gravity drop, and reload cleanly",
+      "name": "3D DDA World Raycast hits ground, Yan Pond water, and outer Lian Lake water",
       "ok": true
     },
     {
-      "name": "Combat damage triggers zero-gore Digital Voxel Deconstruction upon bot elimination",
+      "name": "All 4 Dreamcore Operators (Watcher/CRT/Porcelain/Lens) build & switch cleanly",
       "ok": true
     },
     {
-      "name": "All 4 vehicle domains (Ground/Water/Air/Space) simulate physically without NaN",
+      "name": "All 5 Dreamcore 45-part weapons fire, eject shells, toggle laser (U) & run 3.2s inspect (I)",
+      "ok": true
+    },
+    {
+      "name": "All 4 vehicle domains (Ground SUV, Yan Pond & Lian Lake Boats, Air Heli, Space SSTO) simulate cleanly",
+      "ok": true
+    },
+    {
+      "name": "Delta Force Hazard (烽火地带搜打撤): 24 loot crates, safe-box value & 10s green-smoke extraction",
+      "ok": true
+    },
+    {
+      "name": "Delta Force Havoc (全面战场): 5 sectors (A-E), 300 tickets & live capture progression",
       "ok": true
     },
     {
@@ -34,13 +47,13 @@
       "ok": true
     },
     {
-      "name": "L4D2 PVE spawns 3 AI squadmates + Rogue Synth horde + supports squad revive",
+      "name": "Dreamcore PVE deploys 3 allies + Clock/Porcelain horde + squad revive + zero-gore deconstruction",
       "ok": true
     },
     {
-      "name": "4-client WebSocket multiplayer relay + Gzip mobile asset compression verified",
+      "name": "4-client WebSocket relay + compact delta state (-69% WS bandwidth: 204B -> 63B) + Gzip verified",
       "ok": true
     }
   ],
-  "elapsedSec": 2.79
+  "elapsedSec": 2.25
 }

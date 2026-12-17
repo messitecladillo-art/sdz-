@@ -7,22 +7,31 @@ import { CampusCollider, openTacticalPortals } from './physics/CampusCollider.js
 import { applyCampusSurfaces } from './render/CampusSurfaces.js';
 import { loadNatureAssets, attachCampusNature } from './render/CampusNature.js';
 import { makeCampusPond } from './render/CampusPond.js';
-import { InteriorTieredCulling } from './render/PerformanceOptimizer.js';
+import { WorldPartitionHLOD } from './render/PerformanceOptimizer.js';
+import { buildFullMapUrbanRing } from './world/FullMapUrbanRing.js';
 
 /**
- * 将 interiors_v4.glb 数百个碎网格按「建筑区域 × 物理材质特性」烘焙顶点色并合并为极少 Draw Call，
- * 保留 100% 原始几何三角面与 PBR 参数，把室内 900+ DC 压缩至 ~24 DC（无损画质极致提帧！）
+ * 将全图 23 模块 V5 分块 GLB (NW / SW / East) 上千个碎网格按「建筑分区 × HLOD 层级 × 物理材质特性」
+ * 烘焙顶点色并合批为极少 Draw Call，保留 100% 原始几何三角面与 PBR 参数（无损画质极致提帧！）
  */
-function mergeInteriorsByZone(root) {
+function mergeInteriorsByZone(root, sectorTag = 'v5') {
   root.updateWorldMatrix(true, true);
-  const buckets = new Map(); // `${zone}|${tier}|${matSig}` -> { mat, geos: [] }
+  const buckets = new Map();
   const standalone = [];
 
-  const getZone = (name, pos) => {
-    if (/成达|教室|倒扣椅|木桌/.test(name)) return 'chengda';
+  const getZone = (name) => {
+    if (/成达|集备室|倒扣椅|高三教室|木桌|草坪/.test(name)) return 'chengda';
     if (/文昌西厅|文昌楼|语文组|青花/.test(name)) return 'wenchang';
     if (/北苑餐厅|学生食堂|八人桌/.test(name)) return 'canteen_n';
     if (/文昌苑|窗口|承诺书|连体桌/.test(name)) return 'canteen_s';
+    if (/体育馆|主场|主馆|馆顶|看台|毕业典礼|塑料凳|篮球架|乒乓球/.test(name)) return 'gym';
+    if (/来秀|教室|讲台|黑板/.test(name)) return 'laixiu';
+    if (/大成/.test(name)) return 'dacheng';
+    if (/图书馆/.test(name)) return 'library';
+    if (/音美|英文弧厅|艺术展廊/.test(name)) return 'arts';
+    if (/校史|八十周年/.test(name)) return 'archive';
+    if (/孔子|论语|南苑/.test(name)) return 'plaza';
+    if (/砚池|笔架山|环青|锁翠|学思|天禄/.test(name)) return 'pond_hill';
     return 'campus_detail';
   };
 
@@ -34,18 +43,22 @@ function mergeInteriorsByZone(root) {
       return;
     }
     const name = obj.name || obj.parent?.name || '';
-    const tier = obj.userData?.sdz_tier === 'micro' || /书脊|单车|自行车|花束|课桌|餐桌|回收车|铁树/.test(name) ? 'micro' : 'struct';
-    const zone = getZone(name, obj.position);
+    const tier =
+      obj.userData?.sdz_tier === 'micro' ||
+      /书脊|单车|自行车|踏板车|花束|课桌|餐桌|回收车|铁树|塑料凳|吹塑联椅|盆栽|球拍|吸声板|吊灯/.test(name)
+        ? 'micro'
+        : 'struct';
+    const zone = getZone(name);
     const hasEmissive = mat.emissive && mat.emissive.getHex() !== 0 && mat.emissiveIntensity > 0.01;
-    // Separate transparent glass & glowing emissive meshes from opaque PBR surfaces
-    const kind = mat.transparent ? `glass_${Math.round(mat.opacity * 20)}`
-      : hasEmissive ? `emit_${mat.emissive.getHexString()}_${Math.round(mat.emissiveIntensity * 10)}`
-      : `pbr_${Math.round(mat.roughness * 8)}_${Math.round(mat.metalness * 8)}`;
-    const sig = `${zone}|${tier}|${kind}`;
+    const kind = mat.transparent
+      ? `glass_${Math.round(mat.opacity * 6)}`
+      : hasEmissive
+      ? `emit_${mat.emissive.getHexString()}_${Math.round(mat.emissiveIntensity * 3)}`
+      : `pbr_${Math.round(mat.roughness * 3)}_${Math.round(mat.metalness * 3)}`;
+    const sig = `${sectorTag}|${zone}|${tier}|${kind}`;
 
     let g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
     g.applyMatrix4(obj.matrixWorld);
-    // Keep only position + normal + vertex color (baked from linear mat.color) for flawless merge
     const keepAttrs = new Set(['position', 'normal']);
     for (const k of Object.keys(g.attributes)) {
       if (!keepAttrs.has(k)) g.deleteAttribute(k);
@@ -79,7 +92,7 @@ function mergeInteriorsByZone(root) {
   });
 
   const mergedRoot = new THREE.Group();
-  mergedRoot.name = 'SDZ_Interiors_V4_Batched';
+  mergedRoot.name = `SDZ_Interiors_V5_${sectorTag}`;
   let drawCalls = 0;
 
   for (const [sig, entry] of buckets) {
@@ -99,7 +112,6 @@ function mergeInteriorsByZone(root) {
     drawCalls++;
   }
 
-  // Keep any textured standalone meshes cleanly
   for (const s of standalone) {
     mergedRoot.attach(s);
     drawCalls++;
@@ -115,18 +127,26 @@ export class CampusWorld {
     this.atmosphere = atmosphere;
     this.isMobile = isMobile;
     this.collider = new CampusCollider();
-    this.culling = new InteriorTieredCulling();
+    this.hlod = new WorldPartitionHLOD();
     this.breezeUniform = { value: 0 };
     this.loader = new GLTFLoader();
     this.campusRoot = null;
-    this.interiorsRoot = null;
+    this.interiorsGroup = new THREE.Group();
+    this.interiorsGroup.name = 'SDZ_All_Interiors_V5';
+    this.urbanRing = null;
     this.scenery = null;
     this.surfaces = null;
     this.nature = null;
     this.pond = null;
     this.interiorsLoaded = false;
     this.interiorsReady = null;
-    this.stats = { portalCuts: 0, campusBatched: null, interiorDrawCalls: 0 };
+    this.stats = {
+      portalCuts: 0,
+      campusBatched: null,
+      interiorDrawCalls: 0,
+      sectorsLoaded: 0,
+      outerBuildings: 0,
+    };
   }
 
   async _fetchWithProgress(url, onProgress) {
@@ -146,21 +166,24 @@ export class CampusWorld {
     }
     const out = new Uint8Array(received);
     let offset = 0;
-    for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+    for (const c of chunks) {
+      out.set(c, offset);
+      offset += c.byteLength;
+    }
     return out.buffer;
   }
 
   async load(onProgress = () => {}) {
-    onProgress(5, '正在连接省丹中数字孪生底座…');
+    onProgress(5, '正在连接省丹中全图数字孪生底座 (1.4km)…');
     const [campusBuf, natureAssets] = await Promise.all([
       this._fetchWithProgress('/assets/campus.glb', (got, total) => {
-        const pct = 8 + Math.round((got / total) * 58);
-        onProgress(pct, `加载校园实景建筑与地形 (${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB)`);
+        const pct = 8 + Math.round((got / total) * 44);
+        onProgress(pct, `加载核心校园地形与建筑群 (${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB)`);
       }),
       loadNatureAssets('/assets'),
     ]);
 
-    onProgress(70, '正在解析省丹中三维几何与多层物理碰撞…');
+    onProgress(56, '正在解析门洞裁剪与全图 4m 空间碰撞哈希…');
     const gltf = await this.loader.parseAsync(campusBuf, '');
     const root = gltf.scene;
     root.updateMatrixWorld(true);
@@ -178,47 +201,67 @@ export class CampusWorld {
 
     this.campusRoot = root;
     this.scene.add(root);
+    this.scene.add(this.interiorsGroup);
 
+    // Wide recessed distant apron beneath outer ring (below Lian Lake bed so zero water Z-fighting!)
     const plinth = new THREE.Mesh(
-      new THREE.PlaneGeometry(3200, 3200),
-      new THREE.MeshStandardMaterial({ color: 0xb6b8ad, roughness: 0.96, metalness: 0.0 })
+      new THREE.PlaneGeometry(4200, 4200),
+      new THREE.MeshStandardMaterial({ color: 0xa6a89e, roughness: 0.96, metalness: 0.0 })
     );
     plinth.rotation.x = -Math.PI / 2;
-    plinth.position.set(0, -1.65, 5);
+    plinth.position.set(0, -2.85, 5);
     plinth.receiveShadow = true;
     this.scene.add(plinth);
 
     this.surfaces = applyCampusSurfaces(root, this.renderer, this.atmosphere.wetnessUniform);
-    this.nature = attachCampusNature(root, natureAssets, this.breezeUniform, this.isMobile ? 24 : 52);
+    this.nature = attachCampusNature(root, natureAssets, this.breezeUniform, this.isMobile ? 22 : 52);
     this.pond = makeCampusPond(root, this.breezeUniform, this.isMobile);
     this.scenery = makeScenery();
     this.scene.add(this.scenery);
 
-    onProgress(92, '正在合并并挂载省丹中 v4 精细室内建筑…');
+    onProgress(68, '正在构建 1.4km 丹阳老城外环、练湖水域与货运撤离区…');
+    this.urbanRing = buildFullMapUrbanRing(this.breezeUniform);
+    this.scene.add(this.urbanRing.root);
+    this.collider.ingestUrbanRing(this.urbanRing);
+    this.stats.outerBuildings = this.urbanRing.buildingCount;
 
-    this.interiorsReady = this._loadInteriors().catch((err) => {
-      console.warn('[SDZGTA] interiors_v4.glb load warning:', err);
+    onProgress(76, '正在并行流式加载全校 23 模块精细室内建筑 (NW / SW / East)…');
+    this.interiorsReady = this._loadAllV5Sectors(onProgress).catch((err) => {
+      console.warn('[SDZGTA V2.0] V5 interiors load warning:', err);
     });
-    await Promise.race([this.interiorsReady, new Promise((r) => setTimeout(r, 4500))]);
-    onProgress(100, '数字孪生演训场就绪！');
+    await Promise.race([this.interiorsReady, new Promise((r) => setTimeout(r, 9500))]);
+    onProgress(100, '全图 1.4km 三角洲梦核演训场就绪！');
   }
 
-  async _loadInteriors() {
-    const buf = await this._fetchWithProgress('/assets/interiors_v4.glb');
-    const gltf = await this.loader.parseAsync(buf, '');
-    const rawRoot = gltf.scene;
-    rawRoot.updateMatrixWorld(true);
+  async _loadAllV5Sectors(onProgress) {
+    const sectors = [
+      { tag: 'nw', url: '/assets/interiors_nw_v5.glb', label: '西北区(成达/食堂/大成/校史)' },
+      { tag: 'sw', url: '/assets/interiors_sw_v5.glb', label: '西南区(来秀3F/砚池/孔子广场)' },
+      { tag: 'east', url: '/assets/interiors_east_v5.glb', label: '东区(体育馆/文昌/音美弧厅)' },
+    ];
 
-    // 1. Ingest full interior collision geometry before visual batching
-    this.collider.ingestInteriors(rawRoot);
+    let doneCount = 0;
+    await Promise.all(
+      sectors.map(async (sec) => {
+        const buf = await this._fetchWithProgress(sec.url);
+        const gltf = await this.loader.parseAsync(buf, '');
+        const rawRoot = gltf.scene;
+        rawRoot.updateMatrixWorld(true);
 
-    // 2. Collapse ~950 individual interior meshes into ~28 zone-batched Draw Calls (0% visual loss!)
-    const { mergedRoot, drawCalls } = mergeInteriorsByZone(rawRoot);
-    this.stats.interiorDrawCalls = drawCalls;
+        this.collider.ingestInteriors(rawRoot);
+        const { mergedRoot, drawCalls } = mergeInteriorsByZone(rawRoot, sec.tag);
+        this.stats.interiorDrawCalls += drawCalls;
+        this.stats.sectorsLoaded++;
 
-    this.culling.registerInteriorRoot(mergedRoot);
-    this.interiorsRoot = mergedRoot;
-    this.scene.add(mergedRoot);
+        this.hlod.registerPartitionRoot(mergedRoot);
+        this.interiorsGroup.add(mergedRoot);
+
+        doneCount++;
+        const pct = 78 + Math.round((doneCount / sectors.length) * 20);
+        onProgress(pct, `已装载 ${sec.label} (${doneCount}/${sectors.length})`);
+      })
+    );
+
     this.interiorsLoaded = true;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -227,11 +270,23 @@ export class CampusWorld {
     this.breezeUniform.value = nowMs * 0.001;
     const alt = cam.position.y;
     const nearby = alt < 180;
-    if (this.scenery) this.scenery.visible = alt < 420;
+    if (this.scenery) this.scenery.visible = alt < 520;
+    if (this.urbanRing) {
+      this.urbanRing.root.visible = alt < 1350;
+      this.urbanRing.update(nowMs);
+    }
     if (this.nature) this.nature.update(cam, governor.nearTrees);
-    if (this.interiorsLoaded) this.culling.update(cam.position, governor.microRange);
+    if (this.interiorsLoaded) this.hlod.update(cam.position, governor.microRange);
     const reflecting = this.pond
-      ? this.pond.update(this.renderer, this.scene, cam, nowMs, nearby, this.renderer.shadowMap.needsUpdate, governor.pondQuality)
+      ? this.pond.update(
+          this.renderer,
+          this.scene,
+          cam,
+          nowMs,
+          nearby,
+          this.renderer.shadowMap.needsUpdate,
+          governor.pondQuality
+        )
       : false;
     return { reflecting };
   }

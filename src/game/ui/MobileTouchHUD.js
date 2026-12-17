@@ -1,9 +1,8 @@
 /**
- * SDZGTA 手机/平板 PUBG Mobile 级人体工学多点触控操作系统
+ * SDZGTA V2.0 手机/平板 三角洲×PUBG Mobile 级人体工学多点触控操作系统
  * - 左半屏动态拇指摇杆（推满外圈自动疾跑）
  * - 右半屏多指 PointerId 隔离划屏自由瞄准
- * - 左右双开火键（支持二指/三指同时走位+压枪开火）、开镜 ADS、蹲伏、跳跃、换弹、左右探头
- * - 进入陆/水/空/天载具后自动变形为对应载具触控布局（油门转向 / 直升机升降 / 穿梭机点火入轨与再入跳伞）
+ * - 干员技能 X / 武器检视 I / 梦核干员 O / 步战 & 陆水空天载具双形态自适应触控簇
  */
 export class MobileTouchHUD {
   constructor(rootEl, handlers = {}) {
@@ -40,11 +39,12 @@ export class MobileTouchHUD {
         </div>
       </div>
 
-      <!-- 右下步战核心战术动作簇 -->
+      <!-- 右下步战核心战术动作簇（含三角洲干员技能 X！） -->
       <div class="touch-right-actions" id="touchCombatRight">
+        <button type="button" class="tbtn tbtn-skill" data-tap="skill">技能X</button>
         <button type="button" class="tbtn tbtn-ads" data-tap="ads">开镜</button>
         <button type="button" class="tbtn tbtn-jump" data-tap="jump">跳</button>
-        <button type="button" class="tbtn tbtn-crouch" data-tap="crouch">蹲</button>
+        <button type="button" class="tbtn tbtn-crouch" data-tap="crouch">蹲/滑</button>
         <button type="button" class="tbtn tbtn-reload" data-tap="reload">换弹</button>
         <button type="button" class="tbtn tbtn-grenade" data-tap="grenade">投雷</button>
         <button type="button" class="tbtn tbtn-heal" data-tap="heal">修复</button>
@@ -64,11 +64,12 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
       </div>
 
-      <!-- 上下车 / 视角 / 全屏 悬浮快捷条 -->
+      <!-- 上下车 / 检视 / 视角 / 干员 / 载具 悬浮快捷条 -->
       <div class="touch-context-bar">
-        <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互/乘降 F</button>
+        <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互 F</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="inspect">检视 I</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="view">视角 V</button>
-        <button type="button" class="tbtn tbtn-ctx" data-tap="vehMenu">召唤载具</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="vehMenu">载具</button>
       </div>
     `;
 
@@ -102,15 +103,14 @@ export class MobileTouchHUD {
     this.vehUp.hidden = !isAirOrSpace;
     this.vehDown.hidden = !isAirOrSpace;
     this.interactBtn.textContent = inVeh
-      ? (domain === 'space' ? '再入跳伞 F' : '离开载具 F')
-      : '乘降/交互 F';
+      ? (domain === 'space' ? '跳伞 F' : '离车 F')
+      : '交互 F';
     if (!inVeh) {
       for (const k of Object.keys(this.vehicleBtns)) this.vehicleBtns[k] = 0;
     }
   }
 
   _bindEvents() {
-    // Left Thumbstick
     const moveStick = (e) => {
       const r = this.stickBase.getBoundingClientRect();
       const maxR = r.width * 0.36;
@@ -142,7 +142,6 @@ export class MobileTouchHUD {
     this.stickBase.addEventListener('pointerup', endStick);
     this.stickBase.addEventListener('pointercancel', endStick);
 
-    // Right Free-Touch Aim Zone
     this.lookZone.addEventListener('pointerdown', (e) => {
       if (this._lookPid !== null) return;
       this._lookPid = e.pointerId;
@@ -164,7 +163,6 @@ export class MobileTouchHUD {
     this.lookZone.addEventListener('pointerup', endLook);
     this.lookZone.addEventListener('pointercancel', endLook);
 
-    // Combat Tap & Hold Buttons
     this.root.querySelectorAll('[data-tap]').forEach((btn) => {
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -191,7 +189,6 @@ export class MobileTouchHUD {
       btn.addEventListener('pointerleave', stop);
     });
 
-    // Vehicle Hold Buttons
     this.root.querySelectorAll('[data-vhold]').forEach((btn) => {
       const k = btn.dataset.vhold;
       const on = (e) => { e.preventDefault(); e.stopPropagation(); this.vehicleBtns[k] = 1; btn.classList.add('active'); };

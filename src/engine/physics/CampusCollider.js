@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, isInsideOpenZone, isInPondXZ } from '../CampusCoords.js';
+import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT, isInsideOpenZone, isInWaterXZ, isInLianLakeXZ } from '../CampusCoords.js';
 
 const CELL = 4;
 const RADIUS = 0.28;
@@ -70,6 +70,40 @@ const PORTAL_CUTS = [
     minZ: 300.6 - ORIGIN_Y, maxZ: 320.2 - ORIGIN_Y,
     minY: -0.8, maxY: 1.5,
   },
+  // 6. 东区体育馆主比赛场与底层乒乓球活动室旧实心外壳裁剪（minY=0.28 保留1F原有地面基底）
+  {
+    matchName: /体育馆与看台/,
+    minX: 258.0 - ORIGIN_X, maxX: 297.0 - ORIGIN_X,
+    minZ: 137.0 - ORIGIN_Y, maxZ: 185.5 - ORIGIN_Y,
+    minY: 0.28, maxY: 15.6,
+  },
+  // 7. 来秀楼三层七间教室旧南窗与封板裁剪（对应 rooms_v3 精细教室）
+  {
+    matchName: /来秀楼/,
+    minX: 80.5 - ORIGIN_X, maxX: 141.0 - ORIGIN_X,
+    minZ: 208.2 - ORIGIN_Y, maxZ: 218.8 - ORIGIN_Y,
+    minY: 7.75, maxY: 11.45,
+  },
+  // 8. 省丹中南门伸缩门与北门道闸全开（minY=0.24 只裁栏杆门体，100% 保留脚下沥青路面！）
+  {
+    matchName: /南门/,
+    minX: 116.5 - ORIGIN_X, maxX: 130.5 - ORIGIN_X,
+    minZ: 368.0 - ORIGIN_Y, maxZ: 386.0 - ORIGIN_Y,
+    minY: 0.24, maxY: 3.1,
+  },
+  {
+    matchName: /北门|北苑/,
+    minX: 138.0 - ORIGIN_X, maxX: 150.0 - ORIGIN_X,
+    minZ: 42.0 - ORIGIN_Y, maxZ: 64.0 - ORIGIN_Y,
+    minY: 0.24, maxY: 3.2,
+  },
+  // 9. 图书馆南侧旧排窗与校史陈列室入口裁剪
+  {
+    matchName: /临操场钟楼/,
+    minX: 110.0 - ORIGIN_X, maxX: 139.0 - ORIGIN_X,
+    minZ: 169.0 - ORIGIN_Y, maxZ: 172.0 - ORIGIN_Y,
+    minY: 0.0, maxY: 8.2,
+  },
 ];
 
 /**
@@ -80,16 +114,21 @@ export function openTacticalPortals(campusRoot) {
   campusRoot.updateMatrixWorld(true);
   let removedTriangles = 0;
 
-  // Remove legacy outdoor courtyard trees/hedges that collide inside the newly opened Chengda Foyer / Wenchang Atrium
+  // Remove legacy outdoor courtyard trees/hedges inside newly opened interiors, AND legacy 国际部·北翼 replaced by arts_block
   for (let i = campusRoot.children.length - 1; i >= 0; i--) {
     const child = campusRoot.children[i];
     const cname = child.userData?.name || child.name || '';
+    if (/国际部.*北翼/.test(cname)) {
+      campusRoot.remove(child);
+      continue;
+    }
     if (/^~?(cam[012]|cedar|willow|gold|hedge)(?:[.\d_]|$)/i.test(cname)) {
       const sx = child.position.x + ORIGIN_X;
       const sy = child.position.z + ORIGIN_Y;
       const inChengda = sx >= 105.5 && sx <= 139.8 && sy >= 99.5 && sy <= 116.0;
       const inWenchang = sx >= 150.0 && sx <= 170.0 && sy >= 237.0 && sy <= 260.0;
-      if (inChengda || inWenchang) {
+      const inGym = sx >= 258.0 && sx <= 297.0 && sy >= 137.0 && sy <= 185.0;
+      if (inChengda || inWenchang || inGym) {
         campusRoot.remove(child);
         continue;
       }
@@ -147,7 +186,8 @@ export function openTacticalPortals(campusRoot) {
 
       if (cutCount > 0) {
         const cloned = geo.clone();
-        cloned.setIndex(keep);
+        const IdxArray = geo.index ? geo.index.array.constructor : (pos.count > 65535 ? Uint32Array : Uint16Array);
+        cloned.setIndex(new THREE.BufferAttribute(new IdxArray(keep), 1));
         mesh.geometry = cloned;
         removedTriangles += cutCount;
       }
@@ -466,13 +506,111 @@ export class CampusCollider {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.name || o.parent?.name || 'interior';
-      // Desks, dining tables & bikes become lightweight box proxies rather than thousands of tiny wall triangles
-      if (/课桌|餐桌|单车|自行车|回收车/.test(name)) {
+      // Desks, dining tables, stools, bleachers, bikes & scooters become lightweight box proxies rather than thousands of tiny wall triangles
+      if (/课桌|餐桌|单车|自行车|踏板车|回收车|塑料凳|吹塑联椅|乒乓球桌/.test(name)) {
         this._addProxy(o, 'car');
         return;
       }
       this._ingestMesh(o, name, true);
     });
+  }
+
+  /**
+   * 将 1.4km 丹阳老城外环道路、停机坪坡道、练湖木栈道与96栋外环建筑/集装箱纳入空间碰撞哈希与弹道射线索引
+   */
+  ingestUrbanRing(urbanRing) {
+    if (!urbanRing) return;
+    const addQuadFloor = (minX, maxX, minZ, maxZ, y, role) => {
+      // Split large floors into 32m tiles so DDA raycast & spatial hash stay ultra-fast
+      const step = 32;
+      for (let x0 = minX; x0 < maxX; x0 += step) {
+        const x1 = Math.min(maxX, x0 + step);
+        for (let z0 = minZ; z0 < maxZ; z0 += step) {
+          const z1 = Math.min(maxZ, z0 + step);
+          const tris = [
+            [x0, y, z0, x0, y, z1, x1, y, z1],
+            [x0, y, z0, x1, y, z1, x1, y, z0],
+          ];
+          for (const v of tris) {
+            const x1v = v[3] - v[0], y1v = v[4] - v[1], z1v = v[5] - v[2];
+            const x2v = v[6] - v[0], y2v = v[7] - v[1], z2v = v[8] - v[2];
+            const nx = y1v * z2v - z1v * y2v;
+            const ny = z1v * x2v - x1v * z2v;
+            const nz = x1v * y2v - y1v * x2v;
+            const face = {
+              v,
+              minX: x0, maxX: x1, minZ: z0, maxZ: z1,
+              lo: y, hi: y,
+              nx, ny, nz,
+              inv: ny ? -1 / ny : 0,
+              naturalSlope: false,
+              role: role || 'stone',
+              rayStamp: 0,
+            };
+            this._store(face, 'floor');
+            this._store(face, 'ray');
+            this.floorCount++;
+            this.faceCount++;
+          }
+        }
+      }
+    };
+
+    for (const r of urbanRing.floorRects || []) {
+      addQuadFloor(r.minX, r.maxX, r.minZ, r.maxZ, r.y, r.role);
+    }
+
+    for (const b of urbanRing.collidableBoxes || []) {
+      const proxy = {
+        x: b.cx, z: b.cz,
+        ux: 1, uz: 0, vx: 0, vz: 1,
+        rx: b.hx, rz: b.hz,
+        lo: b.lo, hi: b.hi,
+        minX: b.cx - b.hx, maxX: b.cx + b.hx,
+        minZ: b.cz - b.hz, maxZ: b.cz + b.hz,
+        round: false,
+        kind: b.kind || 'building',
+      };
+      this._store(proxy, 'proxy', RADIUS);
+      this.proxyCount++;
+
+      // Also add 4 side walls to bullet ray index so bullets spark & stop on containers/outer buildings!
+      const x0 = b.cx - b.hx, x1 = b.cx + b.hx;
+      const z0 = b.cz - b.hz, z1 = b.cz + b.hz;
+      const y0 = b.lo, y1 = b.hi;
+      const wallQuads = [
+        [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]],
+        [[x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1]],
+        [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]],
+        [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]],
+      ];
+      for (const q of wallQuads) {
+        const pair = [
+          [...q[0], ...q[1], ...q[2]],
+          [...q[0], ...q[2], ...q[3]],
+        ];
+        for (const v of pair) {
+          const e1x = v[3] - v[0], e1y = v[4] - v[1], e1z = v[5] - v[2];
+          const e2x = v[6] - v[0], e2y = v[7] - v[1], e2z = v[8] - v[2];
+          const nx = e1y * e2z - e1z * e2y;
+          const ny = e1z * e2x - e1x * e2z;
+          const nz = e1x * e2y - e1y * e2x;
+          const f = {
+            v,
+            minX: Math.min(v[0], v[3], v[6]),
+            maxX: Math.max(v[0], v[3], v[6]),
+            minZ: Math.min(v[2], v[5], v[8]),
+            maxZ: Math.max(v[2], v[5], v[8]),
+            lo: y0, hi: y1,
+            nx, ny, nz, inv: 0,
+            naturalSlope: false,
+            role: b.kind === 'container' ? 'metal' : 'stone',
+            rayStamp: 0,
+          };
+          this._store(f, 'ray');
+        }
+      }
+    }
   }
 
   floorAt(x, z, limit = Infinity, min = -Infinity) {
@@ -552,8 +690,8 @@ export class CampusCollider {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const y = this.floorAt(x, z, maxY);
     if (y !== null && !this.blocked(x, y, z)) return y;
-    // Allow water swimming surface inside Yan Pond
-    if (isInPondXZ(x, z)) return POND_BOUNDS.bedY;
+    // Allow water swimming surface inside Yan Pond & Lian Lake
+    if (isInWaterXZ(x, z)) return isInLianLakeXZ(x, z) ? LIAN_LAKE_BOUNDS.bedY : POND_BOUNDS.bedY;
     return null;
   }
 
@@ -611,17 +749,17 @@ export class CampusCollider {
           pos.z = nz;
           return true;
         }
-        // Check drop off ledge or entering pond water
-        const lowerY = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, -2.0);
-        const inPond = isInPondXZ(nx, nz);
-        if ((lowerY !== null && lowerY < pos.y - 0.55) || inPond) {
+        // Check drop off ledge or entering Yan Pond / Lian Lake water
+        const lowerY = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, -2.6);
+        const inWaterZone = isInWaterXZ(nx, nz);
+        if ((lowerY !== null && lowerY < pos.y - 0.55) || inWaterZone) {
           if (this.blocked(nx, pos.y, nz, head, radius)) return false;
           pos.x = nx;
           pos.z = nz;
           return true;
         }
-        // Outside campus plinth urban street apron
-        if (!this._cellAt(nx, nz) && Math.abs(nx) < 420 && Math.abs(nz) < 420) {
+        // Outside campus plinth: 1.4 km Danyang full-map urban ring
+        if (!this._cellAt(nx, nz) && Math.abs(nx) < FULLMAP_LIMIT && Math.abs(nz) < FULLMAP_LIMIT) {
           pos.x = nx;
           pos.z = nz;
           pos.y = Math.max(-0.78, pos.y);
@@ -646,9 +784,10 @@ export class CampusCollider {
       }
     }
 
-    const inWater = isInPondXZ(pos.x, pos.z) && pos.y < WATER_Y - 0.15;
-    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -2.0);
-    const groundY = supportY !== null ? supportY : isInPondXZ(pos.x, pos.z) ? POND_BOUNDS.bedY : -0.78;
+    const inWater = isInWaterXZ(pos.x, pos.z) && pos.y < WATER_Y - 0.15;
+    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -2.6);
+    const waterBed = isInLianLakeXZ(pos.x, pos.z) ? LIAN_LAKE_BOUNDS.bedY : POND_BOUNDS.bedY;
+    const groundY = supportY !== null ? supportY : isInWaterXZ(pos.x, pos.z) ? waterBed : -0.78;
     const grounded = pos.y <= groundY + 0.06;
     return { grounded, groundY, inWater };
   }
@@ -723,13 +862,13 @@ export class CampusCollider {
       }
     }
 
-    // Also test Yan Pond water plane
+    // Also test Yan Pond & Lian Lake water planes
     if (dy < -1e-5 && oy > WATER_Y) {
       const wt = (WATER_Y - oy) / dy;
       if (wt > 0.001 && wt < bestT) {
         const wx = ox + dx * wt;
         const wz = oz + dz * wt;
-        if (isInPondXZ(wx, wz)) {
+        if (isInWaterXZ(wx, wz)) {
           bestT = wt;
           hitFace = { nx: 0, ny: 1, nz: 0, role: 'water' };
         }

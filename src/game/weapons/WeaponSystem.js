@@ -5,10 +5,12 @@ import { isInsideOpenZone } from '../../engine/CampusCoords.js';
 const _orig = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _step = new THREE.Vector3();
+const _right = new THREE.Vector3();
 const _hit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 /**
- * PUBG 级真实物理弹道、可控压枪、投掷物与第一人称视模武器系统
+ * SDZGTA V2.0 PUBG×三角洲 级真实弹道、可控压枪、投掷物与写实梦核第一人称视模系统：
+ * - 带战术手套与校服袖口的 1P 视模 + 动态 OLED 弹药计 + PEQ-15 可见激光 (U) + 复进枪机与跳壳 + 3.2s 武器检视动画 (I)
  */
 export class WeaponSystem {
   constructor(scene, camera, collider, vfx, audio, pond) {
@@ -35,12 +37,19 @@ export class WeaponSystem {
     this.recoilYaw = 0;
     this.spreadBloom = 0;
 
+    // Dreamcore 1P Features: PEQ-15 Laser (U) & Weapon Inspect (I)
+    this.laserEnabled = true;
+    this.inspectTimer = 0;
+    this.inspectDuration = 3.2;
+    this.boltKick = 0;
+    this.charmSwing = 0;
+
     this.projectiles = [];
     this.grenades = [];
 
     // 1P Viewmodel attached to camera
     this.viewModelPivot = new THREE.Group();
-    this.viewModelPivot.position.set(0.22, -0.22, -0.42);
+    this.viewModelPivot.position.set(0.22, -0.22, -0.44);
     this.camera.add(this.viewModelPivot);
     this.viewMesh = null;
     this.kickZ = 0;
@@ -64,9 +73,36 @@ export class WeaponSystem {
     this.activeId = weaponId;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.inspectTimer = 0;
     if (this.viewMesh) this.viewModelPivot.remove(this.viewMesh);
-    this.viewMesh = buildWeaponMesh(weaponId);
+    this.viewMesh = buildWeaponMesh(weaponId, true);
+    if (this.viewMesh.userData.laserBeam) {
+      this.viewMesh.userData.laserBeam.visible = this.laserEnabled;
+    }
+    this._refreshLCD();
     this.viewModelPivot.add(this.viewMesh);
+  }
+
+  _refreshLCD() {
+    const lcd = this.viewMesh?.userData?.ammoLCD;
+    if (!lcd) return;
+    const st = this.activeState;
+    const def = this.activeDef;
+    lcd.update(st.ammo, st.ammo <= Math.max(2, Math.ceil(def.magSize * 0.25)));
+  }
+
+  toggleLaser() {
+    this.laserEnabled = !this.laserEnabled;
+    if (this.viewMesh?.userData?.laserBeam) {
+      this.viewMesh.userData.laserBeam.visible = this.laserEnabled;
+    }
+    return this.laserEnabled;
+  }
+
+  startInspect() {
+    if (this.reloading) return false;
+    this.inspectTimer = this.inspectDuration;
+    return true;
   }
 
   equipSlot(slotNum) {
@@ -91,6 +127,7 @@ export class WeaponSystem {
     const st = this.activeState;
     if (this.reloading || st.ammo >= def.magSize || st.reserve <= 0) return false;
     this.reloading = true;
+    this.inspectTimer = 0;
     this.reloadTimer = def.reloadTime;
     this.audio?.playReload();
     return true;
@@ -105,6 +142,7 @@ export class WeaponSystem {
     this.throwableCounts.smoke = Math.max(this.throwableCounts.smoke, 3);
     this.throwableCounts.stun = Math.max(this.throwableCounts.stun, 2);
     this.medkits = Math.max(this.medkits, 3);
+    this._refreshLCD();
   }
 
   fire(muzzleOrigin, aimDir, opts = {}) {
@@ -115,7 +153,9 @@ export class WeaponSystem {
       this.startReload();
       return null;
     }
+    this.inspectTimer = 0;
     st.ammo--;
+    this._refreshLCD();
     this.fireCooldown = 60 / def.rpm;
 
     const ads = !!opts.ads;
@@ -143,16 +183,19 @@ export class WeaponSystem {
       spawned.push(proj);
     }
 
-    // PUBG controllable recoil climb + slight horizontal drift
     const mult = ads ? 0.72 : 1.0;
     const pitchKick = def.recoilPitch * mult;
     const yawKick = (Math.random() - 0.42) * def.recoilYaw * 2 * mult;
     this.recoilPitch += pitchKick;
     this.recoilYaw += yawKick;
     this.spreadBloom = Math.min(0.06, this.spreadBloom + (ads ? 0.0025 : 0.008));
-    this.kickZ = Math.min(0.09, this.kickZ + 0.045);
+    this.kickZ = Math.min(0.095, this.kickZ + 0.048);
+    this.boltKick = 0.075;
+    this.charmSwing += 0.35;
 
     this.vfx?.spawnMuzzleFlash(muzzleOrigin);
+    _right.crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
+    this.vfx?.spawnShellCasing(muzzleOrigin.clone().addScaledVector(_right, 0.14), _right);
     const indoor = !!isInsideOpenZone(muzzleOrigin.x, muzzleOrigin.y, muzzleOrigin.z);
     this.audio?.playGunshot(def.id, indoor, 0);
 
@@ -166,9 +209,6 @@ export class WeaponSystem {
     };
   }
 
-  /**
-   * 远程玩家或 AI Bot 开火生成真实弹道
-   */
   spawnExternalShot(ownerId, team, weaponId, origin, dir, listenerPos) {
     const def = WEAPON_DEFS[weaponId] || WEAPON_DEFS.qbz191;
     const d = dir.clone().normalize();
@@ -186,7 +226,7 @@ export class WeaponSystem {
     this.vfx?.spawnMuzzleFlash(origin);
     if (listenerPos) {
       const dist = origin.distanceTo(listenerPos);
-      if (dist < 140) {
+      if (dist < 160) {
         this.audio?.playGunshot(def.id, !!isInsideOpenZone(origin.x, origin.y, origin.z), dist);
       }
     }
@@ -218,14 +258,53 @@ export class WeaponSystem {
     if (!this.viewModelPivot.visible) return;
 
     this.kickZ = THREE.MathUtils.lerp(this.kickZ, 0, Math.min(1, dt * 16));
-    const tx = isAds ? 0.0 : 0.21;
-    const ty = isAds ? -0.115 : -0.22;
-    const tz = (isAds ? -0.31 : -0.42) + this.kickZ;
+    this.boltKick = THREE.MathUtils.lerp(this.boltKick, 0, Math.min(1, dt * 24));
+    this.charmSwing = THREE.MathUtils.lerp(this.charmSwing, 0, Math.min(1, dt * 6));
+
+    // Animate reciprocating bolt & swaying SDZ-013 campus IC-card charm
+    const ud = this.viewMesh?.userData;
+    if (ud?.bolt) ud.bolt.position.z = ud.boltRestZ + this.boltKick;
+    if (ud?.charmPivot) {
+      const t = performance.now() * 0.0055;
+      ud.charmPivot.rotation.z = Math.sin(t) * (0.12 + Math.min(0.4, speed * 0.06) + this.charmSwing);
+      ud.charmPivot.rotation.x = Math.cos(t * 0.8) * (0.08 + this.charmSwing * 0.6);
+    }
+
+    let tx = isAds ? 0.0 : 0.21;
+    let ty = isAds ? -0.118 : -0.22;
+    let tz = (isAds ? -0.32 : -0.44) + this.kickZ;
+    let rx = this.kickZ * 2.2;
+    let ry = 0;
+    let rz = 0;
+
+    // Reload dip animation
+    if (this.reloading) {
+      const prog = 1 - Math.max(0, this.reloadTimer / def.reloadTime);
+      const dip = Math.sin(prog * Math.PI);
+      ty -= dip * 0.14;
+      rx -= dip * 0.55;
+      rz += dip * 0.35;
+    } else if (this.inspectTimer > 0 && !isAds) {
+      // 3.2s Delta-Force Cinematic Weapon Inspect (tilts left receiver toward lens: OLED + 013 charm + brass mag!)
+      this.inspectTimer = Math.max(0, this.inspectTimer - dt);
+      const p = 1 - this.inspectTimer / this.inspectDuration;
+      const env = Math.sin(p * Math.PI);
+      const twist = Math.sin(p * Math.PI * 2);
+      tx = THREE.MathUtils.lerp(tx, 0.02, env);
+      ty = THREE.MathUtils.lerp(ty, -0.105, env);
+      tz = THREE.MathUtils.lerp(tz, -0.32, env);
+      ry = env * 0.64 + twist * 0.14;
+      rz = env * -0.18 + twist * 0.14;
+      rx = env * 0.14;
+    }
+
     const bob = isMoving ? Math.sin(performance.now() * 0.011) * (isAds ? 0.0025 : 0.009) * Math.min(1, speed / 5) : 0;
-    this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bob, Math.min(1, dt * 15));
-    this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + Math.abs(bob) * 0.6, Math.min(1, dt * 15));
-    this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 20));
-    this.viewModelPivot.rotation.x = this.kickZ * 2.2;
+    this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bob, Math.min(1, dt * 14));
+    this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + Math.abs(bob) * 0.6, Math.min(1, dt * 14));
+    this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 18));
+    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx, Math.min(1, dt * 14));
+    this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry, Math.min(1, dt * 10));
+    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz, Math.min(1, dt * 10));
   }
 
   update(dt, actors, onActorHit, onExplosion) {
@@ -244,10 +323,10 @@ export class WeaponSystem {
         st.ammo += take;
         st.reserve -= take;
         this.reloading = false;
+        this._refreshLCD();
       }
     }
 
-    // Integrate ballistic projectiles (true gravity drop + world & actor intersection)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
@@ -260,11 +339,9 @@ export class WeaponSystem {
       if (stepDist < 1e-5) continue;
       _dir.copy(_step).divideScalar(stepDist);
 
-      // 1. Check world geometry collision
       const worldHit = this.collider.raycastWorld(_orig, _dir, stepDist, _hit);
       let maxT = worldHit ? worldHit.distance : stepDist;
 
-      // 2. Check actor capsule hitboxes (head / torso / limbs)
       let hitActor = null;
       let hitZone = 'torso';
       let hitDist = maxT;
@@ -280,7 +357,6 @@ export class WeaponSystem {
           const baseY = a.pos.y;
           const topY = baseY + (a.crouch ? 1.25 : 1.78) * scale;
 
-          // Closest point on ray to vertical actor center axis
           const dx = a.pos.x - _orig.x;
           const dz = a.pos.z - _orig.z;
           const projT = dx * _dir.x + dz * _dir.z;
@@ -326,7 +402,6 @@ export class WeaponSystem {
       }
     }
 
-    // Integrate throwable grenades (gravity + 3D bounce + detonation)
     for (let i = this.grenades.length - 1; i >= 0; i--) {
       const g = this.grenades[i];
       g.fuse -= dt;
@@ -352,7 +427,7 @@ export class WeaponSystem {
         g.mesh.geometry.dispose();
         g.mesh.material.dispose();
         if (g.def.id === 'smoke') {
-          this.vfx?.spawnSmokeCloud(g.pos, 14.0);
+          this.vfx?.spawnSmokeCloud(g.pos, 14.0, 0xd8dfe3);
         } else {
           this.vfx?.spawnExplosion(g.pos, g.def.radius);
           this.audio?.playExplosion(g.pos.distanceTo(this.camera.position));

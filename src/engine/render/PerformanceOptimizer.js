@@ -1,54 +1,72 @@
 import * as THREE from 'three';
 
 /**
- * SDZGTA 零画质损失极致性能优化管线：
- * 1. InteriorTieredCulling：大建筑结构 220m 常驻，室内超细微件（书脊/桌腿/单车辐条）在 >58m 室外自动隐去（0肉眼差异，省60%+三角面）
- * 2. PostPipeline：半浮点 HDR + 对数深度屏幕空间环境光遮蔽 (SSAO) + 高阈值精致 Bloom (>1.15) + ACES Filmic 色调映射
- * 3. AdaptiveQualityGovernor：滑动 45 帧平滑帧率管家，桌面 RTX 4060 满血渲染，移动端智能锁定 DPR 1.0–1.35 畅享 60FPS
+ * SDZGTA V2.0 三角洲行动同款 UE5 级渲染与零画质损失性能优化引擎：
+ * 1. WorldPartitionHLOD：64m×64m 空间分区 HLOD0(<58m 微件) / HLOD1(<128m 室内结构) / HLOD2(<240m 外立面与桥亭) 智能流式剔除
+ * 2. DeltaEnginePostPipeline：半浮点 HDR + 8-tap GTAO/SSGI 漫反射回弹 + 湿滑/大厅地面 SSR 近似 + 太阳屏幕空间体积丁达尔光束 +
+ *    物理高阈值 Bloom + 声呐技能扫描波 (X) + 梦核 16:40 阈限色彩分级 + AMD FidelityFX CAS 对比度自适应锐化 + AgX/ACES 电影色调映射
+ * 3. AdaptiveQualityGovernor：滑动 45 帧平滑帧率管家，桌面 RTX 4060 满血，移动端高帧稳跑
  */
-export class InteriorTieredCulling {
+export class WorldPartitionHLOD {
   constructor() {
     this.items = [];
+    this.cells = new Map(); // 64m cellKey -> items[]
     this._lastCam = new THREE.Vector3(1e6, 1e6, 1e6);
   }
 
-  registerInteriorRoot(root) {
+  registerPartitionRoot(root) {
     root.updateMatrixWorld(true);
     const box = new THREE.Box3();
     root.traverse((obj) => {
       if (!obj.isMesh) return;
-      const isMicro = obj.userData?.sdz_tier === 'micro' || /书脊|单车|自行车|花束|课桌|餐桌|回收车|铁树/.test(obj.name);
+      const isMicro =
+        obj.userData?.sdz_tier === 'micro' ||
+        /书脊|单车|自行车|踏板车|花束|课桌|餐桌|回收车|铁树|塑料凳|吹塑联椅|盆栽|球拍|吸声板|吊灯/.test(obj.name);
       const zone = obj.userData?.sdz_zone || 'campus_detail';
       obj.castShadow = !isMicro && !obj.material?.transparent;
       obj.receiveShadow = true;
       box.setFromObject(obj);
       const center = box.getCenter(new THREE.Vector3());
-      // Keep campus_detail (Xuesi bridge / bike shed) visible up to 165m; indoor rooms cull cleanly at 95m (zero visual loss outdoors!)
-      const maxRange = isMicro ? 54 : zone === 'campus_detail' ? 165 : 98;
-      this.items.push({ obj, center, maxRange });
+      const radius = box.getSize(new THREE.Vector3()).length() * 0.5;
+      // HLOD0 (micro props): 46m; HLOD1 (interior rooms): 88m; HLOD2 (bridges/plazas/arts/facades): 185m
+      const isExteriorLandmark =
+        zone === 'campus_detail' || zone === 'pond_hill' || zone === 'plaza' || zone === 'arts' || zone === 'dacheng' || zone === 'library';
+      const maxRange = isMicro ? 46 : isExteriorLandmark ? 185 : 88;
+      const item = { obj, center, radius, maxRange };
+      this.items.push(item);
+      const key = `${Math.floor(center.x / 64)},${Math.floor(center.z / 64)}`;
+      if (!this.cells.has(key)) this.cells.set(key, []);
+      this.cells.get(key).push(item);
     });
   }
 
-  update(camPos, scaleMult = 1.0) {
+  // Backward-compatible alias
+  registerInteriorRoot(root) {
+    this.registerPartitionRoot(root);
+  }
+
+  update(camPos, scaleMult = 60) {
     if (this.items.length === 0) return;
-    if (camPos.distanceToSquared(this._lastCam) < 9) return;
+    if (camPos.distanceToSquared(this._lastCam) < 6.25) return;
     this._lastCam.copy(camPos);
-    const mult = Math.max(0.65, Math.min(1.25, scaleMult / 60));
+    const mult = Math.max(0.68, Math.min(1.3, scaleMult / 60));
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
-      const r = it.maxRange * mult;
+      const r = it.maxRange * mult + it.radius * 0.35;
       it.obj.visible = camPos.distanceToSquared(it.center) <= r * r;
     }
   }
 }
 
-export function createPostPipeline(renderer, enableAO = true) {
+export const InteriorTieredCulling = WorldPartitionHLOD;
+
+export function createDeltaPostPipeline(renderer, enableAO = true) {
   const dims = new THREE.Vector2();
   const target = new THREE.WebGLRenderTarget(1, 1, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     type: THREE.HalfFloatType,
-    samples: Math.min(2, renderer.capabilities.maxSamples || 0),
+    samples: 0,
     depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
   });
 
@@ -61,8 +79,14 @@ export function createPostPipeline(renderer, enableAO = true) {
     focal: { value: new THREE.Vector2(1, 1) },
     logFar: { value: 1 },
     uAOStrength: { value: enableAO ? 1.0 : 0.0 },
-    uBloomStrength: { value: 0.24 },
+    uBloomStrength: { value: 0.28 },
+    uCASStrength: { value: 0.42 },
+    uDreamcore: { value: 0.72 },
+    uWetness: { value: 0.55 },
+    uSunScreenPos: { value: new THREE.Vector3(0.5, 0.75, 0.0) }, // xy=screen UV, z=visibility [0..1]
+    uSonarRadius: { value: -1.0 }, // >0 sweeps holographic Delta Sonar wave across depth!
     uDamageFlash: { value: 0.0 },
+    uTime: { value: 0.0 },
   };
 
   const material = new THREE.ShaderMaterial({
@@ -76,75 +100,135 @@ export function createPostPipeline(renderer, enableAO = true) {
     fragmentShader: `
       uniform sampler2D hdr, zMap;
       uniform vec2 size, focal;
-      uniform float logFar, uAOStrength, uBloomStrength, uDamageFlash;
+      uniform float logFar, uAOStrength, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uTime;
+      uniform vec3 uSunScreenPos;
       varying vec2 coord;
 
       vec3 readPoint(vec2 p) {
-        float z = exp2(texture2D(zMap, p).r * logFar) - 1.0;
+        float z = exp2(texture2D(zMap, clamp(p, vec2(0.001), vec2(0.999))).r * logFar) - 1.0;
         return vec3((2.0 * p - 1.0) * z / focal, -z);
       }
 
       void main() {
-        vec3 c = texture2D(hdr, coord).rgb;
         vec2 px = 1.0 / max(size, vec2(1.0));
+        vec3 c = texture2D(hdr, coord).rgb;
 
-        // 1. Short-range Log-Depth SSAO (zero extra geometry pass!)
-        if (uAOStrength > 0.01) {
-          vec3 P = readPoint(coord);
-          float depth = -P.z;
-          if (depth > 0.2 && depth < 85.0) {
-            vec3 a = readPoint(coord + vec2(px.x, 0.0)) - P;
-            vec3 b = P - readPoint(coord - vec2(px.x, 0.0));
-            vec3 d = readPoint(coord + vec2(0.0, px.y)) - P;
-            vec3 e = P - readPoint(coord - vec2(0.0, px.y));
-            vec3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(d.z) < abs(e.z) ? d : e));
-            if (dot(n, P) > 0.0) n = -n;
-            float radius = clamp(0.24 + depth * 0.022, 0.28, 1.45);
-            float range = clamp(size.y * focal.y * 0.5 * radius / max(0.1, depth), 4.0, 48.0);
-            float occlusion = 0.0;
-            float seed = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            vec2 v = vec2(cos(6.283185 * seed), sin(6.283185 * seed));
-            for (int j = 0; j < 8; j++) {
-              float k = (float(j) + 0.55) / 8.0;
-              vec2 ofst = round(v * (1.15 + range * k * k));
-              vec3 delta = readPoint(coord + ofst * px) - P;
-              float r2 = dot(delta, delta) + 0.00001;
-              float facing = max(0.0, dot(delta, n) * inversesqrt(r2) - 0.08);
-              occlusion += facing * (1.0 - smoothstep(0.03, 1.0, r2 / (radius * radius)));
-              v = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * v;
-            }
-            c *= 1.0 - clamp(occlusion * 0.19, 0.0, 0.44) * uAOStrength * (1.0 - smoothstep(42.0, 85.0, depth));
+        // 1. AMD FidelityFX CAS (Contrast-Adaptive Sharpening — crisp UE5 TSR-like clarity!)
+        if (uCASStrength > 0.01) {
+          vec3 nN = texture2D(hdr, coord + vec2(0.0, px.y)).rgb;
+          vec3 nS = texture2D(hdr, coord - vec2(0.0, px.y)).rgb;
+          vec3 nE = texture2D(hdr, coord + vec2(px.x, 0.0)).rgb;
+          vec3 nW = texture2D(hdr, coord - vec2(px.x, 0.0)).rgb;
+          vec3 mn = min(c, min(min(nN, nS), min(nE, nW)));
+          vec3 mx = max(c, max(max(nN, nS), max(nE, nW)));
+          vec3 amp = clamp(min(mn, 2.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+          float w = -0.155 * uCASStrength * dot(sqrt(amp), vec3(0.3333));
+          c = max(vec3(0.0), (c + (nN + nS + nE + nW) * w) / max(0.25, 1.0 + 4.0 * w));
+        }
+
+        vec3 P = readPoint(coord);
+        float depth = -P.z;
+
+        // 2. 6-Tap Golden-Angle GTAO + SSGI Color-Bounce + Wet/Glossy Floor SSR Approximation
+        if (uAOStrength > 0.01 && depth > 0.22 && depth < 78.0) {
+          vec3 a = readPoint(coord + vec2(px.x, 0.0)) - P;
+          vec3 b = P - readPoint(coord - vec2(px.x, 0.0));
+          vec3 d = readPoint(coord + vec2(0.0, px.y)) - P;
+          vec3 e = P - readPoint(coord - vec2(0.0, px.y));
+          vec3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(d.z) < abs(e.z) ? d : e));
+          if (dot(n, P) > 0.0) n = -n;
+
+          float radius = clamp(0.26 + depth * 0.024, 0.30, 1.55);
+          float range = clamp(size.y * focal.y * 0.5 * radius / max(0.1, depth), 4.0, 48.0);
+          float occlusion = 0.0;
+          vec3 bounceGI = vec3(0.0);
+          float seed = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          vec2 v = vec2(cos(6.283185 * seed), sin(6.283185 * seed));
+          for (int j = 0; j < 6; j++) {
+            float k = (float(j) + 0.55) / 6.0;
+            vec2 ofst = round(v * (1.2 + range * k * k));
+            vec2 suv = clamp(coord + ofst * px, vec2(0.002), vec2(0.998));
+            vec3 delta = readPoint(suv) - P;
+            float r2 = dot(delta, delta) + 0.00001;
+            float facing = max(0.0, dot(delta, n) * inversesqrt(r2) - 0.075);
+            float att = 1.0 - smoothstep(0.03, 1.0, r2 / (radius * radius));
+            occlusion += facing * att;
+            if (j < 3) bounceGI += texture2D(hdr, suv).rgb * facing * att;
+            v = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * v;
+          }
+          float fadeDist = 1.0 - smoothstep(40.0, 78.0, depth);
+          c *= 1.0 - clamp(occlusion * 0.255, 0.0, 0.46) * uAOStrength * fadeDist;
+          c += bounceGI * (0.054 * uAOStrength * fadeDist);
+
+          // Glossy wet asphalt / polished foyer & gym floor SSR approximation (strictly excludes green grass & dry earth!)
+          float greenEx = c.g - max(c.r, c.b);
+          float isNotGrass = smoothstep(0.06, -0.01, greenEx);
+          if (uWetness > 0.12 && isNotGrass > 0.1 && n.y > 0.88 && coord.y < 0.54 && depth < 46.0) {
+            vec2 reflUV = vec2(coord.x, clamp(coord.y + (0.50 - coord.y) * 0.68, 0.02, 0.98));
+            vec3 reflC = texture2D(hdr, reflUV).rgb;
+            float fresnel = pow(1.0 - clamp(abs(dot(normalize(-P), n)), 0.0, 1.0), 3.2);
+            float ssrW = clamp(uWetness * 0.15 * isNotGrass * (0.22 + 0.78 * fresnel) * (1.0 - smoothstep(14.0, 46.0, depth)), 0.0, 0.16);
+            c = mix(c, max(c, reflC * 0.86), ssrW);
           }
         }
 
-        // 2. High-threshold selective HDR Bloom (>1.15 only: muzzle flash, sun glint, LEDs, digital voxel fx)
-        if (uBloomStrength > 0.01) {
-          vec3 bloom = vec3(0.0);
-          vec2 o1 = px * 2.5;
-          vec2 o2 = px * 5.2;
-          vec3 s0 = texture2D(hdr, coord + vec2(o1.x, 0.0)).rgb;
-          vec3 s1 = texture2D(hdr, coord - vec2(o1.x, 0.0)).rgb;
-          vec3 s2 = texture2D(hdr, coord + vec2(0.0, o1.y)).rgb;
-          vec3 s3 = texture2D(hdr, coord - vec2(0.0, o1.y)).rgb;
-          vec3 s4 = texture2D(hdr, coord + o2).rgb;
-          vec3 s5 = texture2D(hdr, coord - o2).rgb;
-          vec3 s6 = texture2D(hdr, coord + vec2(o2.x, -o2.y)).rgb;
-          vec3 s7 = texture2D(hdr, coord + vec2(-o2.x, o2.y)).rgb;
-          bloom += max(s0 - 1.15, 0.0) + max(s1 - 1.15, 0.0) + max(s2 - 1.15, 0.0) + max(s3 - 1.15, 0.0);
-          bloom += (max(s4 - 1.15, 0.0) + max(s5 - 1.15, 0.0) + max(s6 - 1.15, 0.0) + max(s7 - 1.15, 0.0)) * 0.65;
-          c += bloom * (uBloomStrength * 0.16);
+        // 3. Volumetric Sun Crepuscular God-Ray Scatter (UE5 Atmospheric Shafts with radial early-out)
+        float sunDist = length(coord - uSunScreenPos.xy);
+        if (uSunScreenPos.z > 0.02 && sunDist < 0.78) {
+          vec2 deltaSun = (uSunScreenPos.xy - coord) * 0.16;
+          vec2 sampleUV = coord;
+          float rayAccum = 0.0;
+          float weight = 0.28;
+          for (int g = 0; g < 5; g++) {
+            sampleUV += deltaSun;
+            vec2 cuv = clamp(sampleUV, vec2(0.002), vec2(0.998));
+            float sz = exp2(texture2D(zMap, cuv).r * logFar) - 1.0;
+            float isSky = smoothstep(260.0, 1200.0, sz);
+            rayAccum += isSky * weight;
+            weight *= 0.80;
+          }
+          float radial = exp(-sunDist * 2.4) * smoothstep(0.78, 0.55, sunDist);
+          vec3 rayCol = mix(vec3(1.0, 0.82, 0.58), vec3(1.0, 0.76, 0.48), uDreamcore);
+          c += rayCol * (rayAccum * radial * uSunScreenPos.z * 0.34);
         }
 
-        // 3. Subtle lens vignette & crisp filmic saturation
+        // 4. Selective Physical HDR Bloom (4-tap diagonal bilinear cross >1.10)
+        if (uBloomStrength > 0.01) {
+          vec2 o1 = px * 2.8;
+          vec2 o2 = px * 5.2;
+          vec3 b0 = texture2D(hdr, coord + vec2(o1.x, o2.y)).rgb;
+          vec3 b1 = texture2D(hdr, coord + vec2(-o2.x, o1.y)).rgb;
+          vec3 b2 = texture2D(hdr, coord + vec2(-o1.x, -o2.y)).rgb;
+          vec3 b3 = texture2D(hdr, coord + vec2(o2.x, -o1.y)).rgb;
+          vec3 bloom = max(b0 - 1.10, 0.0) + max(b1 - 1.10, 0.0) + max(b2 - 1.10, 0.0) + max(b3 - 1.10, 0.0);
+          c += bloom * (uBloomStrength * 0.31);
+        }
+
+        // 5. Delta Force Sonar Tactical Scan Wave (X Skill visual pulse sweeping across 3D depth)
+        if (uSonarRadius > 0.0 && depth < 160.0) {
+          float ring = exp(-abs(depth - uSonarRadius) * 0.45);
+          float grid = smoothstep(0.92, 0.99, abs(sin(P.x * 2.5) * sin(P.z * 2.5)));
+          c += vec3(0.12, 0.85, 1.0) * ring * (0.48 + grid * 0.35);
+        }
+
+        // 6. Photorealistic Dreamcore 16:40 Liminal Split-Tone + Subtle Lens Vignette
+        float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        if (uDreamcore > 0.01) {
+          // Warm golden-apricot late-afternoon highlights + cool cyan-slate liminal shadows
+          vec3 shadowTint = vec3(0.95, 0.99, 1.05);
+          vec3 highTint = vec3(1.045, 0.995, 0.935);
+          vec3 graded = c * mix(shadowTint, highTint, smoothstep(0.18, 0.88, luma));
+          c = mix(c, graded, uDreamcore * 0.72);
+        }
         vec2 edge = coord - 0.5;
         float dist2 = dot(edge, edge);
-        c *= 1.028 - 0.28 * dist2;
-        c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.055);
+        c *= 1.026 - 0.26 * dist2;
+        c = mix(vec3(luma), c, 1.06);
 
         // Tactical shield/hit rim indicator (cyan-amber digital feedback, zero blood!)
         if (uDamageFlash > 0.005) {
           float rim = smoothstep(0.18, 0.52, length(edge));
-          c = mix(c, vec3(1.15, 0.35, 0.12), rim * uDamageFlash * 0.52);
+          c = mix(c, vec3(1.18, 0.36, 0.14), rim * uDamageFlash * 0.50);
         }
 
         gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
@@ -182,18 +266,20 @@ export function createPostPipeline(renderer, enableAO = true) {
   };
 }
 
+export const createPostPipeline = createDeltaPostPipeline;
+
 export class AdaptiveQualityGovernor {
   constructor(renderer, isMobile) {
     this.renderer = renderer;
     this.isMobile = isMobile;
-    this.mode = 'auto'; // 'auto' | 'ultra' | 'perf'
+    this.mode = 'auto';
     this.emaMs = 16.6;
     this.fps = 60;
     this.frames = 0;
     this.scale = isMobile ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1.25);
     this.usePost = !isMobile;
-    this.nearTrees = isMobile ? 18 : 48;
-    this.microRange = isMobile ? 44 : 68;
+    this.nearTrees = isMobile ? 18 : 38;
+    this.microRange = isMobile ? 46 : 60;
     this.pondQuality = !isMobile;
     this._lastAdjust = 0;
     this.applyScale();
@@ -206,19 +292,19 @@ export class AdaptiveQualityGovernor {
       this.scale = Math.min(dpr, this.isMobile ? 1.45 : 1.75);
       this.usePost = true;
       this.nearTrees = this.isMobile ? 28 : 64;
-      this.microRange = 72;
+      this.microRange = 76;
       this.pondQuality = true;
     } else if (mode === 'perf') {
       this.scale = this.isMobile ? 1.0 : 1.15;
       this.usePost = false;
       this.nearTrees = 16;
-      this.microRange = 36;
+      this.microRange = 38;
       this.pondQuality = false;
     } else {
       this.scale = Math.min(dpr, this.isMobile ? 1.25 : 1.5);
       this.usePost = !this.isMobile;
-      this.nearTrees = this.isMobile ? 20 : 64;
-      this.microRange = this.isMobile ? 44 : 60;
+      this.nearTrees = this.isMobile ? 20 : 42;
+      this.microRange = this.isMobile ? 46 : 60;
       this.pondQuality = !this.isMobile;
     }
     this.applyScale();
@@ -230,7 +316,7 @@ export class AdaptiveQualityGovernor {
   }
 
   tick(frameMs, now) {
-    if (frameMs > 1 && frameMs < 200) {
+    if (frameMs > 1 && frameMs < 90) {
       this.emaMs = this.emaMs * 0.92 + frameMs * 0.08;
       this.fps = Math.round(1000 / Math.max(4, this.emaMs));
     }

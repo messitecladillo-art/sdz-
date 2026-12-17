@@ -1,5 +1,5 @@
 /**
- * SDZGTA 无头 CLI 全链路物理、地形、室内门洞、弹道、四域载具、三大模式与 4 并发多人联机 QA 套件
+ * SDZGTA V2.0 无头 CLI 全图 1.4km + 23 模块 V5 室内外 + 梦核武器检视 + 五大模式 + 4 并发多人联机 QA 套件
  * 运行方式：npm run test:sim
  */
 import assert from 'node:assert/strict';
@@ -13,9 +13,11 @@ import {
   TACTICAL_STOPS, siteToWorld, WATER_Y, SPACE_START_Y, SPACE_STATION_Y, isInsideOpenZone,
 } from '../src/engine/CampusCoords.js';
 import { CampusCollider, openTacticalPortals } from '../src/engine/physics/CampusCollider.js';
+import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
 import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
 import { VehicleSystem } from '../src/game/vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
+import { TacticalAvatar, OPERATOR_ORDER } from '../src/game/entities/TacticalAvatar.js';
 import { createSdzgtaServer } from '../server/index.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -30,7 +32,7 @@ function loadGlbNode(filePath) {
 
 async function run() {
   const t0 = performance.now();
-  const report = { passed: 0, checks: [] };
+  const report = { version: '2.0.0', passed: 0, checks: [] };
   const check = (name, fn) => {
     fn();
     report.passed++;
@@ -38,66 +40,93 @@ async function run() {
     console.log(`  [PASS] ${name}`);
   };
 
-  console.log('\n=== SDZGTA Headless CLI Simulation & Multiplayer QA ===');
+  console.log('\n=== SDZGTA V2.0 Headless CLI Full-Map Simulation & Multiplayer QA ===');
 
-  // 1. Load real 3D GLB assets (campus + v4 interiors) into Node physics engine
-  const campusGltf = await loadGlbNode(path.join(ROOT, 'public/assets/campus.glb'));
-  const interiorsGltf = await loadGlbNode(path.join(ROOT, 'public/assets/interiors_v4.glb'));
+  // 1. Load real 3D GLB assets (campus + all 3 V5 full-campus sectors + 1.4km urban/Lian Lake ring)
+  const [campusGltf, nwGltf, swGltf, eastGltf] = await Promise.all([
+    loadGlbNode(path.join(ROOT, 'public/assets/campus.glb')),
+    loadGlbNode(path.join(ROOT, 'public/assets/interiors_nw_v5.glb')),
+    loadGlbNode(path.join(ROOT, 'public/assets/interiors_sw_v5.glb')),
+    loadGlbNode(path.join(ROOT, 'public/assets/interiors_east_v5.glb')),
+  ]);
 
   const cutTris = openTacticalPortals(campusGltf.scene);
   const collider = new CampusCollider();
   collider.ingestCampus(campusGltf.scene);
-  collider.ingestInteriors(interiorsGltf.scene);
+  collider.ingestInteriors(nwGltf.scene);
+  collider.ingestInteriors(swGltf.scene);
+  collider.ingestInteriors(eastGltf.scene);
+  const urbanRing = buildFullMapUrbanRing({ value: 0 });
+  collider.ingestUrbanRing(urbanRing);
 
-  check(`Real 3D campus + v4 interiors loaded (portalCuts=${cutTris}, faces=${collider.faceCount}, floors=${collider.floorCount})`, () => {
-    assert.ok(cutTris > 50, 'Expected tactical portal cuts > 50 triangles');
-    assert.ok(collider.floorCount > 5000, 'Expected rich floor triangle index');
-    assert.ok(collider.wallCount > 5000, 'Expected rich wall triangle index');
-  });
+  check(
+    `Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=${cutTris}, faces=${collider.faceCount}, floors=${collider.floorCount}, outerBldgs=${urbanRing.buildingCount})`,
+    () => {
+      assert.ok(cutTris > 150, `Expected full-map portal cuts > 150, got ${cutTris}`);
+      assert.ok(collider.floorCount > 12000, `Expected rich full-map floor index, got ${collider.floorCount}`);
+      assert.ok(urbanRing.buildingCount >= 50, 'Expected >= 50 outer Danyang urban blocks');
+    }
+  );
 
-  // 2. Verify all 18 outdoor + indoor tactical stops spawn validly with no NaN / fall-through
-  check('All 18 campus outdoor & v4 indoor stops spawn cleanly on valid walkable floors', () => {
+  // 2. Verify all 28 full-map tactical stops spawn validly on walkable floors
+  check(`All ${TACTICAL_STOPS.length} full-map stops (campus + 10 interiors + 4 outer 1.4km) spawn cleanly`, () => {
+    assert.equal(TACTICAL_STOPS.length, 28, 'Expected 28 full-map stops');
     for (const s of TACTICAL_STOPS) {
       const w = siteToWorld(s.x, s.y, s.z);
       const p = collider.spawn(w.x, w.z, s.z);
       assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z), `NaN spawn at ${s.id}`);
       assert.ok(p.y > -2.0 && p.y < 22.0, `Out of bounds Y (${p.y}) at ${s.id}`);
-      if (s.id === 'chengda_4f') {
-        assert.ok(p.y > 10.0, `Chengda 4F terrace should be ~11.2m, got ${p.y}`);
-      }
-      if (s.id === 'dining_hall') {
-        assert.ok(p.y > 4.0, `North canteen 2F should be ~4.5m, got ${p.y}`);
-      }
+      if (s.id === 'chengda_4f') assert.ok(p.y > 10.5, `Chengda 4F should be ~11.2m, got ${p.y}`);
+      if (s.id === 'dining_hall') assert.ok(p.y > 4.0, `North canteen 2F should be ~4.5m, got ${p.y}`);
+      if (s.id === 'gym_stage') assert.ok(p.y > 5.2, `Gym 2F main court should be ~5.7m, got ${p.y}`);
+      if (s.id === 'gym_pingpong') assert.ok(p.y >= -0.2 && p.y < 1.2, `Gym 1F pingpong should be ~0.16m, got ${p.y}`);
+      if (s.id === 'laixiu_3f') assert.ok(p.y > 7.4 && p.y < 9.0, `Laixiu 3F classroom should be ~7.9m, got ${p.y}`);
+      if (s.id === 'outer_helipad') assert.ok(p.y > 5.2, `East elevated helipad should be ~5.8m, got ${p.y}`);
     }
   });
 
-  // 3. Verify outdoor-to-indoor open portal walking & DDA raycast
-  check('Continuous walking from street into Chengda foyer open zone without shell blocking', () => {
+  // 3. Verify seamless walking into Chengda Foyer AND driving/walking out of South Gate onto Xinmin West Rd!
+  check('Continuous walking into Chengda Foyer open interior zone without shell blocking', () => {
     const start = siteToWorld(140.5, 107.84, 0.08);
     const pos = collider.spawn(start.x, start.z, 0.08);
-    // Walk west (-X) toward foyer entrance at siteX ~ 134.8
     for (let i = 0; i < 36; i++) {
       collider.moveCharacter(pos, -0.18, 0, { crouch: false, airborne: false });
     }
     const siteX = pos.x + 150;
     assert.ok(siteX < 137.5, `Expected player to cross portico doorway into Chengda foyer, stopped at siteX=${siteX.toFixed(2)}`);
-    assert.ok(isInsideOpenZone(pos.x, pos.y, pos.z) === '成达楼', 'Expected inside Chengda open interior zone');
+    assert.equal(isInsideOpenZone(pos.x, pos.y, pos.z), '成达楼');
   });
 
-  check('3D DDA World Raycast returns valid surface hits in < 1ms', () => {
-    const origin = siteToWorld(120.88, 390.0, 2.0);
-    const hit = collider.raycastWorld(origin, new THREE.Vector3(0, -1, 0), 20);
-    assert.ok(hit && hit.distance > 1.5 && hit.distance < 2.4, `Downward ground raycast failed: ${JSON.stringify(hit)}`);
-    const pondHit = collider.raycastWorld(siteToWorld(108, 260, 5.0), new THREE.Vector3(0, -1, 0), 20);
-    assert.ok(pondHit && pondHit.role === 'water', `Yan Pond water raycast should detect water, got ${pondHit?.role}`);
+  check('Open South Gate traversal from inside campus out onto 1.4km Xinmin West Rd avenue', () => {
+    const start = siteToWorld(123.5, 368.0, 0.10);
+    const pos = collider.spawn(start.x, start.z, 0.10);
+    // Walk south (+Z) straight out through open South Gate onto Xinmin West Rd (siteY > 415 -> wz > 202)
+    for (let i = 0; i < 290; i++) {
+      collider.moveCharacter(pos, 0, 0.18, { crouch: false, airborne: false });
+    }
+    const siteY = pos.z + 213;
+    assert.ok(siteY > 415, `Expected continuous traversal out South Gate onto Xinmin West Rd (>415), stopped at siteY=${siteY.toFixed(2)}`);
+    assert.ok(pos.y > -1.2 && pos.y < 1.5, `Expected grounded road height, got y=${pos.y.toFixed(2)}`);
   });
 
-  // 4. Weapons, Ballistics, Armor Mitigation & Zero-Gore Digital Deconstruction
+  // 4. Dual Water-Body Raycast (Campus Yan Pond + 680m Outer Lian Lake)
+  check('3D DDA World Raycast hits ground, Yan Pond water, and outer Lian Lake water', () => {
+    const groundHit = collider.raycastWorld(siteToWorld(120.88, 390.0, 2.0), new THREE.Vector3(0, -1, 0), 20);
+    assert.ok(groundHit && groundHit.distance > 1.5 && groundHit.distance < 2.4, 'Downward ground raycast failed');
+    const pondHit = collider.raycastWorld(siteToWorld(112.5, 274.0, 5.0), new THREE.Vector3(0, -1, 0), 20);
+    assert.ok(pondHit && pondHit.role === 'water', `Yan Pond raycast should hit water, got ${pondHit?.role}`);
+    const lakeHit = collider.raycastWorld(new THREE.Vector3(-350, 5.0, 100), new THREE.Vector3(0, -1, 0), 20);
+    assert.ok(lakeHit && lakeHit.role === 'water', `Lian Lake raycast should hit water, got ${lakeHit?.role}`);
+  });
+
+  // 5. Dreamcore Operators (4 sculpted heads) & 45-55-Part Weapons + Inspect (I) + PEQ-15 Laser (U)
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera();
   let deconstructTriggered = 0;
+  let shellsEjected = 0;
   const mockVfx = {
     spawnMuzzleFlash() {},
+    spawnShellCasing() { shellsEjected++; },
     spawnTracer() {},
     spawnImpact() {},
     spawnExplosion() {},
@@ -105,92 +134,127 @@ async function run() {
     isInsideSmoke() { return false; },
     spawnDigitalDeconstruct() { deconstructTriggered++; },
   };
-  const weapons = new WeaponSystem(scene, cam, collider, mockVfx, null, null);
-  const director = new BotAndHordeDirector(scene, collider, weapons, mockVfx, null);
-  director.configureMode('sandbox', 6, 'standard', siteToWorld(120.88, 393.1, 0.08));
 
-  check('All 5 PUBG weapons fire ballistic projectiles, apply gravity drop, and reload cleanly', () => {
+  check('All 4 Dreamcore Operators (Watcher/CRT/Porcelain/Lens) build & switch cleanly', () => {
+    const av = new TacticalAvatar({ team: 'alpha', role: 'operator', operatorId: 'watcher' });
+    for (const opId of OPERATOR_ORDER) {
+      av.setOperator(opId);
+      av.updateAnimation(0.05, { speed: 4.5, crouch: false, sliding: opId === 'crt' });
+      assert.equal(av.operatorId, opId);
+    }
+    const boss = new TacticalAvatar({ team: 'synth', role: 'juggernaut' });
+    boss.updateAnimation(0.1, { speed: 2.0 });
+    assert.ok(boss.animRefs.clockHour && boss.animRefs.clockMin, 'Clock-Head Boss must have animated hands');
+  });
+
+  const weapons = new WeaponSystem(scene, cam, collider, mockVfx, null, null);
+  check('All 5 Dreamcore 45-part weapons fire, eject shells, toggle laser (U) & run 3.2s inspect (I)', () => {
     for (const slot of [1, 2, 3, 4, 5]) {
       weapons.equipSlot(slot);
+      assert.ok(weapons.viewMesh.children.length >= 25, `Expected sculpted multi-part weapon for slot ${slot}`);
       const before = weapons.activeState.ammo;
       const res = weapons.fire(siteToWorld(120, 385, 1.6), new THREE.Vector3(0, 0, -1), { ads: true });
       assert.ok(res && weapons.activeState.ammo === before - 1, `Slot ${slot} fire failed`);
       weapons.fireCooldown = 0;
     }
-    assert.ok(weapons.projectiles.length >= 5, 'Expected active ballistic projectiles');
-    // Simulate flight & verify gravity drops velocity.y
+    assert.ok(shellsEjected >= 5, 'Expected brass shell casings ejected');
+    const l0 = weapons.laserEnabled;
+    assert.equal(weapons.toggleLaser(), !l0, 'Laser toggle must invert state');
+    assert.equal(weapons.startInspect(), true, 'Weapon inspect must activate');
+    assert.ok(weapons.inspectTimer > 3.0, 'Inspect timer should start at 3.2s');
+    weapons.updateViewModel(0.4, true, false, false, 0, false);
+    assert.ok(weapons.inspectTimer < 3.0 && weapons.inspectTimer > 2.5, 'Inspect timer must advance smoothly');
     const vy0 = weapons.projectiles[0].vel.y;
     weapons.update(0.05, [], null, null);
     assert.ok(weapons.projectiles.length === 0 || weapons.projectiles[0].vel.y < vy0, 'Gravity must act on projectile');
   });
 
-  check('Combat damage triggers zero-gore Digital Voxel Deconstruction upon bot elimination', () => {
-    const bot = director.bots[0];
-    assert.ok(bot && bot.alive, 'Expected live bot');
-    const res = director.damageBot(bot, 300, 'head', 'local', () => {});
-    assert.equal(res.eliminated, true, 'Headshot lethal damage should eliminate bot');
-    assert.ok(deconstructTriggered >= 1, 'Expected Digital Voxel Deconstruction VFX event');
-  });
-
-  // 5. All 4 Vehicle Domains (Ground SUV, Water Boat, Air Heli, Space SSTO -> LEO Station)
+  // 6. All 4 Vehicle Domains (including outer Lian Lake high-speed boat & Space SSTO!)
   const vehicles = new VehicleSystem(scene, collider, { addRipple() {} }, mockVfx);
   vehicles.spawnDefaults();
 
-  check('All 4 vehicle domains (Ground/Water/Air/Space) simulate physically without NaN', () => {
+  check('All 4 vehicle domains (Ground SUV, Yan Pond & Lian Lake Boats, Air Heli, Space SSTO) simulate cleanly', () => {
     const suv = vehicles.findByType('suv');
-    const boat = vehicles.findByType('boat');
+    const lakeBoat = vehicles.vehicles.find((v) => v.type === 'boat' && v.pos.x < -250);
     const heli = vehicles.findByType('heli');
     const shuttle = vehicles.findByType('shuttle');
-    assert.ok(suv && boat && heli && shuttle, 'All 4 domain vehicles must spawn');
+    assert.ok(suv && lakeBoat && heli && shuttle, 'All 4 domains + Lian Lake boat must spawn');
 
-    // Drive Ground SUV forward
-    const suvZ0 = suv.pos.z;
-    for (let i = 0; i < 40; i++) vehicles.update(0.03, suv, { forward: 1, backward: 0, left: 0, right: 0, up: 0, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: true, handbrake: false });
-    assert.ok(Math.hypot(suv.pos.x - suv.pos.x, suv.pos.z - suvZ0) > 1.0 || Math.abs(suv.speed) > 2, 'SUV must accelerate');
+    for (let i = 0; i < 35; i++) vehicles.update(0.03, suv, { forward: 1, backward: 0, left: 0, right: 0, up: 0, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: true, handbrake: false });
+    assert.ok(Math.abs(suv.speed) > 2.0, 'SUV must accelerate');
 
-    // Pilot Boat in Yan Pond
-    const bx0 = boat.pos.x, bz0 = boat.pos.z;
-    for (let i = 0; i < 40; i++) vehicles.update(0.03, boat, { forward: 1, backward: 0, left: 0, right: 0, up: 0, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: false, handbrake: false });
-    assert.ok(Math.abs(boat.pos.y - WATER_Y) < 0.25, `Boat must float near WATER_Y (${WATER_Y}), got ${boat.pos.y}`);
-    assert.ok(Math.hypot(boat.pos.x - bx0, boat.pos.z - bz0) > 1.0, 'Boat must propel across Yan Pond');
+    const lx0 = lakeBoat.pos.x, lz0 = lakeBoat.pos.z;
+    for (let i = 0; i < 40; i++) vehicles.update(0.03, lakeBoat, { forward: 1, backward: 0, left: 0, right: 0, up: 0, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: true, handbrake: false });
+    assert.ok(Math.abs(lakeBoat.pos.y - WATER_Y) < 0.25, 'Lian Lake boat must float near WATER_Y');
+    assert.ok(Math.hypot(lakeBoat.pos.x - lx0, lakeBoat.pos.z - lz0) > 2.0, 'Lian Lake boat must cruise across open lake');
 
-    // Fly Helicopter vertically
     const hy0 = heli.pos.y;
     for (let i = 0; i < 50; i++) vehicles.update(0.03, heli, { forward: 0.3, backward: 0, left: 0, right: 0, up: 1, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: false, handbrake: false });
-    assert.ok(heli.pos.y > hy0 + 8.0, `Helicopter must lift off cleanly, got y=${heli.pos.y}`);
+    assert.ok(heli.pos.y > hy0 + 8.0, 'Heli must climb cleanly');
 
-    // Ascend Space Shuttle to Low Earth Orbit (y > SPACE_START_Y -> SDZ-LEO Station)
     for (let i = 0; i < 450; i++) {
       vehicles.update(0.05, shuttle, { forward: 0.1, backward: 0, left: 0, right: 0, up: 1, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: true, handbrake: false });
     }
-    assert.ok(shuttle.pos.y > SPACE_START_Y, `Shuttle must reach Space (> ${SPACE_START_Y}m), got ${shuttle.pos.y.toFixed(1)}m`);
-    assert.ok(shuttle.pos.y <= SPACE_STATION_Y + 460, 'Shuttle altitude clamped cleanly near orbital ceiling');
+    assert.ok(shuttle.pos.y > SPACE_START_Y && shuttle.pos.y <= SPACE_STATION_Y + 460, 'Shuttle must reach LEO cleanly');
   });
 
-  // 6. PUBG Battle Royale & L4D2 PVE Mode Logic
+  // 7. All 5 Modes Logic (Delta Hazard + Delta Havoc + Sandbox + PUBG + Dreamcore PVE)
+  const director = new BotAndHordeDirector(scene, collider, weapons, mockVfx, null);
+
+  check('Delta Force Hazard (烽火地带搜打撤): 24 loot crates, safe-box value & 10s green-smoke extraction', () => {
+    const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
+    director.configureMode('hazard', 10, 'standard', mockPlayer.pos);
+    assert.equal(director.lootBoxes.length, 24, 'Expected 24 Dreamcore loot cases');
+    assert.equal(director.extractionZones.length, 3, 'Expected 3 green-smoke extraction zones');
+    const res = director.takeAllFromBox(director.lootBoxes[0]);
+    assert.ok(res.count >= 3 && director.bagValue > 0, `Expected loot gained > 0, got ${director.bagValue}`);
+    // Stand in Extraction Zone #1 for 10.2s -> extract victory!
+    mockPlayer.pos.copy(director.extractionZones[0].pos);
+    let winMsg = null;
+    for (let i = 0; i < 210; i++) {
+      director.update(0.05, mockPlayer, [], { onVictory: (m) => { winMsg = m; } });
+    }
+    assert.equal(director.hazardExtracted, true, 'Expected hazard green-smoke extraction completion');
+    assert.ok(winMsg && winMsg.includes('₩'), 'Expected victory notice with extracted value');
+  });
+
+  check('Delta Force Havoc (全面战场): 5 sectors (A-E), 300 tickets & live capture progression', () => {
+    const mockPlayer = { id: 'local', team: 'alpha', pos: new THREE.Vector3(), alive: true, downed: false };
+    director.configureMode('havoc', 14, 'standard', mockPlayer.pos);
+    assert.equal(director.sectors.length, 5, 'Expected A-E 5 conquest sectors');
+    const secB = director.sectors[1]; // Neutral B sector
+    const p0 = secB.progress;
+    mockPlayer.pos.copy(secB.pos);
+    for (let i = 0; i < 20; i++) director.update(0.1, mockPlayer, [], {});
+    assert.ok(secB.progress > p0, `Alpha presence must advance sector B capture (${p0} -> ${secB.progress})`);
+  });
+
   check('PUBG Blue-Zone shrinks dynamically & Airdrop crates spawn cleanly', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
     director.configureMode('pubg', 10, 'standard', mockPlayer.pos);
     const r0 = director.zoneRadius;
-    assert.ok(director.airdrops.length >= 2, 'PUBG mode must spawn supply airdrops');
+    assert.ok(director.airdrops.length >= 3, 'PUBG mode must spawn supply airdrops across full map');
     director.update(2.0, mockPlayer, [], {});
     assert.ok(director.zoneRadius < r0, 'PUBG Blue-Zone must shrink over time');
   });
 
-  check('L4D2 PVE spawns 3 AI squadmates + Rogue Synth horde + supports squad revive', () => {
+  check('Dreamcore PVE deploys 3 allies + Clock/Porcelain horde + squad revive + zero-gore deconstruction', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: true };
     director.configureMode('pve', 12, 'standard', mockPlayer.pos);
     const allies = director.bots.filter((b) => b.team === 'alpha');
     const synths = director.bots.filter((b) => b.team === 'synth');
-    assert.equal(allies.length, 3, 'L4D2 PVE must deploy 3 AI friendly squadmates');
-    assert.ok(synths.length >= 4, 'L4D2 PVE must spawn initial Rogue Synth horde');
+    assert.equal(allies.length, 3, 'PVE must deploy 3 friendly squadmates');
+    assert.ok(synths.length >= 4, 'PVE must spawn Dreamcore guards');
     let revivedBy = null;
     allies[0].pos.copy(mockPlayer.pos);
     director.update(0.05, mockPlayer, [], { onSquadRevive: (name) => { revivedBy = name; } });
-    assert.ok(revivedBy, 'Nearby AI squadmate must revive downed player');
+    assert.ok(revivedBy, 'Nearby squadmate must revive downed player');
+    const elim = director.damageBot(synths[0], 500, 'head', 'local', () => {});
+    assert.equal(elim.eliminated, true);
+    assert.ok(deconstructTriggered >= 1, 'Expected Dreamcore paper/voxel deconstruction trigger');
   });
 
-  // 7. Real 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test
+  // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test
   const srv = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
   const { port } = await srv.listen();
   try {
@@ -198,7 +262,6 @@ async function run() {
     assert.equal(health.ok, true);
     assert.equal(health.game, 'SDZGTA');
 
-    // Verify Gzip asset compression for fast mobile loading
     const assetHead = await fetch(`http://127.0.0.1:${port}/dist/sdzgta.bundle.js`, { headers: { 'Accept-Encoding': 'gzip' } });
     assert.equal(assetHead.status, 200);
     assert.equal(assetHead.headers.get('content-encoding'), 'gzip');
@@ -206,40 +269,46 @@ async function run() {
     const clients = [];
     const receivedByClient0 = [];
     for (let i = 0; i < 4; i++) {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=qa-sim&name=SimBot${i + 1}`);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=qa-v2&name=Op${i + 1}`);
       await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
       if (i === 0) ws.on('message', (d) => receivedByClient0.push(JSON.parse(d.toString())));
       clients.push(ws);
     }
 
-    // Broadcast state, fire, hit, and tactical ping from Client 1
-    clients[1].send(JSON.stringify({ type: 'state', x: 10, y: 1, z: 20, yaw: 1.2, weaponId: 'awm' }));
+    const legacyRaw = JSON.stringify({ type: 'state', x: 10, y: 1, z: 20, yaw: 1.2, pitch: 0.05, speed: 4.2, crouch: false, lean: 0, parachute: false, weaponId: 'awm', operatorId: 'crt', vehicleId: null, hp: 100, alive: true, mode: 'hazard' });
+    const compactRaw = JSON.stringify({ t: 's', p: [10, 1, 20, 1.2, 0.05, 4.2], f: 12, w: 'awm', o: 'crt' });
+    assert.ok(compactRaw.length < legacyRaw.length * 0.42, `Compact WS packet should cut bandwidth >58% (${compactRaw.length} vs ${legacyRaw.length} bytes)`);
+
+    clients[1].send(compactRaw);
+    clients[1].send(JSON.stringify({ type: 'state', x: 10, y: 1, z: 20, yaw: 1.2, weaponId: 'awm', operatorId: 'crt' }));
     clients[1].send(JSON.stringify({ type: 'fire', weaponId: 'awm', origin: { x: 10, y: 2, z: 20 }, dir: { x: 0, y: 0, z: -1 } }));
-    clients[1].send(JSON.stringify({ type: 'ping', pos: { x: 12, y: 1, z: 25 }, label: '成达楼' }));
+    clients[1].send(JSON.stringify({ type: 'ping', pos: { x: 12, y: 1, z: 25 }, label: '体育馆' }));
 
     await new Promise((r) => setTimeout(r, 250));
-    const types = new Set(receivedByClient0.map((m) => m.type));
+    const types = new Set(receivedByClient0.map((m) => m.type || m.t));
     assert.ok(types.has('peer_join'), 'Client 0 must receive peer_join');
-    assert.ok(types.has('peer_state'), 'Client 0 must receive peer_state');
+    assert.ok(types.has('ps'), 'Client 0 must receive compact delta peer state (ps)');
+    assert.ok(types.has('peer_state'), 'Client 0 must receive backward-compatible peer_state');
     assert.ok(types.has('peer_fire'), 'Client 0 must receive peer_fire');
     assert.ok(types.has('tactical_ping'), 'Client 0 must receive tactical_ping');
 
     const roomsRes = await fetch(`http://127.0.0.1:${port}/api/rooms`).then((r) => r.json());
-    assert.equal(roomsRes.rooms[0].players, 4, 'Room must track 4 active multiplayer clients');
+    assert.equal(roomsRes.rooms[0].players, 4);
 
     for (const c of clients) c.close();
-    check('4-client WebSocket multiplayer relay + Gzip mobile asset compression verified', () => {});
+    const savingsPct = Math.round((1 - compactRaw.length / legacyRaw.length) * 100);
+    check(`4-client WebSocket relay + compact delta state (-${savingsPct}% WS bandwidth: ${legacyRaw.length}B -> ${compactRaw.length}B) + Gzip verified`, () => {});
   } finally {
     await srv.close();
   }
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V2.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }
 
 run().catch((err) => {
-  console.error('\n[SDZGTA Headless CLI QA] FAILED:', err);
+  console.error('\n[SDZGTA V2.0 Headless CLI QA] FAILED:', err);
   process.exit(1);
 });

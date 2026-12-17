@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { TACTICAL_STOPS, siteToWorld, campusAreaName } from '../../engine/CampusCoords.js';
-import { TacticalAvatar } from '../entities/TacticalAvatar.js';
+import { TACTICAL_STOPS, siteToWorld } from '../../engine/CampusCoords.js';
+import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
 
 const _toTarget = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
@@ -8,14 +8,53 @@ const _losHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), dista
 
 const BOT_WEAPONS = ['qbz191', 'akm', 'mp5k', 's12k', 'awm'];
 const DIFFICULTY_CFG = {
-  recruit: { acc: 0.14, react: 1.15, speed: 3.6, hpMult: 0.8 },
-  standard: { acc: 0.08, react: 0.72, speed: 4.4, hpMult: 1.0 },
-  ace: { acc: 0.04, react: 0.42, speed: 5.2, hpMult: 1.25 },
+  recruit: { acc: 0.14, react: 1.15, speed: 3.7, hpMult: 0.8 },
+  standard: { acc: 0.08, react: 0.72, speed: 4.5, hpMult: 1.0 },
+  ace: { acc: 0.04, react: 0.42, speed: 5.3, hpMult: 1.25 },
 };
 
+/** 烽火地带梦核高价值物资池（白 / 绿 / 蓝 / 紫 / 金 / 大红） */
+const DREAMCORE_LOOT_TABLE = [
+  { name: '曼德尔 · 16:40阈限磁芯', rarity: 'red', value: 188000, weight: 4 },
+  { name: '省丹中百年金钟微缩座', rarity: 'gold', value: 72000, weight: 10 },
+  { name: '文昌青花瓷纳米医疗核', rarity: 'gold', value: 58000, weight: 12 },
+  { name: '1998复古CRT显像主板', rarity: 'purple', value: 26500, weight: 20 },
+  { name: '高三(013)绝版金墨密卷', rarity: 'purple', value: 19800, weight: 22 },
+  { name: '微机室光学单反镜头组', rarity: 'blue', value: 11200, weight: 32 },
+  { name: '省丹中特勤加密IC卡', rarity: 'blue', value: 8600, weight: 35 },
+  { name: '军规 5.56 穿甲弹盒', rarity: 'green', value: 4200, weight: 45 },
+  { name: '战术纳米修复凝胶', rarity: 'green', value: 3600, weight: 45 },
+];
+
+function rollLootItems(isVault = false) {
+  const count = isVault ? 4 : 3;
+  const items = [];
+  const totalW = DREAMCORE_LOOT_TABLE.reduce((s, it) => s + it.weight, 0);
+  for (let i = 0; i < count; i++) {
+    if (isVault && i === 0) {
+      // High-tier vault guarantees at least Gold or Red!
+      const pick = Math.random() < 0.45 ? DREAMCORE_LOOT_TABLE[0] : DREAMCORE_LOOT_TABLE[1 + (Math.random() < 0.5 ? 0 : 1)];
+      items.push({ ...pick, taken: false });
+      continue;
+    }
+    let r = Math.random() * totalW;
+    let chosen = DREAMCORE_LOOT_TABLE[DREAMCORE_LOOT_TABLE.length - 1];
+    for (const it of DREAMCORE_LOOT_TABLE) {
+      r -= it.weight;
+      if (r <= 0) { chosen = it; break; }
+    }
+    items.push({ ...chosen, taken: false });
+  }
+  return items;
+}
+
 /**
- * SDZGTA 三大核心模式（GTA5开放世界沙盒 / PUBG大逃杀缩圈 / L4D2智械狂潮PVE）
- * 统一 AI 战术 Bot 与 PVE 导演控制器（含 3 名可救援友军小队 + 特感仿生体 + 电磁缩圈 + 超级空投箱）
+ * SDZGTA V2.0 五大核心模式统一导演引擎：
+ * 1. hazard (三角洲 · 烽火地带搜打撤): 全图24处梦核高价值物资箱 + 格检背包价值(₩) + 逆时挂钟Boss守卫 + 3处绿烟撤离点(10s倒计时)
+ * 2. havoc  (三角洲 · 全面战场五区征服): 1.4km A/B/C/D/E 五个3D占点据点 + Alpha vs Bravo 300兵力拉锯战
+ * 3. sandbox (GTA5 全图开放世界沙盒): 穿环挑战 + 1-5★警戒升级
+ * 4. pubg    (PUBG 战术竞技缩圈): 电磁蓝圈 + 超级空投箱
+ * 5. pve     (L4D2 梦核守卫狂潮): 3名AI队友协同 + 白瓷监考官/逆时挂钟巨像 + 成达4F撤离
  */
 export class BotAndHordeDirector {
   constructor(scene, collider, weaponSys, vfx, audio) {
@@ -25,22 +64,25 @@ export class BotAndHordeDirector {
     this.vfx = vfx;
     this.audio = audio;
 
-    this.mode = 'sandbox'; // 'sandbox' | 'pubg' | 'pve'
-    this.botCount = 12;
+    this.mode = 'hazard'; // 'hazard' | 'havoc' | 'sandbox' | 'pubg' | 'pve'
+    this.botCount = 14;
     this.difficulty = 'standard';
     this.bots = [];
     this.nextBotId = 1;
 
-    // Mode 1 (GTA5 Sandbox): Wanted Escalation 0-5 Stars & Stunt Rings
+    // Acoustic Sound-Wave Compass events [{ x, z, kind: 'fire'|'step'|'extract', life }]
+    this.soundEvents = [];
+
+    // Sandbox
     this.wantedLevel = 0;
     this.wantedScore = 0;
     this.stuntRings = [];
     this.ringsCleared = 0;
 
-    // Mode 2 (PUBG Battle Royale): Electromagnetic Blue-Zone & Supply Airdrops
+    // PUBG
     this.zoneCenter = siteToWorld(126, 200, 0);
-    this.zoneRadius = 210;
-    this.zoneTargetRadius = 210;
+    this.zoneRadius = 260;
+    this.zoneTargetRadius = 260;
     this.zonePhase = 1;
     this.zoneTimer = 35;
     this.zoneMesh = this._buildBlueZoneMesh();
@@ -48,23 +90,49 @@ export class BotAndHordeDirector {
     this.airdrops = [];
     this.matchVictory = false;
 
-    // Mode 3 (L4D2 PVE Co-op Horde): Waves, Special Synths, Extraction Zone
+    // PVE
     this.pveWave = 1;
     this.pveRemaining = 0;
     this.pveSpawnTimer = 0;
     this.pveExtracted = false;
-    this.extractionBeacon = this._buildExtractionBeacon();
-    this.scene.add(this.extractionBeacon);
+
+    // Hazard Operations (烽火地带 · 搜打撤)
+    this.lootBoxes = [];
+    this.extractionZones = [];
+    this.bagValue = 0;
+    this.bagItems = [];
+    this.extractProgress = 0;
+    this.extractActiveZone = null;
+    this.hazardExtracted = false;
+
+    // Havoc Warfare (全面战场 · 1.4km A-E 五区据点征服)
+    this.sectors = [];
+    this.alphaTickets = 300;
+    this.bravoTickets = 300;
+    this._ticketBleedAcc = 0;
+
+    // Single reusable PVE extraction beacon (also used for Hazard beacons)
+    this.extractionBeacon = this._buildExtractionBeacon(siteToWorld(128.0, 108.0, 11.22), '成达楼4F东草坪停机坪');
+    this.extractionBeacon.group.visible = false;
+    this.scene.add(this.extractionBeacon.group);
 
     this.waypoints = TACTICAL_STOPS.map((s) => ({
+      id: s.id,
       name: s.name,
       pos: siteToWorld(s.x, s.y, s.z),
-      indoor: s.indoor,
+      indoor: !!s.indoor,
+      outer: !!s.outer,
     }));
   }
 
+  emitSound(pos, kind = 'fire') {
+    if (!pos) return;
+    if (this.soundEvents.length > 36) this.soundEvents.shift();
+    this.soundEvents.push({ x: pos.x, z: pos.z, kind, life: kind === 'fire' ? 1.8 : 1.1 });
+  }
+
   _buildBlueZoneMesh() {
-    const geo = new THREE.CylinderGeometry(1, 1, 140, 48, 1, true);
+    const geo = new THREE.CylinderGeometry(1, 1, 160, 48, 1, true);
     const mat = new THREE.MeshBasicMaterial({
       color: 0x2699ff,
       transparent: true,
@@ -73,30 +141,119 @@ export class BotAndHordeDirector {
       depthWrite: false,
     });
     const m = new THREE.Mesh(geo, mat);
-    m.position.y = 65;
+    m.position.y = 75;
     m.visible = false;
     return m;
   }
 
-  _buildExtractionBeacon() {
+  _buildExtractionBeacon(worldPos, label) {
     const g = new THREE.Group();
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.8, 2.2, 65, 16, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x38f2a8, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.CylinderGeometry(1.8, 2.4, 72, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38f2a8, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
     );
-    beam.position.y = 32;
+    beam.position.y = 36;
     g.add(beam);
     const pad = new THREE.Mesh(
-      new THREE.RingGeometry(2.6, 3.2, 24),
+      new THREE.RingGeometry(3.2, 4.0, 28),
       new THREE.MeshBasicMaterial({ color: 0x38f2a8, side: THREE.DoubleSide })
     );
     pad.rotation.x = -Math.PI / 2;
-    pad.position.y = 0.06;
+    pad.position.y = 0.08;
     g.add(pad);
-    // 成达楼四层东草坪直升机撤离点
-    g.position.copy(siteToWorld(128.0, 108.0, 11.22));
-    g.visible = false;
-    return g;
+    const pos = this.collider ? this.collider.spawn(worldPos.x, worldPos.z, worldPos.y) : worldPos.clone();
+    g.position.copy(pos);
+    return { group: g, pos, label, smokeCd: 0 };
+  }
+
+  _buildLootCrate(worldPos, label, isVault) {
+    const g = new THREE.Group();
+    const pos = this.collider ? this.collider.spawn(worldPos.x, worldPos.z, worldPos.y) : worldPos.clone();
+    g.position.copy(pos);
+
+    if (!this._lootShared) {
+      this._lootShared = {
+        bodyGeo: new THREE.BoxGeometry(1.12, 0.56, 0.68),
+        stripGeo: new THREE.BoxGeometry(1.18, 0.08, 0.74),
+        beaconGeo: new THREE.OctahedronGeometry(0.18, 0),
+        vaultBodyMat: new THREE.MeshStandardMaterial({ color: 0x1e2c3d, roughness: 0.42, metalness: 0.48 }),
+        stdBodyMat: new THREE.MeshStandardMaterial({ color: 0x2c3b36, roughness: 0.42, metalness: 0.45 }),
+        vaultGlowMat: new THREE.MeshStandardMaterial({ color: 0xffc83d, emissive: 0xffc83d, emissiveIntensity: 2.0 }),
+        stdGlowMat: new THREE.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x38e8ff, emissiveIntensity: 2.0 }),
+        vaultBeaconMat: new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.85 }),
+        stdBeaconMat: new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.85 }),
+      };
+    }
+    const sh = this._lootShared;
+    const body = new THREE.Mesh(sh.bodyGeo, isVault ? sh.vaultBodyMat : sh.stdBodyMat);
+    body.position.y = 0.28;
+    body.castShadow = true;
+    g.add(body);
+    const glow = new THREE.Mesh(sh.stripGeo, isVault ? sh.vaultGlowMat : sh.stdGlowMat);
+    glow.position.y = 0.54;
+    g.add(glow);
+    const beacon = new THREE.Mesh(sh.beaconGeo, isVault ? sh.vaultBeaconMat : sh.stdBeaconMat);
+    beacon.position.y = 1.15;
+    g.add(beacon);
+
+    this.scene.add(g);
+    return {
+      id: `loot_${this.lootBoxes.length + 1}`,
+      label,
+      isVault,
+      pos,
+      group: g,
+      beacon,
+      items: rollLootItems(isVault),
+      opened: false,
+    };
+  }
+
+  _buildHavocSector(code, name, worldPos, initialOwner = 'neutral') {
+    const g = new THREE.Group();
+    const pos = this.collider ? this.collider.spawn(worldPos.x, worldPos.z, worldPos.y) : worldPos.clone();
+    g.position.copy(pos);
+
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.16, 16, 8),
+      new THREE.MeshStandardMaterial({ color: 0x262d36, metalness: 0.7, roughness: 0.35 })
+    );
+    pole.position.y = 8;
+    g.add(pole);
+
+    const flagMat = new THREE.MeshStandardMaterial({
+      color: initialOwner === 'alpha' ? 0x38e8ff : initialOwner === 'bravo' ? 0xff4e38 : 0xd0d8e0,
+      emissive: initialOwner === 'alpha' ? 0x158fb5 : initialOwner === 'bravo' ? 0xa82818 : 0x334155,
+      emissiveIntensity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.2, 0.08), flagMat);
+    flag.position.set(1.9, 14.2, 0);
+    g.add(flag);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: flagMat.color.getHex(),
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(13.5, 14.5, 36), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.12;
+    g.add(ring);
+
+    this.scene.add(g);
+    return {
+      code,
+      name,
+      pos,
+      group: g,
+      flag,
+      flagMat,
+      ringMat,
+      owner: initialOwner,
+      progress: initialOwner === 'alpha' ? 100 : initialOwner === 'bravo' ? -100 : 0,
+    };
   }
 
   clearAll() {
@@ -106,71 +263,163 @@ export class BotAndHordeDirector {
     this.airdrops = [];
     for (const r of this.stuntRings) this.scene.remove(r.mesh);
     this.stuntRings = [];
+    for (const lb of this.lootBoxes) this.scene.remove(lb.group);
+    this.lootBoxes = [];
+    for (const ez of this.extractionZones) this.scene.remove(ez.group);
+    this.extractionZones = [];
+    for (const sec of this.sectors) this.scene.remove(sec.group);
+    this.sectors = [];
+
     this.zoneMesh.visible = false;
-    this.extractionBeacon.visible = false;
+    this.extractionBeacon.group.visible = false;
     this.matchVictory = false;
     this.pveExtracted = false;
+    this.hazardExtracted = false;
+    this.extractProgress = 0;
+    this.extractActiveZone = null;
   }
 
   configureMode(mode, botCount = this.botCount, difficulty = this.difficulty, playerPos = null) {
     this.clearAll();
     this.mode = mode;
-    this.botCount = Math.max(0, Math.min(24, Number(botCount) || 0));
+    this.botCount = Math.max(0, Math.min(28, Number(botCount) || 0));
     this.difficulty = DIFFICULTY_CFG[difficulty] ? difficulty : 'standard';
     this.wantedLevel = 0;
     this.wantedScore = 0;
     this.ringsCleared = 0;
+    this.bagValue = 0;
+    this.bagItems = [];
+    this.alphaTickets = 300;
+    this.bravoTickets = 300;
 
-    if (mode === 'sandbox') {
+    if (mode === 'hazard') {
+      // Delta Force 烽火地带 · 搜打撤: 24 Dreamcore Supply Cases offset cleanly beside stops (never under player spawn!)
+      const vaultIds = new Set(['chengda_4f', 'gym_stage', 'wenchang_atrium', 'laixiu_3f', 'outer_freight', 'outer_helipad']);
+      const picks = this.waypoints.slice(0, 24);
+      for (let i = 0; i < picks.length; i++) {
+        const wp = picks[i];
+        const isVault = vaultIds.has(wp.id);
+        const angle = (i * 1.618) * Math.PI;
+        const offsetPos = wp.pos.clone().add(new THREE.Vector3(Math.cos(angle) * 3.4, 0, Math.sin(angle) * 3.4));
+        this.lootBoxes.push(this._buildLootCrate(offsetPos, `${wp.name} · ${isVault ? '保险箱' : '物资箱'}`, isVault));
+      }
+      // 3 Green-Smoke Extraction Zones
+      const exSpecs = [
+        { pos: siteToWorld(128.0, 108.0, 11.22), label: '撤离点1 · 成达楼4F东草坪停机坪' },
+        { pos: new THREE.Vector3(-10, -0.52, -328), label: '撤离点2 · 北环运河货运站' },
+        { pos: new THREE.Vector3(-266, -0.45, 130), label: '撤离点3 · 练湖湿地快艇码头' },
+      ];
+      for (const ex of exSpecs) {
+        const built = this._buildExtractionBeacon(ex.pos, ex.label);
+        this.scene.add(built.group);
+        this.extractionZones.push(built);
+      }
+      // Spawn patrolling Bravo operators + 2 Clock-Head Boss Guardians at Gym & Chengda 4F!
+      const count = Math.max(6, this.botCount);
+      for (let i = 0; i < count; i++) {
+        this._spawnBot({
+          team: 'bravo',
+          role: 'operator',
+          operatorId: OPERATOR_ORDER[i % OPERATOR_ORDER.length],
+          stopIdx: (i * 2 + 3) % this.waypoints.length,
+        });
+      }
+      this._spawnBot({
+        team: 'synth',
+        role: 'juggernaut',
+        name: '逆时挂钟巨像 · 体育馆首领',
+        customPos: siteToWorld(277.3, 160.7, 5.75),
+      });
+      this._spawnBot({
+        team: 'synth',
+        role: 'juggernaut',
+        name: '逆时挂钟巨像 · 013守卫',
+        customPos: siteToWorld(122.0, 102.0, 11.25),
+      });
+    } else if (mode === 'havoc') {
+      // Delta Force 全面战场 · 1.4km A-E 五区大征服
+      const secDefs = [
+        ['A', '新民西路 · 省丹中南门', siteToWorld(122.0, 385.0, 0.12), 'alpha'],
+        ['B', '砚池双桥 · 来秀楼广场', siteToWorld(116.0, 236.0, 0.12), 'neutral'],
+        ['C', '体育馆 · 田径场核心区', siteToWorld(212.0, 168.0, 0.14), 'neutral'],
+        ['D', '北环运河 · 货运集装箱区', new THREE.Vector3(-10, -0.52, -335), 'bravo'],
+        ['E', '东环高架 · 丹阳停机坪', new THREE.Vector3(365, 5.82, -20), 'bravo'],
+      ];
+      for (const [code, name, pos, owner] of secDefs) {
+        this.sectors.push(this._buildHavocSector(code, name, pos, owner));
+      }
+      const total = Math.max(12, Math.min(28, this.botCount + 4));
+      for (let i = 0; i < total; i++) {
+        const team = i % 2 === 0 ? 'alpha' : 'bravo';
+        const secIdx = team === 'alpha' ? i % 2 : 3 + (i % 2);
+        this._spawnBot({
+          team,
+          role: 'operator',
+          operatorId: OPERATOR_ORDER[i % OPERATOR_ORDER.length],
+          customPos: this.sectors[secIdx].pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 14, 0, (Math.random() - 0.5) * 14)),
+        });
+      }
+    } else if (mode === 'sandbox') {
       this._setupSandboxStuntRings();
       const count = this.botCount;
       for (let i = 0; i < count; i++) {
         const team = i < Math.ceil(count * 0.25) ? 'alpha' : 'bravo';
-        this._spawnBot({ team, role: 'operator', stopIdx: (i * 3 + 2) % this.waypoints.length });
+        this._spawnBot({
+          team,
+          role: 'operator',
+          operatorId: OPERATOR_ORDER[i % OPERATOR_ORDER.length],
+          stopIdx: (i * 3 + 2) % this.waypoints.length,
+        });
       }
     } else if (mode === 'pubg') {
       this.zoneCenter.copy(siteToWorld(128, 195, 0));
-      this.zoneRadius = 215;
-      this.zoneTargetRadius = 115;
+      this.zoneRadius = 310;
+      this.zoneTargetRadius = 155;
       this.zonePhase = 1;
       this.zoneTimer = 30;
       this.zoneMesh.visible = true;
-      this.zoneMesh.position.set(this.zoneCenter.x, 65, this.zoneCenter.z);
+      this.zoneMesh.position.set(this.zoneCenter.x, 75, this.zoneCenter.z);
       this.zoneMesh.scale.set(this.zoneRadius, 1, this.zoneRadius);
 
       const count = Math.max(6, this.botCount);
       for (let i = 0; i < count; i++) {
-        this._spawnBot({ team: 'ffa', role: 'operator', stopIdx: (i + 1) % this.waypoints.length });
+        this._spawnBot({
+          team: 'ffa',
+          role: 'operator',
+          operatorId: OPERATOR_ORDER[i % OPERATOR_ORDER.length],
+          stopIdx: (i + 1) % this.waypoints.length,
+        });
       }
-      // Spawn iconic PUBG Airdrop Crates (孔子广场 & 田径场)
       this.spawnAirdrop(siteToWorld(96.0, 336.0, 0.12));
       this.spawnAirdrop(siteToWorld(190.0, 168.0, 0.14));
+      this.spawnAirdrop(new THREE.Vector3(-12, -0.52, 214));
     } else if (mode === 'pve') {
-      // L4D2 Co-op: 3 Friendly AI Squadmates + Wave 1 Rogue Synth Horde
       const basePos = playerPos || siteToWorld(120.88, 390.0, 0.12);
       for (let i = 0; i < 3; i++) {
         const offset = new THREE.Vector3((i - 1) * 2.4, 0, -2.2);
         this._spawnBot({
           team: 'alpha',
           role: 'operator',
-          name: `Alpha-${i + 2} 战术队友`,
+          operatorId: OPERATOR_ORDER[(i + 1) % OPERATOR_ORDER.length],
+          name: `Alpha-${i + 2} 梦核队友`,
           customPos: basePos.clone().add(offset),
         });
       }
       this.pveWave = 1;
       this.pveRemaining = 8;
       this.pveSpawnTimer = 1.5;
-      this.extractionBeacon.visible = true;
+      this.extractionBeacon.group.visible = true;
       this._spawnPveWaveBatch(basePos, 5);
     }
   }
 
   _setupSandboxStuntRings() {
     const ringSpots = [
-      siteToWorld(132, 315, 2.6), // 林荫道地面车环
-      siteToWorld(82, 268, 1.5),  // 砚池水面快艇环
-      siteToWorld(170, 160, 28),  // 田径场上空直升机环
-      siteToWorld(124, 108, 22),  // 成达楼上空环
+      siteToWorld(132, 315, 2.6),
+      siteToWorld(82, 268, 1.5),
+      siteToWorld(170, 160, 28),
+      new THREE.Vector3(-340, 2.5, 82), // 练湖跨湖大桥上空环
+      new THREE.Vector3(365, 14, -20),  // 东环停机坪直升机环
     ];
     const mat = new THREE.MeshBasicMaterial({ color: 0xffc83d, side: THREE.DoubleSide });
     for (const p of ringSpots) {
@@ -201,7 +450,6 @@ export class BotAndHordeDirector {
     tarp.position.y = 1.24;
     g.add(tarp);
 
-    // Tall translucent red-cyan flare beacon column
     const flare = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.75, 42, 10, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xff4d4d, transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false })
@@ -215,14 +463,57 @@ export class BotAndHordeDirector {
     return drop;
   }
 
-  _spawnBot({ team, role = 'operator', name = null, stopIdx = 0, customPos = null }) {
+  findNearestLootBox(pos, maxDist = 4.5) {
+    let best = null, bestD = maxDist;
+    for (const lb of this.lootBoxes) {
+      const hasUntaken = lb.items.some((it) => !it.taken);
+      if (!hasUntaken) continue;
+      const d = lb.pos.distanceTo(pos);
+      if (d < bestD) { bestD = d; best = lb; }
+    }
+    return best;
+  }
+
+  takeLootItem(box, itemIdx) {
+    const it = box?.items?.[itemIdx];
+    if (!it || it.taken) return null;
+    it.taken = true;
+    this.bagValue += it.value;
+    this.bagItems.push(it);
+    if (box.items.every((x) => x.taken)) {
+      box.opened = true;
+      box.beacon.visible = false;
+    }
+    return it;
+  }
+
+  takeAllFromBox(box) {
+    let gained = 0;
+    let count = 0;
+    if (!box) return { gained, count };
+    for (let i = 0; i < box.items.length; i++) {
+      const taken = this.takeLootItem(box, i);
+      if (taken) { gained += taken.value; count++; }
+    }
+    return { gained, count };
+  }
+
+  setSonarHighlightAll(active) {
+    for (const b of this.bots) {
+      if (b.alive && b.team !== 'alpha') {
+        b.avatar.setSonarHighlight(active);
+      }
+    }
+  }
+
+  _spawnBot({ team, role = 'operator', operatorId = 'watcher', name = null, stopIdx = 0, customPos = null }) {
     const wp = this.waypoints[stopIdx % this.waypoints.length];
     const base = customPos || wp.pos;
     const pos = this.collider ? this.collider.spawn(base.x + (Math.random() - 0.5) * 3, base.z + (Math.random() - 0.5) * 3, base.y) : base.clone();
 
     const cfg = DIFFICULTY_CFG[this.difficulty];
     const weaponId = BOT_WEAPONS[this.nextBotId % BOT_WEAPONS.length];
-    const avatar = new TacticalAvatar({ team, role, weaponId });
+    const avatar = new TacticalAvatar({ team, role, operatorId, weaponId });
     avatar.root.position.copy(pos);
     this.scene.add(avatar.root);
 
@@ -236,11 +527,12 @@ export class BotAndHordeDirector {
       id: `bot_${this.nextBotId++}`,
       name: name || (
         team === 'synth'
-          ? (role === 'juggernaut' ? '重装巨像 [Tank]' : role === 'pouncer' ? '猎跃仿生体 [Hunter]' : role === 'disruptor' ? '脉冲投掷体 [Spitter]' : `疾袭仿生体-${this.nextBotId}`)
-          : `${team === 'alpha' ? 'Alpha' : 'Bravo'}-Bot${this.nextBotId}`
+          ? (role === 'juggernaut' ? '逆时挂钟巨像 [Boss]' : role === 'pouncer' ? '白瓷迅影监考 [Hunter]' : role === 'disruptor' ? '广播干扰体 [Spitter]' : `白瓷梦核守卫-${this.nextBotId}`)
+          : `${team === 'alpha' ? 'Alpha' : 'Bravo'}-干员${this.nextBotId}`
       ),
       team,
       role,
+      operatorId,
       scale: avatar.scale,
       avatar,
       pos,
@@ -248,7 +540,7 @@ export class BotAndHordeDirector {
       pitch: 0,
       hp: Math.round(baseHp * cfg.hpMult),
       maxHp: Math.round(baseHp * cfg.hpMult),
-      armor: team === 'synth' ? (role === 'juggernaut' ? 120 : 0) : 60,
+      armor: team === 'synth' ? (role === 'juggernaut' ? 140 : 0) : 60,
       alive: true,
       crouch: false,
       weaponId,
@@ -257,7 +549,6 @@ export class BotAndHordeDirector {
       strafeDir: Math.random() < 0.5 ? 1 : -1,
       strafeTimer: 2 + Math.random() * 2,
       respawnTimer: 0,
-      leapCd: 2.5,
     };
     this.bots.push(bot);
     return bot;
@@ -284,7 +575,8 @@ export class BotAndHordeDirector {
         this._spawnBot({
           team: 'bravo',
           role: 'operator',
-          name: `警戒响应特勤-${this.wantedLevel}★`,
+          operatorId: 'crt',
+          name: `警戒响应干员-${this.wantedLevel}★`,
           customPos: playerPos.clone().add(new THREE.Vector3(24, 0, -18)),
         });
       }
@@ -301,9 +593,13 @@ export class BotAndHordeDirector {
     if (bot.hp <= 0) {
       bot.alive = false;
       bot.avatar.root.visible = false;
-      bot.respawnTimer = this.mode === 'sandbox' ? 9.0 : -1;
-      // Zero-gore Digital Voxel Deconstruction!
-      const color = bot.team === 'synth' ? 0xff622e : bot.team === 'bravo' ? 0xffb833 : 0x38e8ff;
+      bot.avatar.setSonarHighlight(false);
+      bot.respawnTimer = this.mode === 'sandbox' || this.mode === 'havoc' ? 8.0 : -1;
+      if (this.mode === 'havoc') {
+        if (bot.team === 'bravo') this.bravoTickets = Math.max(0, this.bravoTickets - 2);
+        else if (bot.team === 'alpha') this.alphaTickets = Math.max(0, this.alphaTickets - 2);
+      }
+      const color = bot.team === 'synth' ? 0xffc847 : bot.team === 'bravo' ? 0xff9a38 : 0x38e8ff;
       this.vfx?.spawnDigitalDeconstruct(bot.pos, color);
       if (onEliminated) onEliminated(bot, attackerId, zone === 'head');
       return { eliminated: true, damage: dealt };
@@ -323,7 +619,93 @@ export class BotAndHordeDirector {
     const cfg = DIFFICULTY_CFG[this.difficulty];
     const allTargets = this.getCombatActors(localPlayer, remotePlayers);
 
-    // 1. Sandbox Stunt Rings check
+    // Decay acoustic compass events
+    for (let i = this.soundEvents.length - 1; i >= 0; i--) {
+      this.soundEvents[i].life -= dt;
+      if (this.soundEvents[i].life <= 0) this.soundEvents.splice(i, 1);
+    }
+
+    // 1. Hazard Operations (烽火地带 · 搜打撤)
+    if (this.mode === 'hazard') {
+      for (const lb of this.lootBoxes) {
+        const near = !localPlayer || lb.pos.distanceToSquared(localPlayer.pos) < 150 * 150;
+        lb.group.visible = near;
+        if (near && lb.beacon.visible) lb.beacon.rotation.y += dt * 1.8;
+      }
+      let activeEx = null;
+      for (const ez of this.extractionZones) {
+        ez.smokeCd -= dt;
+        const d = localPlayer.pos.distanceTo(ez.pos);
+        if (d < 6.5 && localPlayer.alive && !this.hazardExtracted) {
+          activeEx = ez;
+          if (ez.smokeCd <= 0) {
+            this.vfx?.spawnSmokeCloud(ez.pos, 7.0, 0x38f2a8); // Iconic Delta Force Green Extraction Smoke!
+            ez.smokeCd = 3.2;
+          }
+        }
+      }
+      if (activeEx) {
+        this.extractActiveZone = activeEx;
+        this.extractProgress += dt;
+        if (this.extractProgress >= 10.0 && !this.hazardExtracted) {
+          this.hazardExtracted = true;
+          callbacks?.onVictory?.(`烽火地带绿烟撤离成功！带出梦核物资总估值：₩${this.bagValue.toLocaleString()}！`);
+        }
+      } else {
+        this.extractActiveZone = null;
+        this.extractProgress = Math.max(0, this.extractProgress - dt * 2.0);
+      }
+    }
+
+    // 2. Havoc Warfare (全面战场 · 1.4km A-E 五区据点征服)
+    if (this.mode === 'havoc') {
+      let alphaHeld = 0;
+      let bravoHeld = 0;
+      for (const sec of this.sectors) {
+        let aIn = 0, bIn = 0;
+        for (const t of allTargets) {
+          if (!t.alive) continue;
+          const d = Math.hypot(t.pos.x - sec.pos.x, t.pos.z - sec.pos.z);
+          if (d < 16.0) {
+            if (t.team === 'alpha') aIn++;
+            else if (t.team === 'bravo') bIn++;
+          }
+        }
+        if (aIn !== bIn) {
+          const delta = Math.max(-3, Math.min(3, aIn - bIn)) * dt * 11;
+          sec.progress = THREE.MathUtils.clamp(sec.progress + delta, -100, 100);
+          const prevOwner = sec.owner;
+          if (sec.progress >= 80) sec.owner = 'alpha';
+          else if (sec.progress <= -80) sec.owner = 'bravo';
+          else if (Math.abs(sec.progress) < 20) sec.owner = 'neutral';
+          if (sec.owner !== prevOwner && sec.owner !== 'neutral') {
+            callbacks?.onNotice?.(`${sec.owner === 'alpha' ? '我方 Alpha' : '敌方 Bravo'} 占领了 ${sec.code} 区（${sec.name}）！`);
+          }
+        }
+        const col = sec.owner === 'alpha' ? 0x38e8ff : sec.owner === 'bravo' ? 0xff4e38 : 0xd0d8e0;
+        sec.flagMat.color.setHex(col);
+        sec.ringMat.color.setHex(col);
+        sec.flag.position.y = 6.5 + (Math.abs(sec.progress) / 100) * 7.8;
+        if (sec.owner === 'alpha') alphaHeld++;
+        else if (sec.owner === 'bravo') bravoHeld++;
+      }
+
+      this._ticketBleedAcc += dt;
+      if (this._ticketBleedAcc >= 1.5 && !this.matchVictory) {
+        this._ticketBleedAcc = 0;
+        if (alphaHeld > bravoHeld) this.bravoTickets = Math.max(0, this.bravoTickets - (alphaHeld - bravoHeld));
+        else if (bravoHeld > alphaHeld) this.alphaTickets = Math.max(0, this.alphaTickets - (bravoHeld - alphaHeld));
+        if (this.bravoTickets <= 0) {
+          this.matchVictory = true;
+          callbacks?.onVictory?.('全面战场大捷 · Alpha 联军夺取 1.4km 省丹中全战区制控权！');
+        } else if (this.alphaTickets <= 0) {
+          this.matchVictory = true;
+          callbacks?.onVictory?.('演训阶段结束 · Bravo 阵营兵力占优，按 Esc 重新部署！');
+        }
+      }
+    }
+
+    // 3. Sandbox Stunt Rings
     if (this.mode === 'sandbox') {
       for (const r of this.stuntRings) {
         r.mesh.rotation.y += dt * 1.4;
@@ -336,7 +718,7 @@ export class BotAndHordeDirector {
       }
     }
 
-    // 2. PUBG Blue-Zone Shrink & Airdrop Pickup
+    // 4. PUBG Blue-Zone Shrink & Airdrops
     if (this.mode === 'pubg') {
       this.zoneTimer -= dt;
       if (this.zoneTimer <= 0) {
@@ -346,15 +728,13 @@ export class BotAndHordeDirector {
         callbacks?.onNotice?.(`电磁演训圈进入第 ${this.zonePhase} 阶段收缩！`);
       }
       if (this.zoneRadius > this.zoneTargetRadius) {
-        this.zoneRadius = Math.max(this.zoneTargetRadius, this.zoneRadius - dt * 3.2);
+        this.zoneRadius = Math.max(this.zoneTargetRadius, this.zoneRadius - dt * 3.8);
         this.zoneMesh.scale.set(this.zoneRadius, 1, this.zoneRadius);
       }
-      // Electromagnetic ring damage if outside
       const pDist = Math.hypot(localPlayer.pos.x - this.zoneCenter.x, localPlayer.pos.z - this.zoneCenter.z);
       if (localPlayer.alive && pDist > this.zoneRadius) {
         callbacks?.onZoneDamage?.(dt * (2.5 + this.zonePhase * 1.8));
       }
-      // Loot Airdrop check
       for (const d of this.airdrops) {
         if (!d.looted && localPlayer.pos.distanceTo(d.pos) < 3.2) {
           d.looted = true;
@@ -366,11 +746,11 @@ export class BotAndHordeDirector {
       const aliveHostiles = this.bots.filter((b) => b.alive).length;
       if (!this.matchVictory && aliveHostiles === 0 && this.bots.length > 0 && localPlayer.alive) {
         this.matchVictory = true;
-        callbacks?.onVictory?.('大吉大利 · 省丹中战术竞技演训优胜！');
+        callbacks?.onVictory?.('大吉大利 · 省丹中全图战术竞技演训优胜！');
       }
     }
 
-    // 3. L4D2 PVE Horde Director & Extraction
+    // 5. L4D2 Dreamcore PVE Horde Director
     if (this.mode === 'pve') {
       const aliveSynths = this.bots.filter((b) => b.alive && b.team === 'synth').length;
       if (this.pveRemaining > 0 && aliveSynths < 10) {
@@ -386,25 +766,26 @@ export class BotAndHordeDirector {
         if (this.pveWave <= 3) {
           this.pveRemaining = 6 + this.pveWave * 3;
           this.pveSpawnTimer = 4.0;
-          callbacks?.onNotice?.(`第 ${this.pveWave} 波智械狂潮来袭！注意特感仿生体！`);
+          callbacks?.onNotice?.(`第 ${this.pveWave} 波梦核守卫狂潮来袭！小心逆时挂钟巨像！`);
         }
       }
-      // Extraction at Chengda 4F Twin-Lawn Helipad
-      if (!this.pveExtracted && localPlayer.pos.distanceTo(this.extractionBeacon.position) < 4.5 && this.pveWave >= 2) {
+      if (!this.pveExtracted && localPlayer.pos.distanceTo(this.extractionBeacon.pos) < 4.5 && this.pveWave >= 2) {
         this.pveExtracted = true;
-        callbacks?.onVictory?.('成达楼四层停机坪撤离成功 · PVE 协同演训通关！');
+        callbacks?.onVictory?.('成达楼四层停机坪撤离成功 · 梦核协同 PVE 通关！');
       }
     }
 
-    // 4. Update all Bots (Navigation + Cover Strafe + Shooting + PVE Squad Revive)
+    // 6. Update all Bots
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.alive) {
         if (b.respawnTimer > 0) {
           b.respawnTimer -= dt;
           if (b.respawnTimer <= 0) {
-            const wp = this.waypoints[Math.floor(Math.random() * this.waypoints.length)];
-            b.pos.copy(this.collider.spawn(wp.pos.x, wp.pos.z, wp.pos.y));
+            const wp = this.mode === 'havoc' && this.sectors.length
+              ? this.sectors[b.team === 'alpha' ? 0 : this.sectors.length - 1]
+              : this.waypoints[Math.floor(Math.random() * this.waypoints.length)];
+            b.pos.copy(this.collider.spawn(wp.pos.x + (Math.random() - 0.5) * 8, wp.pos.z + (Math.random() - 0.5) * 8, wp.pos.y));
             b.hp = b.maxHp;
             b.armor = 60;
             b.alive = true;
@@ -414,22 +795,17 @@ export class BotAndHordeDirector {
         continue;
       }
 
-      // Friendly PVE squadmate auto-revive if player is downed!
       if (this.mode === 'pve' && b.team === 'alpha' && localPlayer.downed) {
-        const dPlayer = b.pos.distanceTo(localPlayer.pos);
-        if (dPlayer < 2.8) {
-          callbacks?.onSquadRevive?.(b.name);
-        }
+        if (b.pos.distanceTo(localPlayer.pos) < 2.8) callbacks?.onSquadRevive?.(b.name);
       }
 
-      // Find nearest visible hostile
       let enemy = null;
-      let bestDist = b.team === 'synth' ? 75 : 68;
+      let bestDist = b.team === 'synth' ? 75 : 78;
       for (let j = 0; j < allTargets.length; j++) {
         const t = allTargets[j];
         if (!t.alive || t.id === b.id) continue;
         if (b.team === t.team && b.team !== 'ffa') continue;
-        if (this.vfx?.isInsideSmoke(t.pos)) continue; // Volumetric smoke hides from AI!
+        if (this.vfx?.isInsideSmoke(t.pos)) continue;
         const d = b.pos.distanceTo(t.pos);
         if (d < bestDist) {
           bestDist = d;
@@ -439,39 +815,38 @@ export class BotAndHordeDirector {
 
       let moveX = 0, moveZ = 0, moveSpeed = cfg.speed;
       if (b.team === 'synth') {
-        // L4D2 Horde pursuit & special attacks
-        const chase = enemy || localPlayer;
-        _toTarget.subVectors(chase.pos, b.pos);
-        const dist = Math.hypot(_toTarget.x, _toTarget.z);
-        b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
-        const speedMult = b.role === 'rusher' ? 1.38 : b.role === 'pouncer' ? 1.5 : b.role === 'juggernaut' ? 0.92 : 1.05;
-        moveSpeed = cfg.speed * speedMult;
+        const chase = enemy || (this.mode === 'pve' ? localPlayer : null);
+        if (chase) {
+          _toTarget.subVectors(chase.pos, b.pos);
+          const dist = Math.hypot(_toTarget.x, _toTarget.z);
+          b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
+          const speedMult = b.role === 'rusher' ? 1.38 : b.role === 'pouncer' ? 1.5 : b.role === 'juggernaut' ? 0.92 : 1.05;
+          moveSpeed = cfg.speed * speedMult;
 
-        if (dist > 1.8) {
-          moveX = (_toTarget.x / dist) * moveSpeed;
-          moveZ = (_toTarget.z / dist) * moveSpeed;
-        } else {
-          // Melee / Shockwave strike on player or ally bot
-          b.fireCd -= dt;
-          if (b.fireCd <= 0) {
-            b.fireCd = b.role === 'juggernaut' ? 1.45 : 0.95;
-            const dmg = b.role === 'juggernaut' ? 32 : b.role === 'pouncer' ? 18 : 11;
-            if (chase.id === 'local') callbacks?.onPlayerDamaged?.(dmg, b.name, b.pos);
-            else if (chase.avatar) this.damageBot(chase, dmg, 'torso', b.id, callbacks?.onBotEliminated);
+          if (dist > 1.8) {
+            moveX = (_toTarget.x / dist) * moveSpeed;
+            moveZ = (_toTarget.z / dist) * moveSpeed;
+          } else {
+            b.fireCd -= dt;
+            if (b.fireCd <= 0) {
+              b.fireCd = b.role === 'juggernaut' ? 1.45 : 0.95;
+              const dmg = b.role === 'juggernaut' ? 30 : b.role === 'pouncer' ? 18 : 11;
+              if (chase.id === 'local') callbacks?.onPlayerDamaged?.(dmg, b.name, b.pos, 'torso');
+              else if (chase.avatar) this.damageBot(chase, dmg, 'torso', b.id, callbacks?.onBotEliminated);
+            }
           }
-        }
-        // Disruptor (Spitter-class) ranged EMP pulse lob
-        if (b.role === 'disruptor' && dist > 6 && dist < 24) {
-          b.fireCd -= dt;
-          if (b.fireCd <= 0) {
-            b.fireCd = 3.2;
-            _muzzle.copy(b.pos).add(new THREE.Vector3(0, 1.4, 0));
-            const dir = chase.pos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(_muzzle).normalize();
-            this.weaponSys.spawnExternalShot(b.id, b.team, 'mp5k', _muzzle, dir, localPlayer.pos);
+          if (b.role === 'disruptor' && dist > 6 && dist < 26) {
+            b.fireCd -= dt;
+            if (b.fireCd <= 0) {
+              b.fireCd = 3.2;
+              _muzzle.copy(b.pos).add(new THREE.Vector3(0, 1.4, 0));
+              const dir = chase.pos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(_muzzle).normalize();
+              this.weaponSys.spawnExternalShot(b.id, b.team, 'mp5k', _muzzle, dir, localPlayer.pos);
+              this.emitSound(_muzzle, 'fire');
+            }
           }
         }
       } else if (b.team === 'alpha' && this.mode === 'pve' && (!enemy || bestDist > 32)) {
-        // Follow player smoothly in L4D2 co-op mode
         const dP = b.pos.distanceTo(localPlayer.pos);
         if (dP > 5.5) {
           _toTarget.subVectors(localPlayer.pos, b.pos);
@@ -481,7 +856,6 @@ export class BotAndHordeDirector {
           moveZ = (_toTarget.z / len) * (cfg.speed * 1.15);
         }
       } else if (enemy) {
-        // Tactical gunfight strafe & fire
         _toTarget.subVectors(enemy.pos, b.pos);
         const dist = Math.hypot(_toTarget.x, _toTarget.z) || 1;
         b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
@@ -492,25 +866,28 @@ export class BotAndHordeDirector {
         moveZ = rz * b.strafeDir * 2.6 + (dist > 28 ? (_toTarget.z / dist) * 2.5 : 0);
 
         b.fireCd -= dt;
-        if (b.fireCd <= 0 && dist < 62) {
+        if (b.fireCd <= 0 && dist < 68) {
           _muzzle.set(b.pos.x, b.pos.y + 1.42, b.pos.z);
           const aim = enemy.pos.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(_muzzle);
           const d3 = aim.length();
           aim.divideScalar(Math.max(0.01, d3));
-          // Check Line of Sight before shooting
           const occl = this.collider.raycastWorld(_muzzle, aim, d3 - 0.6, _losHit);
           if (!occl) {
             aim.x += (Math.random() - 0.5) * cfg.acc;
             aim.y += (Math.random() - 0.5) * cfg.acc;
             aim.z += (Math.random() - 0.5) * cfg.acc;
             this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, aim, localPlayer.pos);
+            this.emitSound(_muzzle, 'fire');
           }
           b.fireCd = cfg.react * (0.65 + Math.random() * 0.7);
         }
       } else {
-        // Patrol campus waypoints or move inward toward PUBG Blue-Zone
-        let goal = this.waypoints[b.targetWp].pos;
-        if (this.mode === 'pubg' && Math.hypot(b.pos.x - this.zoneCenter.x, b.pos.z - this.zoneCenter.z) > this.zoneRadius * 0.85) {
+        // Patrol or push Havoc Conquest objectives / PUBG safe zone
+        let goal = this.waypoints[b.targetWp % this.waypoints.length].pos;
+        if (this.mode === 'havoc' && this.sectors.length) {
+          const contested = this.sectors.find((s) => s.owner !== b.team);
+          if (contested) goal = contested.pos;
+        } else if (this.mode === 'pubg' && Math.hypot(b.pos.x - this.zoneCenter.x, b.pos.z - this.zoneCenter.z) > this.zoneRadius * 0.85) {
           goal = this.zoneCenter;
         }
         _toTarget.subVectors(goal, b.pos);
@@ -519,15 +896,17 @@ export class BotAndHordeDirector {
           b.targetWp = (b.targetWp + 1 + Math.floor(Math.random() * 3)) % this.waypoints.length;
         } else {
           b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
-          moveX = (_toTarget.x / dist) * (cfg.speed * 0.85);
-          moveZ = (_toTarget.z / dist) * (cfg.speed * 0.85);
+          moveX = (_toTarget.x / dist) * (cfg.speed * 0.88);
+          moveZ = (_toTarget.z / dist) * (cfg.speed * 0.88);
         }
       }
 
       this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, { crouch: b.crouch });
       b.avatar.root.position.copy(b.pos);
       b.avatar.root.rotation.y = b.yaw;
-      b.avatar.updateAnimation(dt, { speed: Math.hypot(moveX, moveZ), crouch: b.crouch, pitch: b.pitch });
+      const botVisible = !localPlayer || b.role === 'juggernaut' || b.pos.distanceToSquared(localPlayer.pos) < 210 * 210;
+      b.avatar.root.visible = botVisible;
+      if (botVisible) b.avatar.updateAnimation(dt, { speed: Math.hypot(moveX, moveZ), crouch: b.crouch, pitch: b.pitch });
     }
   }
 }

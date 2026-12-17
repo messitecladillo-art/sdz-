@@ -1,34 +1,44 @@
 # SDZGTA 开发与工程迭代日志 (DEVLOG)
 
-## 1. 项目立项与源资产勘察
-- **源仓库**：`https://github.com/messitecladillo-art/sdz`（江苏省丹阳高级中学旧校区 · 新民西路 138 号）。
-- **核心发现**：
-  - 源仓库自带完整精细室外模型 `campus.glb`（32.11 MB，1,295 对象，296 万展开三角面）、6 类实景 3D 树木 `canopy.bin`（2.51 MB）、3000×3600 烘焙地面接触 AO `contact.jpg`（1.58 MB）、正投影地图 `map.jpg`（0.23 MB）及 `Danyang.blend`（20.08 MB）+ 全套 `archviz/*.py` 实拍考证室内建模脚本。
-  - 源仓库根目录的 `archviz-job.zip` 体积达 `102.59 MB`，极易触发 GitHub 单文件 100 MB 推送拦截且与已解压脚本完全重复。因此在 `sdzgta` 仓库中采用全新干净 Git 历史初始化，彻底排除 `archviz-job.zip`，并配套 `scripts/check_git_size.mjs`（45 MB 硬红线）与 `scripts/restore_assets.py` 一键资产校验还原机制。
+## V1.0 基线（省丹中核心数字孪生底座与三大模式）
+- 完成基于 `https://github.com/messitecladillo-art/sdz` 原始室外 `campus.glb`（32.11 MB，296 万展开三角面）+ `canopy.bin` + `contact.jpg` + 四大核心室内（成达楼、文昌楼、南北双食堂）的 V1.0 交付，排除 `102.59 MB` 的 `archviz-job.zip`，建立 `check_git_size.mjs`（45 MB 硬红线）与 `restore_assets.py` 一键资产校验还原。
 
-## 2. 省丹中 v4 真实室内资产自动化转换管线 (`scripts/build_tactical_glb.py`)
-- 通过绿色免安装版无头 **Blender 4.3.2** 直接读取 `Danyang.blend`，按精确依赖顺序调用源仓库实拍考证模块：`streetlife.joints` → `classrooms.apply` → `campus_v2` → `south_route` → `streetlife.apply` → `xuesi_v3` → `chengda` → `foyer_v3` → `terrace_v3` → `chengda_class_v3` → `wenchang_v4` → `dining_v4`。
-- **关键工程增强**：
-  1. 在成达楼门厅按 `foyer_v3._staircases` 原装花岗石踏步与黑铁卷花栏杆样式补齐了 **3F (7.88m) → 4F (11.20m) 贯通折返梯与连廊过渡平台**，使玩家和 AI Bot 可以从校园主路全程徒步冲上四层双草坪露台与 013 高考倒计时高三教室。
-  2. 将 Cycles 节点材质（`ShaderNodeValToRGB`、`ShaderNodeBlackbody`、透射玻璃）无损转换为标准 glTF 2.0 `Principled BSDF`，严守真实玻璃低反射透射参数（杜绝全反射银镜）。
-  3. 仅耗时 1.36 秒即导出 **26.53 MB / 397 个实体 / 454,010 多边形** 的 `public/assets/interiors_v4.glb`。
+---
 
-## 3. 外壳门洞裁剪与多层 3D 物理引擎 (`src/engine/physics/CampusCollider.js`)
-- 解决了原版纯室外查看器 `terrain.js` 的两处结构性限制：
-  1. 放宽可行走楼板高度上限至 `24.0m`（原版 `4.5m` 截断导致无法登楼与降落屋顶停机坪）。
-  2. 新增 `openTacticalPortals()`：在构建物理与批处理前，按与 `archviz` 严格对齐的毫米级包围盒对 `campus.glb` 执行三角面门洞裁剪（累计精确裁剪 `8,431` 个旧封闭面板与冲突栏杆三角面），并清理成达楼/文昌楼内部旧庭院树木；对开放室内区 `OPEN_INTERIOR_ZONES` 禁用旧外壳绕数阻挡，使室外到室内完全无缝连通。
-- 实现零 GC 预分配的 **3D DDA 网格步进射线检测 (`raycastWorld`)**，单次射线 `< 0.05ms`，同时服务于 PUBG 真实重力弹道、载具四轮悬挂与 AI 视线遮挡（含体积烟雾遮蔽）。
+## V2.0 全面升级：全图 1.4km 拓展 × 写实梦核干员与武器 × 三角洲同款引擎
 
-## 4. GTA6 / PUBG 写实渲染与无损画质极致性能优化 (`src/engine/render/`)
-- **写实材质与氛围**：完整保留 13 类省丹中表面微结构着色器，新增世界坐标多尺度 FBM **雨后 16:40 湿润路面微积水反射 (`uWetness`)**；集成四档光影时刻与 `0m → 2,600m` 无缝大气至近地轨道太空过渡（含 2,400 颗 3D 锐利星野与 `y=2,100m` **SDZ-LEO 近地轨道演训空间站**）。
-- **无损画质流畅度优化（桌面 71 FPS / 手机 160–183 FPS）**：
-  1. `mergeInteriorsByZone()`：将 `interiors_v4.glb` 约 950 个独立碎网格按「楼栋区域 × PBR 材质签名」烘焙线性顶点色合并，压缩至 `107` 个室内批处理网格（100% 保留原始 45.4 万多边形）。
-  2. `InteriorTieredCulling`：依据相机到楼栋中心距离动态剔除室外不可见的室内房间（98m）与亚像素微件（54m），零视觉差异大幅降低三角面负载。
-  3. `VFXPool`：曳光弹、火花/水花、烟雾球、体素数字解构方块全部采用单 Draw-Call 环形 `InstancedMesh` 池，战斗全程零运行时 GC 分配。
-  4. `AdaptiveQualityGovernor` + HTTP Gzip 内存缓存压缩传输 + 双阶段流式加载 + PWA 离线缓存：手机端自动调节 DPR（1.0–1.35）并启用多点触控，实现随时随地 60FPS+ 畅玩。
+### 1. 全校 23+ `archviz` 模块无损导出与三扇区 `< 45 MB` 架构 (`scripts/build_tactical_glb.py`)
+- 通过无头 **Blender 4.3.2** 全量激活源仓库 `archviz` v2/v3/v4 全部 23+ 室内外精细模块（新增**体育馆 2F 毕业典礼主场 + 1F 乒乓球活动室**、**来秀楼 3F 七间教室样段**、**大成楼端塔与十一柱红线庭院**、**图书馆**、**音美教学翼英文弧厅**、**校史馆**、**孔子广场论语景墙**、**砚池环青/锁翠双桥与笔架山读书长廊**、**北门自行车库**等）。
+- **解决 GitHub 单文件体积上限的关键取舍**：
+  - 全量合并为单西区 GLB 时体积曾达 `103.66 MB` → 排查发现离线 Cycles 纯藤蔓/苇草叶片点云（`石缝垂藤`、`植生浮岛与岸苇`、`常青藤`等，校内室外已由 `campus.glb` + GPU `canopy.bin` 渲染）及场外工作台（`min_z < -15`）占去超 27 MB。
+  - 保留 **100% 建筑与室内实拍几何**，关闭冗余 UV（`export_texcoords=False`）并保持共享网格实例化（`export_apply=False`），拆分为 3 个严格 `< 45 MB` 的扇区文件支持 3 路并发 HTTP Gzip 流式加载：
+    - `public/assets/interiors_nw_v5.glb`：**24.51 MB**（352 网格）
+    - `public/assets/interiors_sw_v5.glb`：**36.73 MB**（112 网格）
+    - `public/assets/interiors_east_v5.glb`：**20.93 MB**（697 网格）
+    - 合计 **1,161 网格 / 1,199,276 多边形**，元数据写入 `public/assets/interiors_manifest.json`。
 
-## 5. 全玩法、四域载具、联机服务与视觉自检迭代记录
-- **玩法闭环**：实现 GTA5 开放世界沙盒（1★–5★ 警戒特勤响应 + 穿环挑战）、PUBG 战术竞技（5 枪械重力弹道压枪 + 红点/4x/8x 开镜 + 电磁蓝圈 + 超级空投箱）、L4D2 智械狂潮 PVE（3 名可救援 AI 队友 + 疾袭体/重装巨像/猎跃体/脉冲投掷体 + 成达楼 4F 直升机撤离）以及陆/水/空/天四域全可驾控载具。
-- **两轮 RTX 4060 实机视觉自检与精准修复**：
-  - **第一轮自检发现 7 处问题**：`/favicon.ico` 404 报错；手机端 CSS 覆盖 `[hidden]` 导致步战与载具触控按钮重叠；成达楼科创中心厅内残留 2 棵旧庭院树；砚池快艇初始坐标紧贴笔架山草坪边沿；AKM 一人称红点框为实心方块；太空背景画布放大略糊；室内未合并导致 Draw Calls 达 `1,265`。
-  - **第二轮修复复测全部清零**：补齐 `[hidden] { display: none !important; }` 与移动端击杀播报独立避让区；剔除成达楼/文昌楼内旧树；快艇移至砚池开阔水域中央（`112.5, 274.0`）；AKM 改为透明玻璃开放式红点瞄窗；升级战术角色圆柱流线四肢与土狼棕战术弹匣背心；太空加入 2,400 颗 3D 锐利星点；完成室内区域几何合并与楼栋视距剔除。复测结果：**10/10 无头断言 + 15/15 实机截图全通过，0 报错，桌面 1080p 稳态 71 FPS，手机横屏稳态 160–183 FPS**。
+### 2. 1.4 km × 1.4 km 丹阳外环与 680m 练湖湿地 (`src/engine/world/FullMapUrbanRing.js` & `CampusCollider.js`)
+- 扩建至 `1.4km × 1.4km` 全图：在 `CampusCollider.js` 中将南/北校门及体育馆/来秀楼 3F/图书馆门洞按毫米级包围盒裁剪（`minY: 0.24` 保留沥青路面并打通门扇，累计 `20,333` 门洞裁剪面、`2,375,840` 碰撞面、`213,992` 楼板），并在南门坡道采用两段缓坡（`-0.22m` → `-0.50m`）解决 0.62m 台阶落差阻挡，实现从校内无缝徒步/驾车驶出新民西路外环。
+- 建成新民西路主干道与发光梦核公交站「**省丹中站 · 16:40**」、西侧 **680m 练湖湿地**（定制动态波纹水面着色器 + 木栈道 + 双亲水快艇码头）、北环运河集装箱货运撤离区、东环高架直升机停机坪与 101 栋实例化外环丹阳街区建筑；加入 `typeof document === 'undefined'` 保护，确保 Node 无头模拟零报错。
+
+### 3. 三角洲行动同款 UE5 级渲染引擎与 Tactical HUD (`PerformanceOptimizer.js`, `AtmosphereAndSpace.js`, `public/index.html`)
+- **后处理渲染管线 (`createDeltaPostPipeline`)**：HalfFloat HDR 离屏目标 + 6-tap Golden-Angle GTAO/SSGI 漫反射回弹 + 剔除绿色草坪的湿润沥青/挑空大厅 SSR 近似 + 太阳屏幕空间体积丁达尔光束 + 4-tap 双线性物理 HDR Bloom + `X` 键深度缓冲青光声呐脉冲扫描波 + 梦核 16:40 暖杏/青灰阈限色彩分级 + AMD FidelityFX CAS 对比度自适应锐化。
+- **World Partition 64m 空间分块 HLOD (`WorldPartitionHLOD`)**：按微件（46m）/ 室内建筑结构（88m）/ 室外地标与连廊（185m）三级距离自动流式显隐，配合启动阶段 `renderer.compile()` 着色器预热消除首次卡顿。
+- **三角洲战术 HUD**：顶部 360° 实时声纹罗盘 Canvas（枪声/载具/脚步方位动态波动）、左下 SVG 部位完整度小人 + 干员专属 `X` 技能状态条、烽火地带物资箱格子检索面板、全面战场 A–E 五区进度条、支持 `1.4km / 校内` 双档缩放的 Canvas 战术大地图与 PWA `sdzgta-v2-assets` 缓存。
+
+### 4. 写实梦核干员、敌怪与 45–55 部件 PBR 枪械 (`DreamcorePBR.js`, `TacticalAvatar.js`, `WeaponDefs.js`, `WeaponSystem.js`)
+- 构建 9 张程序化缓存 PBR 纹理（尼龙织物、蓝白校服布纹、枪钢凹凸、胡桃木纹、青花瓷釉面、CRT 扫描线青光瞳孔、013 云彩面罩、逆时教室挂钟表盘、`SDZ-013` 校园 IC 卡）与实时动态 Canvas OLED 弹药计数纹理。
+- **4 款写实梦核干员 (`O` 键切换)**：`watcher`（FAST 头盔 + 013 云彩面罩，声呐脉冲扫描）、`crt`（1998 米白 CRT 显示器头 + 发光青瞳 + 兔耳天线，电磁干扰）、`porcelain`（青花陶瓷盔 + 悬浮青花医疗无人机，全队修复）与 `lens`（单反光学镜头环头盔，全息护盾）；配合白瓷监考守卫与逆时挂钟 Boss，淘汰时由 `VFXPool` 喷射漫天飞舞的高考考卷纸页（InstancedMesh）与青金体素光粒。
+- **5 款 45–55 部件梦核武器**：`QBZ-191 · 雨后晚晴 16:40`、`AKM · 旧校钟声`、`AWM · 万里澄澈青花`、`S12K · 微机室回响`、`MP5K · 千禧磁带`。1P 视模配备沿骨骼矢量无缝衔接的黑色战术手套与校服袖口双臂、侧置实时 OLED 弹药计、半透明烟熏弹匣与 5 枚可见黄铜弹头、往复跳壳枪机、PEQ-15 可见激光（`U`）、物理摇摆 `SDZ-013` IC 卡吊牌与 3.2s 电影级武器检视动画（`I`）。
+
+### 5. 五大玩法模式与 `-69%` 紧凑增量 WebSocket 联机协议 (`BotAndHordeDirector.js`, `VehicleSystem.js`, `MultiplayerClient.js`, `server/index.mjs`)
+- 完整集成 5 大模式：`hazard`（烽火地带：24 个偏移物资箱/保险箱、估值背包、3 处 10s 绿烟撤离区、2 台逆时挂钟 Boss）、`havoc`（全面战场：1.4km A–E 五区 3D 占点旗杆、300 兵力票攻防）、`sandbox`（全图沙盒）、`pubg`（缩圈空投）与 `pve`（L4D2 梦核狂潮协同防守）。
+- 升级多人状态同步为紧凑量化差分协议（`t: 's'` → `t: 'ps'`，仅在变化或 2Hz 心跳时发送量化定点整数，同步完整 `operatorId`），单帧 WS 负载由 `204 B` 降至 **`63 B`（-69%）**，同时向后兼容旧版 JSON 状态帧。
+
+### 6. 四轮自主实机视觉自检与极致性能优化（无损画质）
+- **Round 1 审计发现 8 项问题**：南门高达 `1,896 DC`；手机横屏顶栏换行与罗盘重叠；玩家偶发与物资箱重叠出生；SSR 误把枯黄草坪反射如玻璃；远程联机对手未同步 `operatorId`；1P 左臂袖口与手腕存在视角断层；新民西路公交亭与入口缓坡轻度重影；3P 角色腿部与背部标识辨识度不足。
+- **Round 2–4 逐项根治并实测验证**：
+  1. 3P 武器 45 部件合批缓存为 4 DC + 干员躯干四肢合批 + 14 台载具静态车体材质合批 + 校园 `batching.js` 扩格至 125m + 远距物资箱/Bot/载具剔除 → 南门总 Draw Calls 从 **`1,896 DC` 暴降至 `694 DC`（-63.4%）**。
+  2. `WeaponDefs.js` 新增 `addOrientedLimb` 通过 `quaternion.setFromUnitVectors` 沿掌心→腕部→肘部骨骼矢量建模，经 `15_dreamcore_weapon_inspect.png` 视觉复查实现零断层自然握持。
+  3. 移除 WebGL2 离屏 `HalfFloat + DepthTexture` 双次 1080p MSAA `blitFramebuffer` 带宽瓶颈，保留全分辨率 HDR + AMD FidelityFX CAS + 6-tap GTAO/SSGI + 体积光径向早退 + 4-tap 双线性 Bloom，经 `01_south_gate_dream1640.png` 复查画质零损、建筑边沿锐利。
+  4. 最终验收结果：**13/13 无头 CLI 断言（2.25s）+ 20/20 RTX 4060 实机双浏览器 & 手机横屏截图全通过，0 报错，桌面 1080p 稳态 72 FPS（体育馆/练湖 250 FPS、013 教室 203 FPS、省丹中站 193 FPS），手机横屏 844×390 稳态 112–140 FPS**。

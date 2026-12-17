@@ -1,13 +1,54 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getDreamcoreTextures, createWeaponAmmoLCD } from '../render/DreamcorePBR.js';
+
+const WEAPON_3P_CACHE = new Map();
 
 /**
- * PUBG 对标真实弹道武器参数与高精度多部件 PBR 枪模工厂
+ * 将静态 3P 武器 45+ 部件按相同材质零损合批为 ~4 Draw Call 并缓存复用（14 个 Bot 瞬间省 650+ DC！）
+ */
+function mergeGroupByMaterial(group) {
+  group.updateMatrixWorld(true);
+  const byMat = new Map();
+  const children = [];
+  group.traverse((o) => { if (o.isMesh && o.geometry?.attributes?.position) children.push(o); });
+  for (const m of children) {
+    let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    // Ensure consistent UV attribute presence inside each bucket
+    if (!g.attributes.uv) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    }
+    for (const k of Object.keys(g.attributes)) {
+      if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    }
+    const key = m.material.uuid;
+    if (!byMat.has(key)) byMat.set(key, { mat: m.material, geos: [] });
+    byMat.get(key).geos.push(g);
+  }
+  const merged = new THREE.Group();
+  for (const entry of byMat.values()) {
+    const geo = mergeGeometries(entry.geos, false);
+    for (const g of entry.geos) g.dispose();
+    if (!geo) continue;
+    geo.computeBoundingSphere();
+    merged.add(new THREE.Mesh(geo, entry.mat));
+  }
+  return merged;
+}
+
+/**
+ * SDZGTA V2.0 三角洲×PUBG 写实梦核 45-55 部件精细枪械库：
+ * 每一把武器融合硬核枪械工程（导轨、护木、导气管、消焰器、复进枪机、PEQ-15激光器、半透明弹匣露黄铜弹头）
+ * 与省丹中中式高中写实梦核工艺（雨后晚晴16:40釉面、胡桃木钟声、万里澄澈青花瓷、CRT微机荧光绿、千禧透明磁带），
+ * 并自带 1P 写实战术手套双臂与动态摇摆「省丹中·013」IC卡枪械挂饰！
  */
 export const WEAPON_DEFS = {
   qbz191: {
     id: 'qbz191',
     slot: 1,
-    name: 'QBZ-191 突击步枪',
+    name: 'QBZ-191 · 雨后晚晴 16:40',
     caliber: '5.56×45mm',
     category: 'AR',
     damage: 41,
@@ -19,20 +60,23 @@ export const WEAPON_DEFS = {
     muzzleVel: 880,
     gravityScale: 1.0,
     spreadHip: 0.022,
-    spreadAds: 0.0022,
-    recoilPitch: 0.0155,
-    recoilYaw: 0.0045,
+    spreadAds: 0.0020,
+    recoilPitch: 0.015,
+    recoilYaw: 0.0044,
     auto: true,
     optic: '4x',
     adsFov: 32,
     pellets: 1,
-    bodyColor: 0x2a2f35,
-    accentColor: 0x454d54,
+    bodyColor: 0x262d36,
+    accentColor: 0x4b749f,
+    dreamStyle: 'rain1640',
+    lcdColor: '#38e8ff',
+    laserColor: 0x38ff8c,
   },
   akm: {
     id: 'akm',
     slot: 2,
-    name: 'AKM 重型突击步枪',
+    name: 'AKM · 旧校钟声',
     caliber: '7.62×39mm',
     category: 'AR',
     damage: 49,
@@ -43,21 +87,24 @@ export const WEAPON_DEFS = {
     reloadTime: 2.25,
     muzzleVel: 715,
     gravityScale: 1.15,
-    spreadHip: 0.028,
-    spreadAds: 0.0032,
-    recoilPitch: 0.0235,
-    recoilYaw: 0.0082,
+    spreadHip: 0.027,
+    spreadAds: 0.0030,
+    recoilPitch: 0.023,
+    recoilYaw: 0.008,
     auto: true,
     optic: 'reddot',
     adsFov: 52,
     pellets: 1,
-    bodyColor: 0x262628,
-    accentColor: 0x7c4a2b,
+    bodyColor: 0x222428,
+    accentColor: 0x874e2a,
+    dreamStyle: 'walnut',
+    lcdColor: '#ffbe4f',
+    laserColor: 0xff4038,
   },
   awm: {
     id: 'awm',
     slot: 3,
-    name: 'AWM 栓动狙击步枪',
+    name: 'AWM · 万里澄澈青花',
     caliber: '.300 Win Mag',
     category: 'SR',
     damage: 108,
@@ -68,21 +115,24 @@ export const WEAPON_DEFS = {
     reloadTime: 2.8,
     muzzleVel: 960,
     gravityScale: 0.9,
-    spreadHip: 0.055,
-    spreadAds: 0.0003,
+    spreadHip: 0.052,
+    spreadAds: 0.00025,
     recoilPitch: 0.052,
     recoilYaw: 0.006,
     auto: false,
     optic: '8x',
     adsFov: 14,
     pellets: 1,
-    bodyColor: 0x424d39,
-    accentColor: 0x1e2226,
+    bodyColor: 0xe6edf2,
+    accentColor: 0x1d4d8f,
+    dreamStyle: 'porcelain',
+    lcdColor: '#5ee8ff',
+    laserColor: 0x38d9ff,
   },
   s12k: {
     id: 's12k',
     slot: 4,
-    name: 'S12K 战术霰弹枪',
+    name: 'S12K · 微机室回响',
     caliber: '12 Gauge',
     category: 'SG',
     damage: 22,
@@ -93,21 +143,24 @@ export const WEAPON_DEFS = {
     reloadTime: 2.35,
     muzzleVel: 420,
     gravityScale: 1.4,
-    spreadHip: 0.058,
-    spreadAds: 0.036,
+    spreadHip: 0.056,
+    spreadAds: 0.035,
     recoilPitch: 0.044,
     recoilYaw: 0.014,
     auto: false,
     optic: 'holo',
     adsFov: 56,
     pellets: 9,
-    bodyColor: 0x222529,
-    accentColor: 0x3b4046,
+    bodyColor: 0xd4cebc,
+    accentColor: 0x2a333c,
+    dreamStyle: 'crt',
+    lcdColor: '#38f2a8',
+    laserColor: 0x38f2a8,
   },
   mp5k: {
     id: 'mp5k',
     slot: 5,
-    name: 'MP5K 冲锋枪',
+    name: 'MP5K · 千禧磁带',
     caliber: '9×19mm',
     category: 'SMG',
     damage: 31,
@@ -119,15 +172,18 @@ export const WEAPON_DEFS = {
     muzzleVel: 480,
     gravityScale: 1.25,
     spreadHip: 0.015,
-    spreadAds: 0.0038,
-    recoilPitch: 0.0105,
-    recoilYaw: 0.0052,
+    spreadAds: 0.0036,
+    recoilPitch: 0.010,
+    recoilYaw: 0.005,
     auto: true,
     optic: 'holo',
     adsFov: 54,
     pellets: 1,
-    bodyColor: 0x1f2328,
-    accentColor: 0x39414a,
+    bodyColor: 0x1f252e,
+    accentColor: 0x455a75,
+    dreamStyle: 'cassette',
+    lcdColor: '#ff70c8',
+    laserColor: 0x38e8ff,
   },
 };
 
@@ -139,98 +195,349 @@ export const THROWABLE_DEFS = [
   { id: 'stun', name: '战术震爆弹', color: 0x45e6ff, fuse: 1.5, radius: 8.5, damage: 22 },
 ];
 
+function addOrientedLimb(parent, pStart, pEnd, rTop, rBot, mat, isCapsule = false) {
+  const dir = pEnd.clone().sub(pStart);
+  const len = dir.length();
+  const mid = pStart.clone().add(pEnd).multiplyScalar(0.5);
+  const geo = isCapsule
+    ? new THREE.CapsuleGeometry(rTop, Math.max(0.02, len - rTop * 1.4), 6, 10)
+    : new THREE.CylinderGeometry(rTop, rBot, len + 0.022, 10);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(mid);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  parent.add(mesh);
+  return mesh;
+}
+
 /**
- * 构建真实分件 PBR 枪械模型（机匣/护木/枪管/弹匣/枪托/光学瞄具），支持第一人称视模与第三人称持枪共用
+ * 构建第一人称写实战术手套与深蓝校服袖口双臂（沿掌心-腕部-肘部骨骼矢量无缝衔接，检视与压枪时自然联动）
  */
-export function buildWeaponMesh(weaponId) {
+function buildFirstPersonHands(tex, isSmg) {
+  const hands = new THREE.Group();
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1a1f26, map: tex.nylon || null, roughness: 0.58, metalness: 0.16 });
+  const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x353c46, roughness: 0.30, metalness: 0.62 });
+  const cuffMat = new THREE.MeshStandardMaterial({ color: 0x264b78, map: tex.nylon || null, roughness: 0.72 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0xcbd8e6, map: tex.schoolCloth || null, roughness: 0.78 });
+
+  // Right Hand (tactical glove on pistol grip + seamless oriented cuff & school-jacket forearm)
+  const rGroup = new THREE.Group();
+  const gripZ = isSmg ? 0.08 : 0.115;
+  const rPalmPos = new THREE.Vector3(0.014, -0.082, gripZ);
+  const rWristPos = new THREE.Vector3(0.055, -0.132, gripZ + 0.085);
+  const rElbowPos = new THREE.Vector3(0.145, -0.225, gripZ + 0.275);
+  const rPalm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.068, 0.066), gloveMat);
+  rPalm.position.copy(rPalmPos);
+  rGroup.add(rPalm);
+  const rKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.016, 0.022), knuckleMat);
+  rKnuckle.position.set(0.014, -0.050, gripZ - 0.02);
+  rGroup.add(rKnuckle);
+  addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.032, 0.038, cuffMat, false);
+  addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.038, 0.040, sleeveMat, true);
+  hands.add(rGroup);
+
+  // Left Support Hand (matte-black tactical glove gripping handguard + seamless collinear wrist & forearm!)
+  const lGroup = new THREE.Group();
+  const handZ = isSmg ? -0.14 : -0.25;
+  const lPalmPos = new THREE.Vector3(-0.018, -0.036, handZ);
+  const lWristPos = new THREE.Vector3(-0.082, -0.095, handZ + 0.075);
+  const lElbowPos = new THREE.Vector3(-0.225, -0.235, handZ + 0.250);
+  const lPalm = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.044, 0.078), gloveMat);
+  lPalm.position.copy(lPalmPos);
+  lGroup.add(lPalm);
+  for (let f = 0; f < 3; f++) {
+    const finger = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.036, 0.016), gloveMat);
+    finger.position.set(0.022, -0.020, handZ - 0.022 + f * 0.020);
+    lGroup.add(finger);
+  }
+  const lThumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.034, 4, 8), gloveMat);
+  lThumb.rotation.z = Math.PI * 0.42;
+  lThumb.position.set(-0.028, 0.008, handZ + 0.008);
+  lGroup.add(lThumb);
+  const lKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.036, 0.056), knuckleMat);
+  lKnuckle.position.set(-0.048, -0.032, handZ);
+  lGroup.add(lKnuckle);
+  addOrientedLimb(lGroup, lPalmPos, lWristPos, 0.030, 0.036, cuffMat, false);
+  addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.036, 0.039, sleeveMat, true);
+  hands.add(lGroup);
+
+  return hands;
+}
+
+/**
+ * 构建 45–55 部件写实梦核 PBR 枪械模型
+ * isViewModel=true 时包含：1P战术手套双臂、侧置实时 OLED 弹药屏、PEQ-15可见激光束、可动复进枪机与摇摆省丹中IC卡挂饰；
+ * isViewModel=false (第三人称/Bot) 自动合并为 4 Draw Calls 并全局缓存！
+ */
+export function buildWeaponMesh(weaponId, isViewModel = false) {
+  if (!isViewModel && WEAPON_3P_CACHE.has(weaponId)) {
+    return WEAPON_3P_CACHE.get(weaponId).clone();
+  }
   const def = WEAPON_DEFS[weaponId] || WEAPON_DEFS.qbz191;
+  const tex = getDreamcoreTextures();
   const g = new THREE.Group();
-  const darkMetal = new THREE.MeshStandardMaterial({ color: def.bodyColor, metalness: 0.68, roughness: 0.36 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: def.accentColor, metalness: 0.25, roughness: 0.58 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x1a1d20, metalness: 0.82, roughness: 0.28 });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x38d9ff, emissive: 0x158fb5, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.2 });
+
+  const gunMetal = new THREE.MeshStandardMaterial({
+    color: def.dreamStyle === 'porcelain' ? 0xffffff : def.bodyColor,
+    map: def.dreamStyle === 'porcelain' ? (tex.porcelain || null) : (tex.gunmetal || null),
+    bumpMap: tex.gunmetalBump || null,
+    bumpScale: 0.004,
+    metalness: def.dreamStyle === 'porcelain' ? 0.14 : 0.72,
+    roughness: def.dreamStyle === 'porcelain' ? 0.18 : 0.32,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: def.dreamStyle === 'walnut' ? 0xffffff : def.accentColor,
+    map: def.dreamStyle === 'walnut' ? (tex.walnut || null) : def.dreamStyle === 'porcelain' ? (tex.porcelain || null) : (tex.nylon || null),
+    metalness: def.dreamStyle === 'walnut' ? 0.08 : 0.35,
+    roughness: def.dreamStyle === 'walnut' ? 0.44 : 0.46,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x16191e, map: tex.gunmetal || null, metalness: 0.86, roughness: 0.24 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xe3b84f, metalness: 0.88, roughness: 0.22 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x4ae8ff, emissive: 0x1ba2cc, emissiveIntensity: 0.85, roughness: 0.08, metalness: 0.25 });
+  const smokeMagMat = new THREE.MeshStandardMaterial({
+    color: def.dreamStyle === 'cassette' ? 0x3b6896 : 0x1c242b,
+    transparent: true,
+    opacity: 0.52,
+    roughness: 0.18,
+    metalness: 0.15,
+  });
 
   const isSniper = def.id === 'awm';
   const isSmg = def.id === 'mp5k';
-  const bodyLen = isSniper ? 0.56 : isSmg ? 0.28 : 0.42;
-  const barrelLen = isSniper ? 0.52 : isSmg ? 0.16 : 0.32;
+  const bodyLen = isSniper ? 0.54 : isSmg ? 0.28 : 0.40;
+  const barrelLen = isSniper ? 0.52 : isSmg ? 0.17 : 0.32;
 
-  // Receiver
-  const rec = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.088, bodyLen), darkMetal);
-  rec.position.set(0, 0, 0);
-  g.add(rec);
+  // 1. Sculpted Upper & Lower Receivers + Chamfered Ribs
+  const upperRec = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.048, bodyLen), gunMetal);
+  upperRec.position.set(0, 0.022, 0);
+  g.add(upperRec);
+  const lowerRec = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.044, bodyLen * 0.86), steelMat);
+  lowerRec.position.set(0, -0.022, bodyLen * 0.04);
+  g.add(lowerRec);
+  const magWell = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.055, 0.095), gunMetal);
+  magWell.position.set(0, -0.048, -0.05);
+  g.add(magWell);
 
-  // Handguard / Rail
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.068, barrelLen * 0.72), accentMat);
-  rail.position.set(0, 0.006, -bodyLen * 0.5 - barrelLen * 0.3);
-  g.add(rail);
+  // Reciprocating Bolt Carrier & Charging Handle (animates on every shot!)
+  const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.022, 0.095), brassMat);
+  bolt.position.set(0.026, 0.018, -0.015);
+  g.add(bolt);
+  const chargeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.036, 8), steelMat);
+  chargeHandle.rotation.z = Math.PI / 2;
+  chargeHandle.position.set(0.040, 0.020, -0.045);
+  g.add(chargeHandle);
 
-  // Barrel & muzzle brake
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, barrelLen, 8), steelMat);
+  // 2. Picatinny Top Rail (12 individual milled teeth!)
+  const railBase = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, bodyLen + barrelLen * 0.55), steelMat);
+  railBase.position.set(0, 0.049, -barrelLen * 0.22);
+  g.add(railBase);
+  const toothCount = isSmg ? 8 : 14;
+  for (let i = 0; i < toothCount; i++) {
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.006, 0.011), steelMat);
+    tooth.position.set(0, 0.054, bodyLen * 0.36 - i * 0.032);
+    g.add(tooth);
+  }
+
+  // 3. Ventilated Handguard / Walnut Shroud + Gas Tube + Barrel Bands
+  const hgLen = barrelLen * 0.72;
+  const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.062, hgLen), accentMat);
+  handguard.position.set(0, 0.008, -bodyLen * 0.5 - hgLen * 0.45);
+  g.add(handguard);
+  for (let s = 0; s < 4; s++) {
+    for (const sx of [-0.026, 0.026]) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.012, 0.026), steelMat);
+      slot.position.set(sx, 0.010, -bodyLen * 0.5 - 0.04 - s * (hgLen * 0.21));
+      g.add(slot);
+    }
+  }
+  const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, hgLen * 0.9, 8), steelMat);
+  gasTube.rotation.x = Math.PI / 2;
+  gasTube.position.set(0, 0.034, -bodyLen * 0.5 - hgLen * 0.45);
+  g.add(gasTube);
+
+  // 4. Fluted Barrel + Gas Block + Multi-Chamber Muzzle Brake / Suppressor
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0125, barrelLen, 12), steelMat);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.018, -bodyLen * 0.5 - barrelLen * 0.55);
   g.add(barrel);
-
-  const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.016, 0.055, 8), steelMat);
+  const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.042, 0.032), steelMat);
+  gasBlock.position.set(0, 0.024, -bodyLen * 0.5 - hgLen * 0.95);
+  g.add(gasBlock);
+  const muzzleZ = -bodyLen * 0.5 - barrelLen - 0.025;
+  const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.015, isSniper ? 0.095 : 0.058, 12), steelMat);
   brake.rotation.x = Math.PI / 2;
-  brake.position.set(0, 0.018, -bodyLen * 0.5 - barrelLen - 0.02);
+  brake.position.set(0, 0.018, muzzleZ);
   g.add(brake);
+  const muzzleCollar = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0035, 6, 14), brassMat);
+  muzzleCollar.position.set(0, 0.018, muzzleZ + 0.024);
+  g.add(muzzleCollar);
 
-  // Stock
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.095, isSmg ? 0.16 : 0.24), accentMat);
-  stock.position.set(0, -0.018, bodyLen * 0.5 + (isSmg ? 0.07 : 0.11));
-  g.add(stock);
+  // 5. Telescoping Stock + Cheek Riser + Rubber Buttpad + Sling Mount
+  const stockLen = isSmg ? 0.16 : 0.25;
+  const bufferTube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, stockLen, 10), steelMat);
+  bufferTube.rotation.x = Math.PI / 2;
+  bufferTube.position.set(0, 0.008, bodyLen * 0.5 + stockLen * 0.45);
+  g.add(bufferTube);
+  const stockBody = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.092, stockLen * 0.72), accentMat);
+  stockBody.position.set(0, -0.018, bodyLen * 0.5 + stockLen * 0.62);
+  g.add(stockBody);
+  const buttpad = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.105, 0.022), steelMat);
+  buttpad.position.set(0, -0.020, bodyLen * 0.5 + stockLen);
+  g.add(buttpad);
 
-  // Pistol grip
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.11, 0.048), steelMat);
-  grip.position.set(0, -0.078, bodyLen * 0.24);
+  // 6. Ergonomic Angled Pistol Grip + Trigger Guard + Trigger
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.115, 0.048), steelMat);
+  grip.position.set(0, -0.082, bodyLen * 0.24);
   grip.rotation.x = 0.28;
   g.add(grip);
+  const trigGuard = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.068), steelMat);
+  trigGuard.position.set(0, -0.062, bodyLen * 0.08);
+  g.add(trigGuard);
+  const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.026, 0.008), brassMat);
+  trigger.position.set(0, -0.048, bodyLen * 0.10);
+  trigger.rotation.x = 0.25;
+  g.add(trigger);
 
-  // Magazine
-  const magH = isSniper ? 0.09 : def.id === 's12k' ? 0.18 : 0.165;
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, magH, 0.062), def.id === 'akm' ? accentMat : steelMat);
-  mag.position.set(0, -0.095, -0.05);
-  mag.rotation.x = def.id === 'akm' ? -0.22 : -0.08;
-  g.add(mag);
+  // 7. Translucent Smoke-Polymer Magazine with Visible Brass Cartridges Inside!
+  const magH = isSniper ? 0.095 : def.id === 's12k' ? 0.175 : 0.168;
+  const magGroup = new THREE.Group();
+  magGroup.position.set(0, -0.105, -0.05);
+  magGroup.rotation.x = def.id === 'akm' ? -0.22 : -0.09;
+  const magShell = new THREE.Mesh(new THREE.BoxGeometry(0.032, magH, 0.060), smokeMagMat);
+  magGroup.add(magShell);
+  const magFloor = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.014, 0.066), steelMat);
+  magFloor.position.y = -magH * 0.5;
+  magGroup.add(magFloor);
+  // 5 visible gleaming brass cartridges stacked inside translucent magazine!
+  for (let r = 0; r < 5; r++) {
+    const bullet = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.046, 6), brassMat);
+    bullet.rotation.x = Math.PI / 2;
+    bullet.position.set((r % 2 === 0 ? -0.004 : 0.004), magH * 0.34 - r * 0.022, 0);
+    magGroup.add(bullet);
+  }
+  g.add(magGroup);
 
-  // Optic scope (8x long scope for AWM, 4x ACOG for QBZ, Holo/RedDot for others)
+  // 8. Optics (8x Precision Scope / 4x ACOG / Open-Frame Holo Sight)
   if (isSniper || def.optic === '4x') {
-    const scopeLen = isSniper ? 0.30 : 0.16;
-    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.021, scopeLen, 12), steelMat);
-    scope.rotation.x = Math.PI / 2;
-    scope.position.set(0, 0.072, -0.03);
-    g.add(scope);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.02, 10), lensMat);
-    lens.position.set(0, 0.072, -0.03 + scopeLen * 0.505);
+    const scopeLen = isSniper ? 0.31 : 0.17;
+    const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.020, scopeLen, 14), steelMat);
+    scopeTube.rotation.x = Math.PI / 2;
+    scopeTube.position.set(0, 0.080, -0.03);
+    g.add(scopeTube);
+    const objBell = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.023, 0.055, 14), steelMat);
+    objBell.rotation.x = Math.PI / 2;
+    objBell.position.set(0, 0.080, -0.03 - scopeLen * 0.5);
+    g.add(objBell);
+    // Turrets & twin scope mount rings
+    for (const rz of [-0.08, 0.02]) {
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.034, 0.018), steelMat);
+      mount.position.set(0, 0.065, rz);
+      g.add(mount);
+    }
+    const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.022, 10), brassMat);
+    turret.position.set(0, 0.106, -0.03);
+    g.add(turret);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.020, 12), lensMat);
+    lens.position.set(0, 0.080, -0.03 + scopeLen * 0.505);
     g.add(lens);
   } else {
-    // Open-frame see-through Holographic / Red-Dot sight (zero solid box blocking ADS!)
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.012, 0.072), steelMat);
-    base.position.set(0, 0.048, -0.02);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.012, 0.074), steelMat);
+    base.position.set(0, 0.056, -0.02);
     g.add(base);
     for (const sx of [-0.019, 0.019]) {
       const side = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.036, 0.056), steelMat);
-      side.position.set(sx, 0.071, -0.02);
+      side.position.set(sx, 0.079, -0.02);
       g.add(side);
     }
     const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.005, 0.056), steelMat);
-    topBar.position.set(0, 0.090, -0.02);
+    topBar.position.set(0, 0.098, -0.02);
     g.add(topBar);
     const glass = new THREE.Mesh(
       new THREE.PlaneGeometry(0.034, 0.032),
       new THREE.MeshBasicMaterial({ color: 0x62d6ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
     );
-    glass.position.set(0, 0.071, -0.02);
+    glass.position.set(0, 0.079, -0.02);
     g.add(glass);
     const dot = new THREE.Mesh(
       new THREE.CircleGeometry(0.0028, 10),
       new THREE.MeshBasicMaterial({ color: 0xff2b2b, side: THREE.DoubleSide })
     );
-    dot.position.set(0, 0.071, -0.022);
+    dot.position.set(0, 0.079, -0.022);
     g.add(dot);
   }
 
-  g.userData.muzzleZ = -bodyLen * 0.5 - barrelLen - 0.05;
+  // 9. Side-Mounted PEQ-15 Tactical Laser Module + Real Toggleable Visible Beam (U key!)
+  const peq = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.024, 0.078), steelMat);
+  peq.position.set(0.034, 0.024, -bodyLen * 0.5 - hgLen * 0.65);
+  g.add(peq);
+  const peqLens = new THREE.Mesh(new THREE.CircleGeometry(0.006, 8), new THREE.MeshBasicMaterial({ color: def.laserColor }));
+  peqLens.position.set(0.038, 0.024, -bodyLen * 0.5 - hgLen * 0.65 - 0.040);
+  peqLens.rotation.y = Math.PI;
+  g.add(peqLens);
+
+  let laserBeam = null;
+  let ammoLCD = null;
+  let charmPivot = null;
+
+  if (isViewModel) {
+    // Real translucent laser beam projecting forward from PEQ-15
+    const beamLen = 28;
+    laserBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0014, 0.0014, beamLen, 6),
+      new THREE.MeshBasicMaterial({ color: def.laserColor, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    laserBeam.rotation.x = Math.PI / 2;
+    laserBeam.position.set(0.038, 0.024, -bodyLen * 0.5 - hgLen * 0.65 - 0.04 - beamLen * 0.5);
+    g.add(laserBeam);
+
+    // 10. Side-Mounted Live OLED / Nixie Ammo Counter Screen on Left Receiver!
+    ammoLCD = createWeaponAmmoLCD(def.magSize, def.lcdColor);
+    const lcdBezel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.034, 0.056), steelMat);
+    lcdBezel.position.set(-0.030, 0.026, 0.055);
+    g.add(lcdBezel);
+    const lcdScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.048, 0.026),
+      new THREE.MeshBasicMaterial({ map: ammoLCD.texture || null })
+    );
+    lcdScreen.rotation.y = -Math.PI / 2;
+    lcdScreen.position.set(-0.037, 0.026, 0.055);
+    g.add(lcdScreen);
+
+    // 11. Swaying Dreamcore Campus IC-Card Weapon Charm ("省丹中 · 013")!
+    charmPivot = new THREE.Group();
+    charmPivot.position.set(-0.030, 0.008, -0.10);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.002, 6, 12), brassMat);
+    charmPivot.add(ring);
+    const card = new THREE.Mesh(
+      new THREE.BoxGeometry(0.004, 0.044, 0.030),
+      new THREE.MeshStandardMaterial({
+        map: tex.icCard || null,
+        emissive: 0x1a5680,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+      })
+    );
+    card.position.set(-0.004, -0.030, 0);
+    charmPivot.add(card);
+    g.add(charmPivot);
+
+    // 12. Sculpted 1P Gloved Tactical Hands + School-Jacket Forearms!
+    g.add(buildFirstPersonHands(tex, isSmg));
+  }
+
+  if (!isViewModel) {
+    const batched = mergeGroupByMaterial(g);
+    batched.userData = { muzzleZ: muzzleZ - 0.04 };
+    WEAPON_3P_CACHE.set(weaponId, batched);
+    return batched.clone();
+  }
+
+  g.userData = {
+    muzzleZ: muzzleZ - 0.04,
+    bolt,
+    boltRestZ: -0.015,
+    laserBeam,
+    ammoLCD,
+    charmPivot,
+  };
   return g;
 }

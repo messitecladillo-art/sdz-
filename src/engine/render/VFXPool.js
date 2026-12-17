@@ -7,13 +7,15 @@ const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 const _col = new THREE.Color();
+const _euler = new THREE.Euler();
 
 /**
- * 全特效单 Draw-Call 环形实例池（零运行时 GC 分配，战斗激战 60FPS 零掉帧）：
+ * SDZGTA V2.0 全特效单 Draw-Call 环形实例池（零运行时 GC 分配，战斗激战 60FPS 零掉帧）：
  * - 曳光弹道束 (128)
- * - 命中电弧/石屑/水花粒子 (256)
+ * - 命中电弧/石屑/水花/跳壳黄铜弹壳粒子 (288)
  * - 零血腥合规「体素数字解构」发光方块群 (320)
- * - 体积战术烟雾云球 (48)
+ * - 写实梦核「散落发光考卷纸页 / 金色时钟碎片」粒子群 (160)
+ * - 体积战术烟雾云球（支持白灰烟雾弹 & 三角洲绿烟撤离信号！）(64)
  */
 export class VFXPool {
   constructor(scene) {
@@ -21,24 +23,24 @@ export class VFXPool {
 
     // 1. Tracers
     const tracerGeo = new THREE.BoxGeometry(0.032, 0.032, 1.0);
-    const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
+    const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.tracers = new THREE.InstancedMesh(tracerGeo, tracerMat, 128);
     this.tracers.frustumCulled = false;
     this.tracers.count = 0;
     this.tracerItems = [];
     scene.add(this.tracers);
 
-    // 2. Impact sparks / debris / water splash / muzzle puffs
-    const sparkGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+    // 2. Impact sparks / debris / water splash / brass ejected casings
+    const sparkGeo = new THREE.BoxGeometry(0.085, 0.085, 0.085);
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.sparks = new THREE.InstancedMesh(sparkGeo, sparkMat, 256);
+    this.sparks = new THREE.InstancedMesh(sparkGeo, sparkMat, 288);
     this.sparks.frustumCulled = false;
     this.sparks.count = 0;
     this.sparkItems = [];
     scene.add(this.sparks);
 
     // 3. Digital Voxel Deconstruction (Zero-Gore Compliance Elimination Effect!)
-    const voxelGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    const voxelGeo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
     const voxelMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0x22d3ee,
@@ -52,23 +54,36 @@ export class VFXPool {
     this.voxelItems = [];
     scene.add(this.voxels);
 
-    // 4. Volumetric tactical smoke spheres (blocks bot LOS too!)
+    // 4. Dreamcore Fluttering Exam-Paper Pages (飘散发光高三考卷/纸页粒子 — 写实梦核标志性淘汰解构！)
+    const paperGeo = new THREE.BoxGeometry(0.24, 0.008, 0.34);
+    const paperMat = new THREE.MeshStandardMaterial({
+      color: 0xfefcf5,
+      emissive: 0xffe4b5,
+      emissiveIntensity: 0.85,
+      roughness: 0.55,
+    });
+    this.papers = new THREE.InstancedMesh(paperGeo, paperMat, 160);
+    this.papers.frustumCulled = false;
+    this.papers.count = 0;
+    this.paperItems = [];
+    scene.add(this.papers);
+
+    // 5. Volumetric tactical smoke spheres (white-grey smoke grenade + emerald extraction signal smoke!)
     const smokeGeo = new THREE.IcosahedronGeometry(1.0, 1);
     const smokeMat = new THREE.MeshStandardMaterial({
-      color: 0xd8dfe3,
+      color: 0xffffff,
       roughness: 0.96,
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.66,
       depthWrite: false,
     });
-    this.smokes = new THREE.InstancedMesh(smokeGeo, smokeMat, 48);
+    this.smokes = new THREE.InstancedMesh(smokeGeo, smokeMat, 64);
     this.smokes.frustumCulled = false;
     this.smokes.count = 0;
     this.smokeItems = [];
     scene.add(this.smokes);
 
-    // Dynamic muzzle flash point light (reused, zero allocations!)
-    this.flashLight = new THREE.PointLight(0xffb85c, 0, 14, 2);
+    this.flashLight = new THREE.PointLight(0xffb85c, 0, 15, 2);
     scene.add(this.flashLight);
     this.flashTimer = 0;
   }
@@ -77,6 +92,22 @@ export class VFXPool {
     this.flashLight.position.copy(pos);
     this.flashLight.intensity = 18;
     this.flashTimer = 0.045;
+  }
+
+  spawnShellCasing(pos, rightVec) {
+    if (this.sparkItems.length >= 288) this.sparkItems.shift();
+    this.sparkItems.push({
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      vx: rightVec.x * (1.8 + Math.random() * 0.9) + (Math.random() - 0.5) * 0.4,
+      vy: 1.5 + Math.random() * 0.8,
+      vz: rightVec.z * (1.8 + Math.random() * 0.9) + (Math.random() - 0.5) * 0.4,
+      scale: 0.48,
+      color: 0xe6b84c,
+      life: 0.72,
+      maxLife: 0.72,
+    });
   }
 
   spawnTracer(from, to, colorHex = 0xffe49e) {
@@ -99,7 +130,7 @@ export class VFXPool {
       role === 'wood' ? 0xa3744c : 0xd6cfc2;
     const count = role === 'shield' || role === 'armor' ? 10 : 7;
     for (let i = 0; i < count; i++) {
-      if (this.sparkItems.length >= 256) this.sparkItems.shift();
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
       const spread = role === 'water' ? 2.4 : 3.2;
       this.sparkItems.push({
         x: pos.x, y: pos.y, z: pos.z,
@@ -119,7 +150,7 @@ export class VFXPool {
     this.flashLight.intensity = 42;
     this.flashTimer = 0.14;
     for (let i = 0; i < 28; i++) {
-      if (this.sparkItems.length >= 256) this.sparkItems.shift();
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
       const a = Math.random() * Math.PI * 2;
       const spd = 4 + Math.random() * (radius * 1.8);
       this.sparkItems.push({
@@ -136,20 +167,18 @@ export class VFXPool {
   }
 
   /**
-   * 零流血合规：目标淘汰时触发青金/琥珀色体素数字解构上升消散效果
+   * 零流血合规 + 写实梦核美学：目标淘汰时触发「青金体素解构 + 飘散发光高三考卷纸页」上升消散！
    */
   spawnDigitalDeconstruct(pos, teamColor = 0x38e8ff) {
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 28; i++) {
       if (this.voxelItems.length >= 320) this.voxelItems.shift();
       const rx = (Math.random() - 0.5) * 0.65;
       const ry = Math.random() * 1.65;
       const rz = (Math.random() - 0.5) * 0.65;
       this.voxelItems.push({
-        x: pos.x + rx,
-        y: pos.y + ry,
-        z: pos.z + rz,
+        x: pos.x + rx, y: pos.y + ry, z: pos.z + rz,
         vx: rx * 2.2 + (Math.random() - 0.5) * 1.2,
-        vy: 1.4 + Math.random() * 2.6,
+        vy: 1.4 + Math.random() * 2.5,
         vz: rz * 2.2 + (Math.random() - 0.5) * 1.2,
         spin: (Math.random() - 0.5) * 6,
         rot: Math.random() * 6.28,
@@ -158,11 +187,31 @@ export class VFXPool {
         maxLife: 1.6,
       });
     }
+    // Dreamcore fluttering exam paper pages rising in a spiral breeze
+    for (let i = 0; i < 16; i++) {
+      if (this.paperItems.length >= 160) this.paperItems.shift();
+      const a = Math.random() * Math.PI * 2;
+      const spd = 0.8 + Math.random() * 1.8;
+      this.paperItems.push({
+        x: pos.x + (Math.random() - 0.5) * 0.5,
+        y: pos.y + 0.5 + Math.random() * 1.2,
+        z: pos.z + (Math.random() - 0.5) * 0.5,
+        vx: Math.cos(a) * spd,
+        vy: 1.0 + Math.random() * 1.9,
+        vz: Math.sin(a) * spd,
+        rx: Math.random() * 6,
+        ry: Math.random() * 6,
+        rz: Math.random() * 6,
+        color: i % 5 === 0 ? 0xffdfa0 : 0xf7fbff,
+        life: 2.0 + Math.random() * 0.9,
+        maxLife: 2.9,
+      });
+    }
   }
 
-  spawnSmokeCloud(pos, duration = 12.0) {
+  spawnSmokeCloud(pos, duration = 12.0, colorHex = 0xd8dfe3) {
     for (let i = 0; i < 8; i++) {
-      if (this.smokeItems.length >= 48) this.smokeItems.shift();
+      if (this.smokeItems.length >= 64) this.smokeItems.shift();
       const a = (i / 8) * Math.PI * 2;
       const r = i === 0 ? 0 : 1.4 + Math.random() * 1.6;
       this.smokeItems.push({
@@ -170,6 +219,7 @@ export class VFXPool {
         y: pos.y + 1.1 + Math.random() * 1.4,
         z: pos.z + Math.sin(a) * r,
         baseRadius: 2.2 + Math.random() * 1.3,
+        color: colorHex,
         life: duration,
         maxLife: duration,
       });
@@ -191,7 +241,6 @@ export class VFXPool {
       if (this.flashTimer <= 0) this.flashLight.intensity = 0;
     }
 
-    // Update Tracers
     let tc = 0;
     for (let i = this.tracerItems.length - 1; i >= 0; i--) {
       const t = this.tracerItems[i];
@@ -215,7 +264,6 @@ export class VFXPool {
       if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true;
     }
 
-    // Update Sparks
     let sc = 0;
     for (let i = this.sparkItems.length - 1; i >= 0; i--) {
       const p = this.sparkItems[i];
@@ -240,7 +288,6 @@ export class VFXPool {
       if (this.sparks.instanceColor) this.sparks.instanceColor.needsUpdate = true;
     }
 
-    // Update Digital Deconstruction Voxels (rising hologram cubes)
     let vc = 0;
     for (let i = this.voxelItems.length - 1; i >= 0; i--) {
       const v = this.voxelItems[i];
@@ -267,7 +314,35 @@ export class VFXPool {
       if (this.voxels.instanceColor) this.voxels.instanceColor.needsUpdate = true;
     }
 
-    // Update Smoke
+    // Dreamcore fluttering exam paper pages
+    let pc = 0;
+    for (let i = this.paperItems.length - 1; i >= 0; i--) {
+      const p = this.paperItems[i];
+      p.life -= dt;
+      if (p.life <= 0) { this.paperItems.splice(i, 1); continue; }
+      p.vy -= 0.75 * dt; // Gentle paper glide
+      p.x += (p.vx + Math.sin(p.life * 5 + i) * 0.45) * dt;
+      p.y += p.vy * dt;
+      p.z += (p.vz + Math.cos(p.life * 4.2 + i) * 0.45) * dt;
+      p.rx += dt * 3.1;
+      p.ry += dt * 2.2;
+      p.rz += dt * 1.9;
+      const f = Math.min(1, p.life * 1.4);
+      _pos.set(p.x, p.y, p.z);
+      _euler.set(p.rx, p.ry, p.rz);
+      _quat.setFromEuler(_euler);
+      _scale.set(f, 1, f);
+      _m4.compose(_pos, _quat, _scale);
+      this.papers.setMatrixAt(pc, _m4);
+      this.papers.setColorAt(pc, _col.setHex(p.color));
+      pc++;
+    }
+    this.papers.count = pc;
+    if (pc > 0) {
+      this.papers.instanceMatrix.needsUpdate = true;
+      if (this.papers.instanceColor) this.papers.instanceColor.needsUpdate = true;
+    }
+
     let smc = 0;
     for (let i = this.smokeItems.length - 1; i >= 0; i--) {
       const s = this.smokeItems[i];
@@ -282,9 +357,13 @@ export class VFXPool {
       _scale.set(r, r * 0.85, r);
       _m4.compose(_pos, _quat, _scale);
       this.smokes.setMatrixAt(smc, _m4);
+      this.smokes.setColorAt(smc, _col.setHex(s.color || 0xd8dfe3));
       smc++;
     }
     this.smokes.count = smc;
-    if (smc > 0) this.smokes.instanceMatrix.needsUpdate = true;
+    if (smc > 0) {
+      this.smokes.instanceMatrix.needsUpdate = true;
+      if (this.smokes.instanceColor) this.smokes.instanceColor.needsUpdate = true;
+    }
   }
 }

@@ -1,6 +1,6 @@
 """
-SDZGTA 一键资产校验与还原脚本 (npm run setup:assets)
-确保克隆仓库后 public/assets/ 下具备全部省丹中真实三维模型与纹理资产，并校验 SHA256 与 Git <45MB 安全规范。
+SDZGTA V2.0 一键资产校验与还原脚本 (npm run setup:assets)
+确保克隆仓库后 public/assets/ 下具备全部省丹中真实三维模型与全图23模块3分块V5资产，并校验 SHA256 与 Git <45MB 安全规范。
 """
 import hashlib
 import os
@@ -19,6 +19,12 @@ COPY_MAP = [
     (ROOT / "src" / "viewer" / "assets" / "map.jpg", PUB_ASSETS / "map.jpg"),
 ]
 
+SECTOR_GLBS = [
+    PUB_ASSETS / "interiors_nw_v5.glb",
+    PUB_ASSETS / "interiors_sw_v5.glb",
+    PUB_ASSETS / "interiors_east_v5.glb",
+]
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -30,7 +36,6 @@ def sha256_file(path: Path) -> str:
 
 def main():
     PUB_ASSETS.mkdir(parents=True, exist_ok=True)
-    # Preserve legacy pure tour page for side-by-side comparison
     legacy_src = ROOT / "index.html"
     legacy_dst = ROOT / "public" / "legacy-tour.html"
     if legacy_src.exists() and not legacy_dst.exists():
@@ -46,24 +51,26 @@ def main():
         size_mb = dst.stat().st_size / (1024 * 1024)
         print(f"[OK] {dst.relative_to(ROOT)} ({size_mb:.2f} MB) sha256={sha256_file(dst)[:12]}...")
 
-    interiors = PUB_ASSETS / "interiors_v4.glb"
-    if not interiors.exists():
+    if any(not p.exists() for p in SECTOR_GLBS):
         blender = os.environ.get("BLENDER_EXE") or str(Path(os.environ.get("TEMP", "/tmp")) / "blender-4.3.2" / "blender.exe")
         if Path(blender).exists():
-            print(f"[BUILD] Rebuilding interiors_v4.glb using {blender}...")
+            print(f"[BUILD] Rebuilding 3-sector full-campus V5 GLBs using {blender}...")
             subprocess.check_call([
                 blender, "-b", "--factory-startup", "--python-exit-code", "1",
                 "-P", str(ROOT / "scripts" / "build_tactical_glb.py")
             ])
         else:
-            print("[WARN] public/assets/interiors_v4.glb missing and Blender not found. Set BLENDER_EXE to rebuild.")
+            print("[WARN] V5 sector GLBs missing and Blender not found. Set BLENDER_EXE to rebuild.")
             sys.exit(1)
-    else:
-        size_mb = interiors.stat().st_size / (1024 * 1024)
-        print(f"[OK] {interiors.relative_to(ROOT)} ({size_mb:.2f} MB) sha256={sha256_file(interiors)[:12]}...")
 
-    # Copy static images/ into public/ref-images/ for in-app reference comparison if desired? Keep lean, server serves /images directly.
-    print("[SDZGTA] All real 3D assets verified and ready!")
+    for p in SECTOR_GLBS:
+        size_mb = p.stat().st_size / (1024 * 1024)
+        if size_mb > 45.0:
+            print(f"[ERROR] {p.name} exceeds 45MB Git safety limit ({size_mb:.2f} MB)")
+            sys.exit(1)
+        print(f"[OK] {p.relative_to(ROOT)} ({size_mb:.2f} MB) sha256={sha256_file(p)[:12]}...")
+
+    print("[SDZGTA V2.0] All full-campus 3D assets verified and ready!")
 
 
 if __name__ == "__main__":

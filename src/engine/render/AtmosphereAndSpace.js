@@ -1,14 +1,39 @@
 import * as THREE from 'three';
-import { ORIGIN_X, ORIGIN_Y, ORBIT_START_Y, SPACE_START_Y, SPACE_STATION_Y, siteToWorld } from '../CampusCoords.js';
+import { ORBIT_START_Y, SPACE_START_Y, SPACE_STATION_Y, siteToWorld } from '../CampusCoords.js';
 
 /**
- * SDZGTA 四档实景光影天气系统 + 0m -> 2,600m 无缝天地太空大气穹顶与 SDZ-LEO 近地轨道演训空间站
+ * SDZGTA V2.0 五档写实梦核光影天气系统 + 0m -> 2,600m 无缝天地太空大气穹顶与 SDZ-LEO 近地轨道空间站
+ * 首推预设：「梦核 16:40 · 阈限记忆」（中式高中放学后金色斜阳 × 清冷天青漫反射 × 温润走廊荧光管）
  */
 export const WEATHER_PRESETS = [
   {
+    id: 'dream1640',
+    label: '梦核 16:40 · 阈限记忆',
+    wetness: 0.68,
+    dreamcore: 0.85,
+    sunDir: new THREE.Vector3(-0.75, 0.31, 0.58).normalize(),
+    sunColor: 0xffc17d,
+    sunIntensity: 3.35,
+    hemiSky: 0xffe5cc,
+    hemiGround: 0x7b8996,
+    hemiIntensity: 1.12,
+    fillColor: 0x89b7e8,
+    fillIntensity: 0.56,
+    fogColor: 0xd7c9bc,
+    fogNearDensity: 0.00175,
+    envIntensity: 0.38,
+    exposure: 0.98,
+    interiorLights: 0.82,
+    skyStops: [[0, '#36588c'], [0.24, '#6b8fbb'], [0.40, '#e9b590'], [0.485, '#ffcb8c'], [0.535, '#d7c8b8'], [0.72, '#7d8380'], [1, '#606665']],
+    cloudTint: [255, 232, 204],
+    sunAz: 2.40,
+    sunElev: 0.28,
+  },
+  {
     id: 'rain1640',
     label: '雨后 16:40 · 丹中晚晴',
-    wetness: 0.72,
+    wetness: 0.78,
+    dreamcore: 0.35,
     sunDir: new THREE.Vector3(-0.72, 0.34, 0.60).normalize(),
     sunColor: 0xffc688,
     sunIntensity: 3.15,
@@ -18,7 +43,7 @@ export const WEATHER_PRESETS = [
     fillColor: 0x9ab8df,
     fillIntensity: 0.48,
     fogColor: 0xd9c7b6,
-    fogNearDensity: 0.0022,
+    fogNearDensity: 0.0018,
     envIntensity: 0.34,
     exposure: 0.96,
     interiorLights: 0.65,
@@ -31,6 +56,7 @@ export const WEATHER_PRESETS = [
     id: 'noon',
     label: '正午晴空 · 演训标准',
     wetness: 0.08,
+    dreamcore: 0.15,
     sunDir: new THREE.Vector3(0.67, 0.93, 0.59).normalize(),
     sunColor: 0xffefd2,
     sunIntensity: 2.75,
@@ -40,7 +66,7 @@ export const WEATHER_PRESETS = [
     fillColor: 0xa5c7fc,
     fillIntensity: 0.42,
     fogColor: 0xc6d9e5,
-    fogNearDensity: 0.0020,
+    fogNearDensity: 0.0014,
     envIntensity: 0.36,
     exposure: 0.97,
     interiorLights: 0.25,
@@ -52,7 +78,8 @@ export const WEATHER_PRESETS = [
   {
     id: 'dusk',
     label: '暮色霞光 · 18:15',
-    wetness: 0.35,
+    wetness: 0.38,
+    dreamcore: 0.65,
     sunDir: new THREE.Vector3(-0.84, 0.20, 0.50).normalize(),
     sunColor: 0xff9454,
     sunIntensity: 3.35,
@@ -62,10 +89,10 @@ export const WEATHER_PRESETS = [
     fillColor: 0x7b8ec7,
     fillIntensity: 0.44,
     fogColor: 0xdca58d,
-    fogNearDensity: 0.0026,
+    fogNearDensity: 0.0021,
     envIntensity: 0.26,
     exposure: 0.94,
-    interiorLights: 1.0,
+    interiorLights: 1.05,
     skyStops: [[0, '#2e3866'], [0.26, '#6d5e8e'], [0.41, '#d97a66'], [0.48, '#ffa66b'], [0.54, '#9a7a70'], [0.72, '#5a504e'], [1, '#3d3735']],
     cloudTint: [255, 186, 146],
     sunAz: 2.52,
@@ -74,20 +101,21 @@ export const WEATHER_PRESETS = [
   {
     id: 'night',
     label: '夜间演训 · 21:30',
-    wetness: 0.48,
+    wetness: 0.52,
+    dreamcore: 0.55,
     sunDir: new THREE.Vector3(0.45, 0.72, -0.52).normalize(),
     sunColor: 0x8eb8ff,
-    sunIntensity: 0.82,
+    sunIntensity: 0.85,
     hemiSky: 0x26395c,
     hemiGround: 0x181c22,
-    hemiIntensity: 0.52,
+    hemiIntensity: 0.54,
     fillColor: 0x3b5882,
-    fillIntensity: 0.30,
+    fillIntensity: 0.32,
     fogColor: 0x131c2b,
-    fogNearDensity: 0.0032,
+    fogNearDensity: 0.0025,
     envIntensity: 0.16,
-    exposure: 1.05,
-    interiorLights: 1.65,
+    exposure: 1.06,
+    interiorLights: 1.75,
     skyStops: [[0, '#040812'], [0.35, '#0b1529'], [0.48, '#172844'], [0.55, '#121b2c'], [1, '#090d14']],
     cloudTint: [70, 96, 132],
     sunAz: 4.1,
@@ -135,14 +163,14 @@ function buildSkyTexture(preset) {
       const cx = 3.2 * radius * Math.cos(az) + 6.4;
       const cy = 3.2 * radius * Math.sin(az) + 8.9;
       const n = 0.53 * cloudNoise(cx, cy) + 0.26 * cloudNoise(cx * 2.12, cy * 2.12) + 0.14 * cloudNoise(cx * 4.5, cy * 4.5);
-      const alpha = (isNight ? 0.35 : 0.78) * nearHorizon * THREE.MathUtils.smoothstep(n, 0.49, 0.70);
+      const alpha = (isNight ? 0.35 : 0.80) * nearHorizon * THREE.MathUtils.smoothstep(n, 0.48, 0.70);
       const dot = Math.cos(az - preset.sunAz) * Math.cos(elev) * Math.cos(preset.sunElev) + height * Math.sin(preset.sunElev);
       const sun = isNight
         ? Math.pow(Math.max(0, dot), 180) * 0.65
-        : Math.pow(Math.max(0, dot), 22) * 0.36 + Math.pow(Math.max(0, dot), 220) * 0.66 + Math.pow(Math.max(0, dot), 8000) * 1.2;
+        : Math.pow(Math.max(0, dot), 20) * 0.38 + Math.pow(Math.max(0, dot), 220) * 0.68 + Math.pow(Math.max(0, dot), 8000) * 1.25;
       const i = (y * w + x) * 4;
       for (let k = 0; k < 3; k++) {
-        const sunRGB = isNight ? [120, 155, 220] : [142, 107, 80];
+        const sunRGB = isNight ? [120, 155, 220] : [148, 112, 82];
         px[i + k] = Math.min(255, Math.round(THREE.MathUtils.lerp(px[i + k], preset.cloudTint[k], alpha) + sun * sunRGB[k]));
       }
     }
@@ -174,10 +202,6 @@ function buildSpaceTexture() {
   return tex;
 }
 
-/**
- * 构建 SDZ-LEO 近地轨道数字孪生演训空间站（位于校园正上方 y = 2,100m）
- * 包含中央居住对接舱、双侧可穿行旋转光环、四组光伏太阳能翼、对地侦察雷达与轨道演训靶标
- */
 function createOrbitalStation() {
   const root = new THREE.Group();
   root.name = 'SDZ_LEO_Orbital_Station';
@@ -190,18 +214,15 @@ function createOrbitalStation() {
   const beaconCyan = new THREE.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x28d6ff, emissiveIntensity: 2.2, roughness: 0.2 });
   const beaconAmber = new THREE.MeshStandardMaterial({ color: 0xffaa33, emissive: 0xff8811, emissiveIntensity: 1.9, roughness: 0.2 });
 
-  // Central cylindrical core truss
   const core = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 120, 20), hullMat);
   core.rotation.z = Math.PI / 2;
   root.add(core);
 
-  // Pressurized command sphere & docking ring
   const hub = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 18), hullMat);
   root.add(hub);
   const thermalRing = new THREE.Mesh(new THREE.TorusGeometry(14.5, 1.4, 10, 32), goldFoil);
   root.add(thermalRing);
 
-  // Rotating habitat ring (fly-through stunt & docking target!)
   const ringGroup = new THREE.Group();
   const outerRing = new THREE.Mesh(new THREE.TorusGeometry(58, 4.2, 12, 48), hullMat);
   outerRing.rotation.x = Math.PI / 2;
@@ -217,7 +238,6 @@ function createOrbitalStation() {
   }
   root.add(ringGroup);
 
-  // 4 huge solar wing arrays
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(36, 0.6, 18), solarMat);
@@ -230,7 +250,6 @@ function createOrbitalStation() {
     }
   }
 
-  // Approach guide beacon gates leading from launch corridor into station
   const gates = [];
   for (let i = 0; i < 3; i++) {
     const gMesh = new THREE.Mesh(new THREE.TorusGeometry(22, 0.7, 8, 32), i === 2 ? beaconAmber : beaconCyan);
@@ -240,7 +259,6 @@ function createOrbitalStation() {
     gates.push(gMesh);
   }
 
-  // Earth atmospheric horizon disc visible from space looking down
   const earthRim = new THREE.Mesh(
     new THREE.RingGeometry(750, 2600, 48),
     new THREE.MeshBasicMaterial({ color: 0x3b86d6, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
@@ -249,14 +267,13 @@ function createOrbitalStation() {
   earthRim.position.y = -SPACE_STATION_Y + 260;
   root.add(earthRim);
 
-  // Crisp sub-pixel 3D Starfield (2,400 sharp stars around orbital station, zero canvas blur!)
   const starPos = new Float32Array(2400 * 3);
   const starCol = new Float32Array(2400 * 3);
   let sseed = 994217;
   const srnd = () => { sseed = (Math.imul(1664525, sseed) + 1013904223) >>> 0; return sseed / 4294967296; };
   for (let i = 0; i < 2400; i++) {
     const th = srnd() * Math.PI * 2;
-    const ph = Math.acos(srnd() * 0.92 - 0.12); // Upper hemisphere + horizon
+    const ph = Math.acos(srnd() * 0.92 - 0.12);
     const rad = 1800 + srnd() * 1200;
     starPos[i * 3] = rad * Math.sin(ph) * Math.cos(th);
     starPos[i * 3 + 1] = rad * Math.cos(ph);
@@ -278,6 +295,9 @@ function createOrbitalStation() {
   return { root, ringGroup, gates };
 }
 
+const _sunWorld = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
+
 export class AtmosphereSystem {
   constructor(scene, renderer, isMobile = false) {
     this.scene = scene;
@@ -289,10 +309,10 @@ export class AtmosphereSystem {
     this.wetnessUniform = { value: WEATHER_PRESETS[0].wetness };
     this.inSpace = false;
 
-    this.hemi = new THREE.HemisphereLight(0xffe8d2, 0x8f8377, 1.08);
+    this.hemi = new THREE.HemisphereLight(0xffe5cc, 0x7b8996, 1.12);
     scene.add(this.hemi);
 
-    this.key = new THREE.DirectionalLight(0xffc688, 3.15);
+    this.key = new THREE.DirectionalLight(0xffc17d, 3.35);
     this.key.castShadow = true;
     const smSize = Math.min(renderer.capabilities.maxTextureSize, isMobile ? 2048 : 4096);
     this.key.shadow.mapSize.set(smSize, smSize);
@@ -300,27 +320,30 @@ export class AtmosphereSystem {
     this.key.shadow.bias = -0.00003;
     scene.add(this.key, this.key.target);
 
-    this.fill = new THREE.DirectionalLight(0x9ab8df, 0.48);
+    this.fill = new THREE.DirectionalLight(0x89b7e8, 0.56);
     this.fill.position.set(130, 65, -95);
     scene.add(this.fill);
 
-    this.fog = new THREE.FogExp2(0xd9c7b6, 0.0022);
+    this.fog = new THREE.FogExp2(0xd7c9bc, 0.00175);
     scene.fog = this.fog;
 
-    // Warm architectural interior lights for Chengda Foyer, 013 Classroom, Wenchang Atrium, Canteen
+    // Warm architectural interior lights across ALL newly opened full-campus interiors (0 shadow overhead!)
     this.interiorLights = [];
     const lightDefs = [
-      { pos: siteToWorld(133.5, 107.84, 3.6), color: 0xffe9c7, dist: 24, intensity: 14 }, // 成达楼科创大厅
-      { pos: siteToWorld(119.0, 95.5, 13.8), color: 0xf4f7ff, dist: 20, intensity: 11 }, // 成达楼4F 013教室
-      { pos: siteToWorld(154.0, 249.0, 5.2), color: 0xfff0d4, dist: 24, intensity: 13 }, // 文昌楼44级大台阶挑空厅
-      { pos: siteToWorld(68.0, 119.7, 7.6), color: 0xfff3de, dist: 28, intensity: 14 },  // 北苑学生食堂二层
-      { pos: siteToWorld(176.0, 353.0, 2.9), color: 0xffe4c4, dist: 26, intensity: 12 }, // 文昌苑一层售餐口
-      { pos: siteToWorld(123.0, 371.0, 5.2), color: 0xffd59c, dist: 32, intensity: 10 }, // 南门门楼夜景照明
+      { pos: siteToWorld(133.5, 107.84, 3.6), color: 0xffe9c7, dist: 26, intensity: 15 },  // 成达楼科创大厅
+      { pos: siteToWorld(119.0, 95.5, 13.8), color: 0xf4f7ff, dist: 22, intensity: 12 },   // 成达楼4F 013教室
+      { pos: siteToWorld(154.0, 249.0, 5.2), color: 0xfff0d4, dist: 26, intensity: 14 },   // 文昌楼44级大台阶挑空厅
+      { pos: siteToWorld(68.0, 119.7, 7.6), color: 0xfff3de, dist: 28, intensity: 15 },    // 北苑学生食堂二层
+      { pos: siteToWorld(176.0, 353.0, 2.9), color: 0xffe4c4, dist: 26, intensity: 13 },   // 文昌苑一层售餐口
+      { pos: siteToWorld(277.3, 160.7, 13.4), color: 0xfff7e8, dist: 46, intensity: 30 },  // 体育馆二层主比赛场高顶灯
+      { pos: siteToWorld(276.6, 163.4, 4.1), color: 0xeef5ff, dist: 24, intensity: 14 },   // 体育馆一层乒乓球活动室
+      { pos: siteToWorld(116.5, 213.5, 10.6), color: 0xf5f9ff, dist: 28, intensity: 14 },  // 来秀楼三层教室群
+      { pos: siteToWorld(123.0, 371.0, 5.2), color: 0xffd59c, dist: 32, intensity: 11 },   // 南门门楼夜景照明
     ];
     for (const d of lightDefs) {
       const pt = new THREE.PointLight(d.color, d.intensity, d.dist, 1.5);
       pt.position.copy(d.pos);
-      pt.castShadow = false; // Keep 0 extra shadow pass cost!
+      pt.castShadow = false;
       scene.add(pt);
       this.interiorLights.push({ light: pt, base: d.intensity });
     }
@@ -372,6 +395,26 @@ export class AtmosphereSystem {
     this._lastMode = '';
   }
 
+  /** Project 3D sun into screen UV [0..1] + visibility factor for Delta Engine Volumetric God-Rays */
+  updateSunScreenUniform(camera, targetVec3) {
+    const p = this.currentPreset;
+    if (p.id === 'night' || this.inSpace) {
+      targetVec3.set(0.5, 0.5, 0.0);
+      return;
+    }
+    camera.getWorldDirection(_camFwd);
+    const facing = _camFwd.dot(p.sunDir);
+    if (facing <= 0.15) {
+      targetVec3.set(0.5, 0.5, 0.0);
+      return;
+    }
+    _sunWorld.copy(camera.position).addScaledVector(p.sunDir, 1000).project(camera);
+    const sx = _sunWorld.x * 0.5 + 0.5;
+    const sy = _sunWorld.y * 0.5 + 0.5;
+    const vis = THREE.MathUtils.smoothstep(facing, 0.15, 0.85) * (p.id === 'noon' ? 0.55 : 0.95);
+    targetVec3.set(sx, sy, vis);
+  }
+
   update(camPos, dt, forceShadow = false) {
     const p = this.currentPreset;
     const alt = camPos.y;
@@ -382,7 +425,6 @@ export class AtmosphereSystem {
       this.station.ringGroup.rotation.y += dt * 0.14;
     }
 
-    // Smooth atmospheric-to-space fog & sky transition
     if (alt > ORBIT_START_Y) {
       const spaceT = THREE.MathUtils.clamp((alt - ORBIT_START_Y) / (SPACE_START_Y - ORBIT_START_Y), 0, 1);
       this.fog.density = THREE.MathUtils.lerp(0.00045, 0.000015, spaceT);
@@ -399,10 +441,9 @@ export class AtmosphereSystem {
         this.scene.background = tex;
         this.scene.environment = tex;
       }
-      this.fog.density = alt > 48 ? 0.00042 : p.fogNearDensity;
+      this.fog.density = alt > 48 ? 0.00038 : p.fogNearDensity;
     }
 
-    // Dirty-flagged shadow cascade focus snapping (re-renders static shadows ONLY when moving > 10m!)
     const nearMode = alt < 55 ? 'near' : 'far';
     const sx = nearMode === 'near' ? Math.round(camPos.x / 10) * 10 : 0;
     const sz = nearMode === 'near' ? Math.round(camPos.z / 10) * 10 : 5;
@@ -413,7 +454,7 @@ export class AtmosphereSystem {
     ) {
       this._lastMode = nearMode;
       this._lastFocus.set(sx, 6, sz);
-      const radius = nearMode === 'near' ? (this.isMobile ? 74 : 96) : 280;
+      const radius = nearMode === 'near' ? (this.isMobile ? 74 : 96) : 340;
       this.key.position.copy(this._lastFocus).addScaledVector(p.sunDir, 620);
       this.key.target.position.copy(this._lastFocus);
       Object.assign(this.key.shadow.camera, {
