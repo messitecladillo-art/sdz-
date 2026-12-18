@@ -583,24 +583,26 @@ export class BotAndHordeDirector {
     }
   }
 
-  damageBot(bot, rawDamage, zone, attackerId, onEliminated) {
+  damageBot(bot, rawDamage, zone, attackerId, onEliminated, hitDir = null, bodyPart = null) {
     if (!bot.alive) return { eliminated: false, damage: 0 };
     const armorMit = bot.armor > 0 ? 0.65 : 1.0;
     const dealt = Math.max(4, Math.round(rawDamage * armorMit));
     if (bot.armor > 0) bot.armor = Math.max(0, bot.armor - Math.round(dealt * 0.45));
     bot.hp -= dealt;
-    bot.avatar?.triggerHitFlinch?.(zone);
+    const part = bodyPart || (zone === 'torso' ? 'chest' : zone);
+    bot.avatar?.applyHitImpulse?.(part, hitDir, bot.yaw, zone === 'head' ? 1.55 : 1.05);
 
     if (bot.hp <= 0) {
       bot.alive = false;
-      bot.avatar.root.visible = false;
+      bot.collapseTimer = 0.52;
+      bot.avatar?.triggerEliminationCollapse?.(hitDir, bot.yaw);
       bot.avatar.setSonarHighlight(false);
       bot.respawnTimer = this.mode === 'sandbox' || this.mode === 'havoc' ? 8.0 : -1;
       if (this.mode === 'havoc') {
         if (bot.team === 'bravo') this.bravoTickets = Math.max(0, this.bravoTickets - 2);
         else if (bot.team === 'alpha') this.alphaTickets = Math.max(0, this.alphaTickets - 2);
       }
-      const color = bot.team === 'synth' ? 0xffc847 : bot.team === 'bravo' ? 0xff9a38 : 0x38e8ff;
+      const color = bot.team === 'synth' ? 0xffc847 : bot.team === 'bravo' ? 0xff9a38 : 0x7ce2ec;
       this.vfx?.spawnDigitalDeconstruct(bot.pos, color);
       if (onEliminated) onEliminated(bot, attackerId, zone === 'head');
       return { eliminated: true, damage: dealt };
@@ -780,6 +782,12 @@ export class BotAndHordeDirector {
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.alive) {
+        // Play 0.52s zero-gore physical joint-constrained collapse into digital voxel dissolve before hiding!
+        if (b.collapseTimer > 0) {
+          b.collapseTimer -= dt;
+          b.avatar.updateAnimation(dt, { speed: 0, crouch: false, pitch: 0 });
+          if (b.collapseTimer <= 0) b.avatar.root.visible = false;
+        }
         if (b.respawnTimer > 0) {
           b.respawnTimer -= dt;
           if (b.respawnTimer <= 0) {
@@ -790,9 +798,25 @@ export class BotAndHordeDirector {
             b.hp = b.maxHp;
             b.armor = 60;
             b.alive = true;
+            b.collapseTimer = 0;
+            b.avatar.resetCollapse?.();
             b.avatar.root.visible = true;
           }
         }
+        continue;
+      }
+
+      if (b.qaHold) {
+        b.avatar.root.position.copy(b.pos);
+        b.avatar.root.rotation.y = b.yaw;
+        b.avatar.root.visible = true;
+        b.avatar.updateAnimation(dt, {
+          speed: 0,
+          crouch: b.crouch,
+          pitch: b.pitch,
+          collider: this.collider,
+          nearCamera: true,
+        });
         continue;
       }
 
@@ -906,9 +930,18 @@ export class BotAndHordeDirector {
       this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, { crouch: b.crouch });
       b.avatar.root.position.copy(b.pos);
       b.avatar.root.rotation.y = b.yaw;
-      const botVisible = !localPlayer || b.role === 'juggernaut' || b.pos.distanceToSquared(localPlayer.pos) < 210 * 210;
+      const distSq = localPlayer ? b.pos.distanceToSquared(localPlayer.pos) : 0;
+      const botVisible = !localPlayer || b.role === 'juggernaut' || distSq < 210 * 210;
       b.avatar.root.visible = botVisible;
-      if (botVisible) b.avatar.updateAnimation(dt, { speed: Math.hypot(moveX, moveZ), crouch: b.crouch, pitch: b.pitch });
+      if (botVisible) {
+        b.avatar.updateAnimation(dt, {
+          speed: Math.hypot(moveX, moveZ),
+          crouch: b.crouch,
+          pitch: b.pitch,
+          collider: this.collider,
+          nearCamera: distSq < 38 * 38,
+        });
+      }
     }
   }
 }

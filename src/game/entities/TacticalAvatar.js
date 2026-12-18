@@ -4,6 +4,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { buildWeaponMesh } from '../weapons/WeaponDefs.js';
 import { getDreamcoreTextures } from '../render/DreamcorePBR.js';
+import {
+  HumanoidImpulseSimulator,
+  solveFootTerrainIK,
+  solveWeaponArmsAndFingersIK,
+} from '../physics/HumanoidBiomechanics.js';
 
 const GEO_CACHE = new Map();
 const _tmpEuler = new THREE.Euler();
@@ -264,6 +269,11 @@ export class TacticalAvatar {
     this.actions = {};
     this.bones = {};
     this._restQuat = {};
+    this._boneCount = 0;
+    this.impulseSim = new HumanoidImpulseSimulator();
+    this._footIk = null;
+    this._ikDiag = { errR: 0, errL: 0, wallTuck: 0 };
+    this._skinnedMats = [];
     this.skinnedHeadSocket = null;
     this.skinnedWeaponMount = null;
     this.skinnedWeaponMesh = null;
@@ -597,10 +607,13 @@ export class TacticalAvatar {
     this.skinnedModel = cloned;
     this.skinnedWrap.add(cloned);
 
-    // Clone materials for enemy team differentiation while preserving pure weathered blue/white uniform on alpha!
+    // Clone materials for enemy team differentiation + digital-dissolve emissive support!
     const teamTint = this.team === 'synth' ? new THREE.Color(0x525a68) : this.team === 'bravo' ? new THREE.Color(0xb8a38a) : null;
+    this._boneCount = 0;
+    this._skinnedMats = [];
     cloned.traverse((obj) => {
       if (obj.isBone) {
+        this._boneCount++;
         const cleanName = obj.name.replace(/\./g, '');
         this.bones[obj.name] = obj;
         this.bones[cleanName] = obj;
@@ -612,13 +625,14 @@ export class TacticalAvatar {
         obj.castShadow = true;
         obj.receiveShadow = true;
         obj.frustumCulled = false;
-        if (teamTint && obj.material) {
+        if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const clonedMats = mats.map((m) => {
             const cm = m.clone();
-            if (/Jacket|Sleeve|Pants/.test(cm.name || '')) {
+            if (teamTint && /Jacket|Sleeve|Pants/.test(cm.name || '')) {
               cm.color.multiply(teamTint);
             }
+            this._skinnedMats.push(cm);
             return cm;
           });
           obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
@@ -643,11 +657,11 @@ export class TacticalAvatar {
     if (this.bones.Head) this.bones.Head.add(this.skinnedHeadSocket);
     else this.skinnedWrap.add(this.skinnedHeadSocket);
 
-    // Weapon mount attached to Chest bone (0.80x true 81cm QBZ-191 scale, seated in front right shoulder pocket!)
+    // Weapon mount attached to Chest bone (true 1:1 firearm proportions from sdz_weapons.glb, seated in front right shoulder pocket!)
     this.skinnedWeaponMount = new THREE.Group();
-    this.skinnedWeaponMount.scale.setScalar(0.80);
-    this.skinnedWeaponMount.position.set(-0.098, 0.132, 0.365);
-    this.skinnedWeaponMount.rotation.set(0, Math.PI + 0.44, 0);
+    this.skinnedWeaponMount.scale.setScalar(0.95);
+    this.skinnedWeaponMount.position.set(-0.105, 0.132, 0.36);
+    this.skinnedWeaponMount.rotation.set(0, Math.PI + 0.42, 0);
     if (this.bones.Chest) this.bones.Chest.add(this.skinnedWeaponMount);
     else this.skinnedWrap.add(this.skinnedWeaponMount);
 
@@ -1119,6 +1133,53 @@ export class TacticalAvatar {
   triggerHitFlinch(zone = 'torso') {
     this.flinchPitch = zone === 'head' ? 0.36 : 0.22;
     this.flinchRoll = (Math.random() < 0.5 ? -1 : 1) * (zone === 'head' ? 0.24 : 0.16);
+    this.impulseSim.applyHitImpulse(zone === 'torso' ? 'chest' : zone, null, this.root.rotation.y, 1.0);
+  }
+
+  applyHitImpulse(bodyPart = 'chest', dirWorld = null, actorYaw = null, magnitude = 1.0) {
+    const yaw = actorYaw !== null ? actorYaw : this.root.rotation.y;
+    this.impulseSim.applyHitImpulse(bodyPart, dirWorld, yaw, magnitude);
+    this.flinchPitch = bodyPart === 'head' ? 0.32 : 0.18;
+  }
+
+  applyLandingImpact(verticalSpeed = 4.5) {
+    this.impulseSim.applyLandingImpact(verticalSpeed);
+    this.landCompress = Math.min(0.18, Math.abs(verticalSpeed) * 0.022);
+  }
+
+  triggerEliminationCollapse(dirWorld = null, actorYaw = null) {
+    const yaw = actorYaw !== null ? actorYaw : this.root.rotation.y;
+    this.impulseSim.triggerCollapse(dirWorld, yaw);
+  }
+
+  resetCollapse() {
+    this.impulseSim.reset();
+    for (const m of this._skinnedMats) {
+      if (m.emissive) {
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+      }
+    }
+    if (this.skinnedWrap) {
+      this.skinnedWrap.position.set(0, 0, 0);
+      this.skinnedWrap.rotation.set(0, Math.PI, 0);
+    }
+  }
+
+  getRigDiagnostics() {
+    return {
+      isSkinned: this.isSkinned,
+      rigBones: this._boneCount,
+      handIkErrR: +(this._ikDiag?.errR || 0).toFixed(4),
+      handIkErrL: +(this._ikDiag?.errL || 0).toFixed(4),
+      wallTuck: +(this._ikDiag?.wallTuck || 0).toFixed(3),
+      footIkDelta: +(this._footIk?.activeDelta || 0).toFixed(4),
+      footDhL: +(this._footIk?.dhL || 0).toFixed(4),
+      footDhR: +(this._footIk?.dhR || 0).toFixed(4),
+      spineImpulsePitch: +(this.impulseSim.spinePitch.pos || 0).toFixed(4),
+      spineImpulseYaw: +(this.impulseSim.spineYaw.pos || 0).toFixed(4),
+      collapsing: this.impulseSim.collapsing,
+    };
   }
 
   updateAnimation(dt, state) {
@@ -1131,15 +1192,23 @@ export class TacticalAvatar {
     const parachute = !!state.parachute;
     const downed = !!state.downed;
     const airborne = !!state.airborne && !parachute && !seated;
+    const collider = state.collider || null;
+    const nearCamera = state.nearCamera !== false;
 
     this.timeAcc += dt;
     const sm = Math.min(1, dt * 14);
+
+    // Advance physical multi-bone spring-damper impulse & inertia simulator
+    this.impulseSim.update(dt, state.accelFwd || 0, state.accelLat || 0);
 
     // Decay physical recoil kick, hit-flinch, and landing compression springs
     this.fireKick = THREE.MathUtils.lerp(this.fireKick, 0, Math.min(1, dt * 16));
     this.flinchPitch = THREE.MathUtils.lerp(this.flinchPitch, 0, Math.min(1, dt * 11));
     this.flinchRoll = THREE.MathUtils.lerp(this.flinchRoll, 0, Math.min(1, dt * 11));
-    if (this._wasAirborne && !airborne && !seated) this.landCompress = 0.11;
+    if (this._wasAirborne && !airborne && !seated) {
+      this.landCompress = 0.11;
+      this.impulseSim.applyLandingImpact(state.impactVy || 4.8);
+    }
     this._wasAirborne = airborne;
     this.landCompress = THREE.MathUtils.lerp(this.landCompress, 0, Math.min(1, dt * 12));
 
@@ -1158,11 +1227,13 @@ export class TacticalAvatar {
     this.shadowDisc.visible = !seated && !parachute;
 
     // =========================================================================
-    // Blender 4.3.2 SkinnedMesh + 6-Clip AnimationMixer + Post-Mixer Upper-Body Rifle IK!
+    // 44-Bone Anatomical Blender SkinnedMesh + NLA Mixer + 2-Bone Foot/Hand IK + Physical Impulses!
     // =========================================================================
     if (this.isSkinned && this.mixer) {
       const targetWeights = { Idle: 0, Walk: 0, Run: 0, CrouchIdle: 0, CrouchWalk: 0, Jump: 0 };
-      if (airborne || parachute) {
+      if (this.impulseSim.collapsing) {
+        targetWeights.CrouchIdle = 1;
+      } else if (airborne || parachute) {
         targetWeights.Jump = 1;
       } else if (crouch) {
         if (speed > 0.35) targetWeights.CrouchWalk = 1;
@@ -1191,66 +1262,81 @@ export class TacticalAvatar {
 
       this.mixer.update(dt);
 
-      // Whole-body slide / seated / downed / grounded crouch root offset (plants sneakers flat at y=0.00m!)
       const crouchMix = Math.min(1, (this._actionWeights.CrouchIdle || 0) + (this._actionWeights.CrouchWalk || 0));
+      const imp = this.impulseSim;
+
+      // Zero-gore 0.52s joint-constrained elimination collapse into cyan/gold digital voxel dissolve!
+      if (imp.collapsing) {
+        const ct = imp.collapseT;
+        const ease = ct * ct;
+        this.skinnedWrap.position.y = -ease * 0.58;
+        this.skinnedWrap.rotation.x = ease * 1.15 * (imp.collapseDirFwd < 0 ? 1 : -0.85);
+        this.skinnedWrap.rotation.z = ease * 0.35 * imp.collapseDirLat;
+        const glowCol = this.team === 'synth' ? 0xffc847 : this.team === 'bravo' ? 0xff9a38 : 0x7ce2ec;
+        for (const m of this._skinnedMats) {
+          if (m.emissive) {
+            m.emissive.setHex(glowCol);
+            m.emissiveIntensity = ease * 2.2;
+          }
+        }
+        return;
+      }
+
+      // Root vertical cushion (Blender CrouchIdle/CrouchWalk is now natively grounded at Z=0!)
       if (sliding) {
         this.skinnedWrap.position.y = -0.42;
         this.skinnedWrap.rotation.x = 0.52;
+        this.skinnedWrap.rotation.z = 0;
       } else if (seated) {
         this.skinnedWrap.position.y = -0.34;
         this.skinnedWrap.rotation.x = 0;
+        this.skinnedWrap.rotation.z = 0;
       } else if (downed) {
         this.skinnedWrap.position.y = -0.58;
         this.skinnedWrap.rotation.x = 1.05;
+        this.skinnedWrap.rotation.z = 0;
       } else {
-        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -crouchMix * 0.235 - this.landCompress * 0.5, sm);
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -imp.landOffset * 0.72, sm);
         this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, 0, sm);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, 0, sm);
       }
 
-      // Post-mixer additive Spine/Chest/Head aim tracking, tactical bladed rifle stance, lean, recoil & flinch
+      // Distributed 3-Segment Anatomical Vertebral Column (Lumbar Spine1 + Lower Thoracic Spine2 + Ribcage Chest + Cervical Neck/Head)
       const aimPitch = THREE.MathUtils.clamp(pitch, -0.75, 0.75);
       const holdingRifle = this.team !== 'synth' && !seated && !downed;
-      const bladeSpineY = holdingRifle ? -0.10 : 0.0;
-      const bladeChestY = holdingRifle ? -0.34 : 0.0;
-      const bladeHeadY = holdingRifle ? 0.44 : 0.0;
-      const bSpine = this.bones.Spine;
-      const bChest = this.bones.Chest;
-      const bHead = this.bones.Head;
-      if (bSpine) {
-        _tmpQuat.setFromEuler(_tmpEuler.set(-this.flinchPitch * 0.6 - aimPitch * 0.18, bladeSpineY, lean * 0.24 + this.flinchRoll, 'XYZ'));
-        bSpine.quaternion.multiply(_tmpQuat);
-      }
-      if (bChest) {
-        // Because both arms AND weaponMount are children of Chest, pitching Chest tilts hands+rifle as a locked unit (and counters crouch lean)!
-        _tmpQuat.setFromEuler(_tmpEuler.set(-(aimPitch * 0.62 + crouchMix * 0.22 + this.fireKick * 0.10 + this.flinchPitch * 0.5), bladeChestY, 0, 'XYZ'));
-        bChest.quaternion.multiply(_tmpQuat);
-      }
-      if (bHead) {
-        _tmpQuat.setFromEuler(_tmpEuler.set(-aimPitch * 0.24 + crouchMix * 0.18, bladeHeadY, 0, 'XYZ'));
-        bHead.quaternion.multiply(_tmpQuat);
-      }
+      const totPitch = -aimPitch * 0.78 - crouchMix * 0.16 - this.fireKick * 0.08 + imp.spinePitch.pos + imp.accelPitch;
+      const totYaw = (holdingRifle ? -0.42 : 0.0) + imp.spineYaw.pos;
+      const totRoll = lean * 0.24 + imp.spineRoll.pos + imp.accelRoll;
 
-      // Exact FK-Solved 2-Handed Tactical Rifle Grip Pose on Blender Armature Arms (Hand.R on pistol grip, Hand.L on handguard!)
-      if (holdingRifle) {
-        const kick = this.fireKick;
-        const setArmPose = (name, rx, ry, rz) => {
-          const b = this.bones[name];
-          const rq = this._restQuat[name];
-          if (!b || !rq) return;
-          _tmpQuat.setFromEuler(_tmpEuler.set(rx, ry, rz, 'XYZ'));
-          b.quaternion.copy(rq).multiply(_tmpQuat);
-        };
-        setArmPose('UpperArmR', -0.55 - kick * 0.06, 0.70, -0.05);
-        setArmPose('ForeArmR', -1.70 - kick * 0.08, 0.0, -0.35);
-        setArmPose('HandR', -0.55, 0.25, -0.50);
-        setArmPose('UpperArmL', -1.45 - kick * 0.05, 0.70, -0.15);
-        setArmPose('ForeArmL', -0.22 - kick * 0.04, 0.0, -0.25);
-        setArmPose('HandL', 0.30, -0.20, 0.15);
-        if (this.skinnedWeaponMount) {
-          this.skinnedWeaponMount.rotation.set(kick * 0.08, Math.PI + 0.44, 0);
-          this.skinnedWeaponMount.position.set(-0.098 - kick * 0.015, 0.132, 0.365 - kick * 0.038);
-        }
-      }
+      const addBoneRot = (bone, rx, ry, rz) => {
+        if (!bone) return;
+        _tmpQuat.setFromEuler(_tmpEuler.set(rx, ry, rz, 'XYZ'));
+        bone.quaternion.multiply(_tmpQuat);
+      };
+
+      addBoneRot(this.bones.Spine1, totPitch * 0.20, totYaw * 0.22, totRoll * 0.40);
+      addBoneRot(this.bones.Spine2, totPitch * 0.30, totYaw * 0.30, totRoll * 0.35);
+      addBoneRot(this.bones.Chest,  totPitch * 0.38, totYaw * 0.48, totRoll * 0.25);
+      addBoneRot(this.bones.Neck,   -aimPitch * 0.10 + imp.headPitch.pos * 0.38, (holdingRifle ? 0.16 : 0) + imp.headYaw.pos * 0.35, 0);
+      addBoneRot(this.bones.Head,   -aimPitch * 0.18 + crouchMix * 0.16 + imp.headPitch.pos * 0.62, (holdingRifle ? 0.26 : 0) + imp.headYaw.pos * 0.65, 0);
+
+      // 1. Environmental Foot-Ground Terrain & Stair 2-Bone Analytic IK + Ankle Normal Alignment
+      const footIkActive = nearCamera && !airborne && !parachute && !seated && !sliding && !downed;
+      solveFootTerrainIK(this, collider, this.root.position, this.root.rotation.y, crouch, speed, dt, footIkActive);
+
+      // 2. Weapon-Adaptive 2-Bone Arm IK + Clavicle Protraction + ForeArmTwist Pronation + 20-Bone Curled Fingers + Wall Tuck!
+      const armMode = seated ? 'seated' : holdingRifle ? 'rifle' : 'unarmed';
+      solveWeaponArmsAndFingersIK(
+        this,
+        this.weaponId || 'qbz191',
+        nearCamera ? collider : null,
+        this.root.position,
+        this.root.rotation.y,
+        aimPitch,
+        this.fireKick,
+        dt,
+        armMode
+      );
       return;
     }
 

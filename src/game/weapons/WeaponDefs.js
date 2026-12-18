@@ -1,8 +1,58 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getDreamcoreTextures, createWeaponAmmoLCD } from '../render/DreamcorePBR.js';
+import { WEAPON_GRIP_SOCKETS } from '../physics/HumanoidBiomechanics.js';
 
 const WEAPON_3P_CACHE = new Map();
+let WEAPON_GLB_LIB = null;
+let _weaponGlbPromise = null;
+
+/**
+ * 预加载 Blender 4.3.2 原生 1:1 高精武器资产库 (public/assets/sdz_weapons.glb)
+ * 含 QBZ-191 / AKM / AWM(L115A3) / Saiga-12K / H&K MP5K 五款 1:1 写实枪械与精确握把/护木/光学基准挂点
+ */
+export function preloadWeaponModels(basePath = '/assets') {
+  if (WEAPON_GLB_LIB) return Promise.resolve(WEAPON_GLB_LIB);
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(null);
+  if (_weaponGlbPromise) return _weaponGlbPromise;
+  const loader = new GLTFLoader();
+  _weaponGlbPromise = loader.loadAsync(`${basePath}/sdz_weapons.glb`).then((gltf) => {
+    const lib = {};
+    gltf.scene.updateMatrixWorld(true);
+    for (const wid of ['qbz191', 'akm', 'awm', 's12k', 'mp5k']) {
+      const node = gltf.scene.getObjectByName(`Weapon_${wid}`);
+      if (!node) continue;
+      const getSock = (suffix, fallback) => {
+        const s = node.getObjectByName(`${wid}_${suffix}`);
+        return s ? s.position.clone() : fallback.clone();
+      };
+      const defSocks = WEAPON_GRIP_SOCKETS[wid] || WEAPON_GRIP_SOCKETS.qbz191;
+      lib[wid] = {
+        root: node,
+        muzzle: getSock('Muzzle', new THREE.Vector3(0, 0.015, -0.45)),
+        grip: getSock('GripSocket', defSocks.grip),
+        fore: getSock('ForeSocket', defSocks.fore),
+        sight: getSock('SightSocket', new THREE.Vector3(0, 0.082, 0.02)),
+        peq: getSock('PeqSocket', new THREE.Vector3(0.032, 0.018, -0.28)),
+        lcd: getSock('LcdSocket', new THREE.Vector3(-0.026, 0.022, 0.045)),
+        charm: getSock('CharmSocket', new THREE.Vector3(-0.026, 0.004, -0.14)),
+        verticalFore: wid === 'mp5k',
+      };
+    }
+    WEAPON_GLB_LIB = lib;
+    WEAPON_3P_CACHE.clear();
+    return WEAPON_GLB_LIB;
+  }).catch((err) => {
+    console.warn('[SDZGTA] sdz_weapons.glb preload fallback:', err);
+    return null;
+  });
+  return _weaponGlbPromise;
+}
+
+export function isWeaponGlbLoaded() {
+  return Boolean(WEAPON_GLB_LIB && Object.keys(WEAPON_GLB_LIB).length === 5);
+}
 
 /**
  * 将静态 3P 武器 45+ 部件按相同材质零损合批为 ~4 Draw Call 并缓存复用（14 个 Bot 瞬间省 650+ DC！）
@@ -225,22 +275,30 @@ function addOrientedLimb(parent, pStart, pEnd, rTop, rBot, mat, isCapsule = fals
 }
 
 /**
- * 构建与 Blender 做旧蓝白校服男学生完全一致的 CS:GO 第一人称写实五指手部、16:40 电子腕表与双白条纹做旧校服袖口
+ * 构建极致颗粒度的第一人称写实校服男学生双臂：
+ * - 3 节指骨（近节/中节/远节 + 指甲床）写实五指，精准抓握每把 1:1 武器专属握把与护木（含 MP5K 垂直前握把！）
+ * - 露指防滑射击掌垫 + 缝线护指关节 + 1998 复古八角表壳「16:40 · SDZ」电子腕表
+ * - 做旧天蓝拼接藏青校服双白条纹折皱长袖与罗纹弹性袖口
  */
-function buildFirstPersonHands(tex, isSmg) {
+function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verticalFore = false) {
   const hands = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0xf7dfcc,
     map: tex.skinTone || null,
-    roughness: 0.62,
+    roughness: 0.58,
     metalness: 0.02,
+  });
+  const nailMat = new THREE.MeshStandardMaterial({
+    color: 0xfbe8dc,
+    roughness: 0.34,
+    metalness: 0.04,
   });
   const gloveMat = new THREE.MeshStandardMaterial({
     color: 0x1e242c,
     map: tex.bootLeather || tex.nylon || null,
     bumpMap: tex.clothWrinkleBump || null,
-    bumpScale: 0.008,
-    roughness: 0.58,
+    bumpScale: 0.009,
+    roughness: 0.56,
     metalness: 0.14,
   });
   const knuckleMat = new THREE.MeshStandardMaterial({
@@ -253,101 +311,151 @@ function buildFirstPersonHands(tex, isSmg) {
     color: 0x3b5878,
     map: tex.nylon || null,
     bumpMap: tex.clothWrinkleBump || null,
-    bumpScale: 0.010,
+    bumpScale: 0.011,
     roughness: 0.78,
   });
   const sleeveMat = new THREE.MeshStandardMaterial({
-    color: 0x5d81a4,
+    color: 0x6c92b5,
     map: tex.nylon || null,
     bumpMap: tex.clothWrinkleBump || null,
-    bumpScale: 0.014,
-    roughness: 0.84,
+    bumpScale: 0.015,
+    roughness: 0.82,
   });
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e2d5,
-    roughness: 0.82,
+    color: 0xeae5d8,
+    roughness: 0.80,
   });
   const strapMat = new THREE.MeshStandardMaterial({ color: 0x15191f, roughness: 0.45, metalness: 0.35 });
 
+  const addThreePhalanxFinger = (parent, p0, p1, p2, p3, r0) => {
+    addOrientedLimb(parent, p0, p1, r0, r0 * 0.92, gloveMat, true);
+    addOrientedLimb(parent, p1, p2, r0 * 0.90, r0 * 0.82, skinMat, true);
+    addOrientedLimb(parent, p2, p3, r0 * 0.80, r0 * 0.66, skinMat, true);
+    const nail = new THREE.Mesh(new THREE.SphereGeometry(r0 * 0.58, 7, 6), nailMat);
+    nail.scale.set(0.95, 0.45, 1.18);
+    nail.position.copy(p3).add(new THREE.Vector3(0, r0 * 0.35, 0));
+    parent.add(nail);
+  };
+
   // =========================================================================
-  // 1. Right Firing Hand (fingerless tactical palm wrap + natural skin fingers + striped weathered sleeve)
+  // 1. Right Trigger Hand (locked to weapon GripSocket!)
   // =========================================================================
   const rGroup = new THREE.Group();
-  const gripZ = isSmg ? 0.08 : 0.115;
-  const rPalmPos = new THREE.Vector3(0.018, -0.082, gripZ);
-  const rWristPos = new THREE.Vector3(0.058, -0.132, gripZ + 0.085);
-  const rElbowPos = new THREE.Vector3(0.148, -0.228, gripZ + 0.275);
+  const gP = gripPos || new THREE.Vector3(0, -0.082, isSmg ? 0.07 : 0.095);
+  const rPalmPos = new THREE.Vector3(gP.x + 0.020, gP.y + 0.002, gP.z + 0.012);
+  const rWristPos = rPalmPos.clone().add(new THREE.Vector3(0.044, -0.052, 0.086));
+  const rElbowPos = rWristPos.clone().add(new THREE.Vector3(0.095, -0.105, 0.205));
 
-  const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.036, 6, 12), gloveMat);
-  rPalm.scale.set(0.95, 1.0, 1.15);
+  const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.036, 8, 14), gloveMat);
+  rPalm.scale.set(0.94, 1.0, 1.14);
   rPalm.position.copy(rPalmPos);
   rGroup.add(rPalm);
-  const rKnuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.044, 4, 10), knuckleMat);
+  const rKnuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.044, 5, 12), knuckleMat);
   rKnuckle.rotation.z = Math.PI / 2;
-  rKnuckle.position.set(0.024, -0.056, gripZ - 0.014);
+  rKnuckle.position.set(rPalmPos.x + 0.006, rPalmPos.y + 0.024, rPalmPos.z - 0.014);
   rGroup.add(rKnuckle);
-  addOrientedLimb(rGroup, new THREE.Vector3(0.026, -0.054, gripZ - 0.025), new THREE.Vector3(0.014, -0.048, gripZ - 0.068), 0.0085, 0.0075, skinMat, true);
+  // 3-phalanx trigger index finger curved onto trigger!
+  addThreePhalanxFinger(
+    rGroup,
+    new THREE.Vector3(rPalmPos.x + 0.008, rPalmPos.y + 0.026, rPalmPos.z - 0.018),
+    new THREE.Vector3(rPalmPos.x + 0.005, rPalmPos.y + 0.032, rPalmPos.z - 0.046),
+    new THREE.Vector3(rPalmPos.x - 0.008, rPalmPos.y + 0.028, rPalmPos.z - 0.062),
+    new THREE.Vector3(rPalmPos.x - 0.018, rPalmPos.y + 0.022, rPalmPos.z - 0.058),
+    0.0082
+  );
+  // Middle, Ring, Pinky curled tightly around pistol grip
   for (let f = 0; f < 3; f++) {
-    const fy = -0.070 - f * 0.018;
-    addOrientedLimb(rGroup, new THREE.Vector3(0.024, fy, gripZ - 0.018), new THREE.Vector3(-0.016, fy - 0.004, gripZ - 0.024), 0.0085, 0.0072, skinMat, true);
+    const fy = rPalmPos.y + 0.010 - f * 0.0175;
+    addThreePhalanxFinger(
+      rGroup,
+      new THREE.Vector3(rPalmPos.x + 0.006, fy, rPalmPos.z - 0.014),
+      new THREE.Vector3(rPalmPos.x - 0.016, fy - 0.002, rPalmPos.z - 0.028),
+      new THREE.Vector3(rPalmPos.x - 0.034, fy - 0.004, rPalmPos.z - 0.018),
+      new THREE.Vector3(rPalmPos.x - 0.032, fy - 0.004, rPalmPos.z - 0.002),
+      0.0080 - f * 0.0005
+    );
   }
-  addOrientedLimb(rGroup, new THREE.Vector3(0.006, -0.066, gripZ + 0.014), new THREE.Vector3(-0.022, -0.056, gripZ - 0.010), 0.0095, 0.008, skinMat, true);
-  addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.031, 0.037, cuffMat, false);
-  addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.043, sleeveMat, true);
-  // Twin off-white athletic piping stripes along right sleeve
+  // Opposable thumb wrapping over grip backstrap
+  addOrientedLimb(rGroup, new THREE.Vector3(rPalmPos.x - 0.010, rPalmPos.y + 0.014, rPalmPos.z + 0.012),
+    new THREE.Vector3(rPalmPos.x - 0.026, rPalmPos.y + 0.024, rPalmPos.z - 0.002), 0.0096, 0.0086, gloveMat, true);
+  addOrientedLimb(rGroup, new THREE.Vector3(rPalmPos.x - 0.026, rPalmPos.y + 0.024, rPalmPos.z - 0.002),
+    new THREE.Vector3(rPalmPos.x - 0.034, rPalmPos.y + 0.020, rPalmPos.z - 0.022), 0.0084, 0.0070, skinMat, true);
+
+  addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.030, 0.036, cuffMat, false);
+  addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.044, sleeveMat, true);
   for (const off of [-0.009, 0.009]) {
     addOrientedLimb(
       rGroup,
       rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
-      rElbowPos.clone().add(new THREE.Vector3(0.032, 0.026 + off, 0)),
-      0.0045, 0.0045, stripeMat, false
+      rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
+      0.0046, 0.0046, stripeMat, false
     );
   }
   hands.add(rGroup);
 
   // =========================================================================
-  // 2. Left Support Hand (fingerless shooting wrap + natural skin 5 fingers + 16:40 watch + striped vintage sleeve)
+  // 2. Left Support Hand (adapts automatically to Standard Handguard OR MP5K Vertical Foregrip!)
   // =========================================================================
   const lGroup = new THREE.Group();
-  const handZ = isSmg ? -0.14 : -0.25;
-  const lPalmPos = new THREE.Vector3(-0.020, -0.034, handZ);
-  const lWristPos = new THREE.Vector3(-0.084, -0.095, handZ + 0.075);
-  const lElbowPos = new THREE.Vector3(-0.228, -0.236, handZ + 0.250);
+  const fP = forePos || new THREE.Vector3(0, -0.026, isSmg ? -0.15 : -0.235);
+  const lPalmPos = verticalFore
+    ? new THREE.Vector3(fP.x - 0.022, fP.y - 0.006, fP.z + 0.006)
+    : new THREE.Vector3(fP.x - 0.022, fP.y - 0.014, fP.z);
+  const lWristPos = lPalmPos.clone().add(new THREE.Vector3(-0.066, -0.064, 0.078));
+  const lElbowPos = lWristPos.clone().add(new THREE.Vector3(-0.148, -0.146, 0.185));
 
-  const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.042, 6, 12), gloveMat);
-  lPalm.rotation.x = Math.PI / 2;
-  lPalm.scale.set(1.08, 1.0, 0.86);
+  const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.042, 8, 14), gloveMat);
+  lPalm.rotation.x = verticalFore ? 0.15 : Math.PI / 2;
+  lPalm.scale.set(1.06, 1.0, 0.86);
   lPalm.position.copy(lPalmPos);
   lGroup.add(lPalm);
-  const lThenar = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), skinMat);
-  lThenar.scale.set(1.0, 0.85, 1.25);
-  lThenar.position.set(-0.028, -0.018, handZ + 0.022);
+  const lThenar = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), skinMat);
+  lThenar.scale.set(1.0, 0.85, 1.22);
+  lThenar.position.set(lPalmPos.x - 0.006, lPalmPos.y + 0.015, lPalmPos.z + 0.020);
   lGroup.add(lThenar);
 
-  // 4 articulated 2-phalanx fingers (natural skin fingertips + fingerless glove base)
-  for (let f = 0; f < 4; f++) {
-    const fz = handZ - 0.028 + f * 0.0185;
-    const knuckPos = new THREE.Vector3(-0.036, -0.042, fz);
-    const midJoint = new THREE.Vector3(0.014, -0.044, fz);
-    const tipPos = new THREE.Vector3(0.028, -0.014, fz);
-    addOrientedLimb(lGroup, knuckPos, midJoint, 0.0085, 0.0078, gloveMat, true);
-    addOrientedLimb(lGroup, midJoint, tipPos, 0.0076, 0.0066, skinMat, true);
-    const kShell = new THREE.Mesh(new THREE.SphereGeometry(0.0092, 8, 6), knuckleMat);
-    kShell.scale.set(0.75, 1.0, 0.95);
-    kShell.position.set(-0.045, -0.034, fz);
-    lGroup.add(kShell);
+  if (verticalFore) {
+    // Wrap 4 sculpted 3-phalanx fingers horizontally around MP5K's signature vertical foregrip!
+    for (let f = 0; f < 4; f++) {
+      const fy = lPalmPos.y + 0.026 - f * 0.0165;
+      addThreePhalanxFinger(
+        lGroup,
+        new THREE.Vector3(lPalmPos.x - 0.008, fy, lPalmPos.z - 0.014),
+        new THREE.Vector3(lPalmPos.x + 0.016, fy, lPalmPos.z - 0.028),
+        new THREE.Vector3(lPalmPos.x + 0.036, fy, lPalmPos.z - 0.014),
+        new THREE.Vector3(lPalmPos.x + 0.034, fy, lPalmPos.z + 0.004),
+        0.0082 - f * 0.0004
+      );
+    }
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x - 0.006, lPalmPos.y + 0.028, lPalmPos.z + 0.014),
+      new THREE.Vector3(lPalmPos.x + 0.016, lPalmPos.y + 0.036, lPalmPos.z + 0.008), 0.010, 0.0088, gloveMat, true);
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x + 0.016, lPalmPos.y + 0.036, lPalmPos.z + 0.008),
+      new THREE.Vector3(lPalmPos.x + 0.032, lPalmPos.y + 0.032, lPalmPos.z - 0.010), 0.0086, 0.0070, skinMat, true);
+  } else {
+    // Underhand C-clamp cradle on rifle/shotgun handguard (4 sculpted 3-phalanx fingers + opposable thumb!)
+    for (let f = 0; f < 4; f++) {
+      const fz = lPalmPos.z - 0.027 + f * 0.0182;
+      const kPos = new THREE.Vector3(lPalmPos.x - 0.014, lPalmPos.y - 0.008, fz);
+      const p1 = new THREE.Vector3(lPalmPos.x + 0.022, lPalmPos.y - 0.012, fz);
+      const p2 = new THREE.Vector3(lPalmPos.x + 0.044, lPalmPos.y + 0.008, fz);
+      const p3 = new THREE.Vector3(lPalmPos.x + 0.046, lPalmPos.y + 0.026, fz);
+      addThreePhalanxFinger(lGroup, kPos, p1, p2, p3, 0.0084 - f * 0.0003);
+      const kShell = new THREE.Mesh(new THREE.SphereGeometry(0.0092, 8, 6), knuckleMat);
+      kShell.scale.set(0.75, 1.0, 0.95);
+      kShell.position.set(lPalmPos.x - 0.022, lPalmPos.y - 0.002, fz);
+      lGroup.add(kShell);
+    }
+    const tBase = new THREE.Vector3(lPalmPos.x - 0.012, lPalmPos.y + 0.018, lPalmPos.z + 0.018);
+    const tMid = new THREE.Vector3(lPalmPos.x - 0.010, lPalmPos.y + 0.042, lPalmPos.z + 0.002);
+    const tTip = new THREE.Vector3(lPalmPos.x + 0.008, lPalmPos.y + 0.052, lPalmPos.z - 0.020);
+    addOrientedLimb(lGroup, tBase, tMid, 0.0102, 0.0090, gloveMat, true);
+    addOrientedLimb(lGroup, tMid, tTip, 0.0088, 0.0072, skinMat, true);
   }
 
-  const tBase = new THREE.Vector3(-0.034, -0.014, handZ + 0.018);
-  const tMid = new THREE.Vector3(-0.032, 0.010, handZ + 0.002);
-  const tTip = new THREE.Vector3(-0.016, 0.020, handZ - 0.022);
-  addOrientedLimb(lGroup, tBase, tMid, 0.0105, 0.0092, gloveMat, true);
-  addOrientedLimb(lGroup, tMid, tTip, 0.0090, 0.0074, skinMat, true);
-
-  // Tactical Digital Wristwatch (16:40 · SDZ) on left wrist
+  // Retro 1998 Casio-Style Octagonal Digital Watch (16:40 · SDZ) on left wrist!
   const watchPos = lPalmPos.clone().lerp(lWristPos, 0.56);
   const armDir = lElbowPos.clone().sub(lPalmPos).normalize();
-  const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0355, 0.0365, 0.022, 14), strapMat);
+  const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0355, 0.0365, 0.022, 16), strapMat);
   watchStrap.position.copy(watchPos);
   watchStrap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir);
   lGroup.add(watchStrap);
@@ -355,32 +463,40 @@ function buildFirstPersonHands(tex, isSmg) {
   const watchHead = new THREE.Group();
   watchHead.position.copy(watchPos).add(new THREE.Vector3(0.022, 0.026, -0.008));
   watchHead.rotation.set(-0.55, 0.42, -0.25);
-  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.020, 0.008, 16), knuckleMat);
+  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.021, 0.009, 8), knuckleMat);
   bezel.rotation.x = Math.PI / 2;
+  bezel.rotation.y = Math.PI / 8;
   watchHead.add(bezel);
+  // Metallic side pushers
+  for (const sy of [-0.012, 0.012]) {
+    const pusher = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.006, 6), nailMat);
+    pusher.rotation.z = Math.PI / 2;
+    pusher.position.set(0.021, sy, 0);
+    watchHead.add(pusher);
+  }
   const dial = new THREE.Mesh(
     new THREE.CircleGeometry(0.016, 16),
     new THREE.MeshStandardMaterial({
       map: tex.watchDial || null,
-      emissive: 0x38e8ff,
+      emissive: 0x7ce2ec,
       emissiveMap: tex.watchDial || null,
-      emissiveIntensity: 0.95,
+      emissiveIntensity: 1.05,
       roughness: 0.14,
     })
   );
-  dial.position.z = 0.0046;
+  dial.position.z = 0.005;
   watchHead.add(dial);
   lGroup.add(watchHead);
 
-  // Ribbed cuff + weathered sky-blue sleeve + twin off-white piping stripes!
+  // Ribbed knit cuff + weathered sky-blue uniform sleeve + twin off-white athletic piping stripes!
   addOrientedLimb(lGroup, lPalmPos, lWristPos, 0.031, 0.036, cuffMat, false);
-  addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.036, 0.043, sleeveMat, true);
+  addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.037, 0.044, sleeveMat, true);
   for (const off of [-0.009, 0.009]) {
     addOrientedLimb(
       lGroup,
       lWristPos.clone().add(new THREE.Vector3(-0.024, 0.024 + off, -0.008)),
       lElbowPos.clone().add(new THREE.Vector3(-0.028, 0.026 + off, -0.010)),
-      0.0045, 0.0045, stripeMat, false
+      0.0046, 0.0046, stripeMat, false
     );
   }
   hands.add(lGroup);
@@ -389,9 +505,9 @@ function buildFirstPersonHands(tex, isSmg) {
 }
 
 /**
- * 构建 45–55 部件写实梦核 PBR 枪械模型
- * isViewModel=true 时包含：1P战术手套双臂、侧置实时 OLED 弹药屏、PEQ-15可见激光束、可动复进枪机与摇摆省丹中IC卡挂饰；
- * isViewModel=false (第三人称/Bot) 自动合并为 4 Draw Calls 并全局缓存！
+ * 构建 1:1 高精 Blender 武器模型（浏览器优先加载 public/assets/sdz_weapons.glb，Node 无头回退程序化多部件模型）
+ * - isViewModel=true: 克隆完整 1:1 武器（含可动复进枪机 Bolt、侧置 VFD 弹药屏、PEQ 激光束、摇摆 013 IC 卡挂饰与 3 指节校服双手）
+ * - isViewModel=false (3P Bot/联机): 材质合批为 2–4 Draw Call 并附带精确 GripSocket / ForeSocket 供 2-Bone 骨骼 IK 抓握！
  */
 export function buildWeaponMesh(weaponId, isViewModel = false) {
   if (!isViewModel && WEAPON_3P_CACHE.has(weaponId)) {
@@ -399,6 +515,106 @@ export function buildWeaponMesh(weaponId, isViewModel = false) {
   }
   const def = WEAPON_DEFS[weaponId] || WEAPON_DEFS.qbz191;
   const tex = getDreamcoreTextures();
+
+  // =========================================================================
+  // Fast-Path A: True 1:1 Blender 4.3.2 CAD Weapon GLB (sdz_weapons.glb!)
+  // =========================================================================
+  if (WEAPON_GLB_LIB && WEAPON_GLB_LIB[def.id]) {
+    const entry = WEAPON_GLB_LIB[def.id];
+    const g = new THREE.Group();
+    const cloned = entry.root.clone(true);
+    cloned.position.set(0, 0, 0);
+    cloned.rotation.set(0, 0, 0);
+    cloned.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = !isViewModel;
+        o.receiveShadow = true;
+      }
+    });
+    g.add(cloned);
+
+    const gripSockets = {
+      grip: entry.grip.clone(),
+      fore: entry.fore.clone(),
+      verticalFore: entry.verticalFore,
+    };
+
+    if (!isViewModel) {
+      const batched = mergeGroupByMaterial(g);
+      batched.userData = {
+        muzzleZ: entry.muzzle.z - 0.03,
+        gripSockets,
+      };
+      WEAPON_3P_CACHE.set(weaponId, batched);
+      return batched.clone();
+    }
+
+    const bolt = cloned.getObjectByName(`${def.id}_Bolt`) || null;
+    const boltRestZ = bolt ? bolt.position.z : 0;
+
+    // Real toggleable PEQ-15 visible laser beam from exact PeqSocket
+    const beamLen = 28;
+    const laserBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0014, 0.0014, beamLen, 6),
+      new THREE.MeshBasicMaterial({ color: def.laserColor, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    laserBeam.rotation.x = Math.PI / 2;
+    laserBeam.position.set(entry.peq.x, entry.peq.y, entry.peq.z - beamLen * 0.5);
+    g.add(laserBeam);
+
+    // Side-mounted live VFD/OLED ammo counter on left receiver LcdSocket
+    const ammoLCD = createWeaponAmmoLCD(def.magSize, def.lcdColor);
+    const bezelMat = new THREE.MeshStandardMaterial({ color: 0x1a2026, roughness: 0.38, metalness: 0.72 });
+    const lcdBezel = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.030, 0.052), bezelMat);
+    lcdBezel.position.copy(entry.lcd);
+    g.add(lcdBezel);
+    const lcdScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.045, 0.023),
+      new THREE.MeshBasicMaterial({ map: ammoLCD.texture || null })
+    );
+    lcdScreen.rotation.y = -Math.PI / 2;
+    lcdScreen.position.set(entry.lcd.x - 0.0056, entry.lcd.y, entry.lcd.z);
+    g.add(lcdScreen);
+
+    // Swaying "省丹中 · 013" campus IC-card charm mounted to CharmSocket
+    const charmPivot = new THREE.Group();
+    charmPivot.position.copy(entry.charm);
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd8ae58, roughness: 0.28, metalness: 0.88 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0075, 0.0018, 6, 12), brassMat);
+    charmPivot.add(ring);
+    const card = new THREE.Mesh(
+      new THREE.BoxGeometry(0.0036, 0.042, 0.028),
+      new THREE.MeshStandardMaterial({
+        map: tex.icCard || null,
+        emissive: 0x265e78,
+        emissiveIntensity: 0.36,
+        roughness: 0.24,
+      })
+    );
+    card.position.set(-0.004, -0.028, 0);
+    charmPivot.add(card);
+    g.add(charmPivot);
+
+    // High-granularity 3-phalanx 1P hands locked to exact Blender GripSocket & ForeSocket!
+    g.add(buildFirstPersonHands(tex, def.id === 'mp5k', entry.grip, entry.fore, entry.verticalFore));
+
+    g.userData = {
+      muzzleZ: entry.muzzle.z - 0.03,
+      bolt,
+      boltRestZ,
+      laserBeam,
+      ammoLCD,
+      charmPivot,
+      sightPos: entry.sight.clone(),
+      gripSockets,
+      isGlbWeapon: true,
+    };
+    return g;
+  }
+
+  // =========================================================================
+  // Fallback B: Procedural Multi-Part Builder (for Headless Node CLI QA)
+  // =========================================================================
   const g = new THREE.Group();
 
   const gunMetal = new THREE.MeshStandardMaterial({

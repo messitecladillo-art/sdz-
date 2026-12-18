@@ -82,7 +82,19 @@ def main():
     size_mb = student_glb.stat().st_size / (1024 * 1024)
     print(f"[OK] {student_glb.relative_to(ROOT)} ({size_mb:.2f} MB) sha256={sha256_file(student_glb)[:12]}...")
 
-    print("[SDZGTA V2.2] All full-campus & Blender character 3D assets verified and ready!")
+    weapons_glb = PUB_ASSETS / "sdz_weapons.glb"
+    if not weapons_glb.exists():
+        blender = os.environ.get("BLENDER_EXE") or str(Path(os.environ.get("TEMP", "/tmp")) / "blender-4.3.2" / "blender.exe")
+        if Path(blender).exists():
+            print(f"[BUILD] Building 5 1:1 Blender firearms using {blender}...")
+            subprocess.check_call([blender, "-b", "-P", str(ROOT / "scripts" / "build_blender_weapons.py")])
+        else:
+            print("[WARN] sdz_weapons.glb missing and Blender not found.")
+            sys.exit(1)
+    w_mb = weapons_glb.stat().st_size / (1024 * 1024)
+    print(f"[OK] {weapons_glb.relative_to(ROOT)} ({w_mb:.2f} MB) sha256={sha256_file(weapons_glb)[:12]}...")
+
+    print("[SDZGTA V3.0] All full-campus, 44-bone character & 1:1 weapon 3D assets verified and ready!")
 
 
 if __name__ == "__main__":

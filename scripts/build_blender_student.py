@@ -486,13 +486,13 @@ def create_tube_along_points(name, pts, radii, mat, radial=16, subsurf=1,
 def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, lens_mat):
     objs = []
 
-    # 3.1 Parametric Sculpted East-Asian Male Head (Z = 1.540 .. 1.762, facing -Y)
+    # 3.1 Parametric Sculpted East-Asian Male Head (Natural 7.7-head proportion: Z = 1.503 .. 1.727, facing -Y)
     # Photorealistic eyes/brows/lips/skin projected smoothly onto sculpted brow/nose/cheek/lip/jaw geometry (ZERO googly-eye spheres!)
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
     n_lat = 28
     n_lon = 36
-    head_cz = 1.652
+    head_cz = 1.615
     verts_grid = []
 
     for i in range(n_lat + 1):
@@ -571,9 +571,9 @@ def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, 
     head_obj["sdz_part"] = "head_rigid"
     objs.append(head_obj)
 
-    # 3.2 Sculpted Ears (using plain skin material!)
+    # 3.2 Sculpted Ears (using plain skin material, matched to head_cz = 1.615!)
     for sx in (-1.0, 1.0):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.018, location=(sx * 0.078, 0.006, 1.644))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.018, location=(sx * 0.078, 0.006, 1.607))
         ear = bpy.context.active_object
         ear.name = f"Ear_{'L' if sx > 0 else 'R'}"
         ear.scale = (0.40, 0.70, 1.36)
@@ -585,31 +585,31 @@ def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, 
         ear["sdz_part"] = "head_rigid"
         objs.append(ear)
 
-    # 3.4 Clean Anatomical Neck (plain warm skin material — zero facial features!)
+    # 3.4 Clean Anatomical Neck (Sternocleidomastoid & Trapezius Base Flare — natural 4.2cm visible neck above collar!)
     neck_obj = create_loft_object(
         "Neck",
         [
-            (1.445, 0.060, 0.056, 0.0, 0.008),
-            (1.495, 0.052, 0.050, 0.0, 0.008),
-            (1.545, 0.050, 0.052, 0.0, 0.006),
-            (1.585, 0.054, 0.058, 0.0, 0.002),
+            (1.438, 0.080, 0.070, 0.0, 0.008),
+            (1.478, 0.062, 0.058, 0.0, 0.003),
+            (1.515, 0.055, 0.055, 0.0, -0.004),
+            (1.552, 0.056, 0.058, 0.0, -0.004),
         ],
         skin_plain_mat,
-        radial=18,
+        radial=20,
         subsurf=1,
         tag="neck",
     )
     objs.append(neck_obj)
 
-    # 3.5 Soft Natural Layered Black Student Hair Volume (smooth overlapping rounded locks, zero spikes!)
+    # 3.5 Soft Natural Layered Black Student Hair Volume (matched to head_cz = 1.615!)
     hair_cap = create_loft_object(
         "HairCap",
         [
-            (1.578, 0.084, 0.098, 0.0, 0.022),
-            (1.635, 0.092, 0.106, 0.0, 0.014),
-            (1.695, 0.096, 0.110, 0.0, 0.006),
-            (1.745, 0.088, 0.102, 0.0, 0.002),
-            (1.780, 0.052, 0.064, 0.0, 0.002),
+            (1.541, 0.084, 0.098, 0.0, 0.022),
+            (1.598, 0.092, 0.106, 0.0, 0.014),
+            (1.658, 0.096, 0.110, 0.0, 0.006),
+            (1.708, 0.088, 0.102, 0.0, 0.002),
+            (1.743, 0.052, 0.064, 0.0, 0.002),
         ],
         hair_mat,
         radial=24,
@@ -620,9 +620,8 @@ def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, 
     )
     # Smooth natural oval hairline framing forehead (zero square notch!)
     for v in hair_cap.data.vertices:
-        if v.co.y < -0.015 and v.co.z < 1.745:
-            # Smooth natural arch higher at forehead center (1.728), sweeping softly down past temples
-            arch = 1.724 - (v.co.x / 0.088) ** 2 * 0.072
+        if v.co.y < -0.015 and v.co.z < 1.708:
+            arch = 1.687 - (v.co.x / 0.088) ** 2 * 0.072
             if v.co.z < arch:
                 push = min(0.085, (arch - v.co.z) * 1.15)
                 v.co.y = min(0.01, v.co.y + push)
@@ -631,11 +630,11 @@ def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, 
 
     # Soft natural layered bangs sweeping gently across upper forehead & temples
     bang_specs = [
-        ((-0.018, -0.055, 1.758), (-0.036, -0.090, 1.734), (-0.052, -0.086, 1.698), 0.016),
-        ((0.022, -0.055, 1.758), (0.040, -0.090, 1.734), (0.056, -0.084, 1.698), 0.016),
-        ((-0.002, -0.060, 1.758), (-0.010, -0.092, 1.736), (-0.022, -0.093, 1.708), 0.013),
-        ((0.054, -0.034, 1.746), (0.076, -0.058, 1.710), (0.084, -0.044, 1.652), 0.017),
-        ((-0.054, -0.034, 1.746), (-0.076, -0.058, 1.710), (-0.084, -0.044, 1.652), 0.017),
+        ((-0.018, -0.055, 1.721), (-0.036, -0.090, 1.697), (-0.052, -0.086, 1.661), 0.016),
+        ((0.022, -0.055, 1.721), (0.040, -0.090, 1.697), (0.056, -0.084, 1.661), 0.016),
+        ((-0.002, -0.060, 1.721), (-0.010, -0.092, 1.699), (-0.022, -0.093, 1.671), 0.013),
+        ((0.054, -0.034, 1.709), (0.076, -0.058, 1.673), (0.084, -0.044, 1.615), 0.017),
+        ((-0.054, -0.034, 1.709), (-0.076, -0.058, 1.673), (-0.084, -0.044, 1.615), 0.017),
     ]
     for idx, (p0, p1, p2, r0) in enumerate(bang_specs):
         lock = create_tube_along_points(
@@ -649,8 +648,8 @@ def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, 
         )
         objs.append(lock)
 
-    # 3.6 Thin Dark-Silver Wire-Frame Eyeglasses (Matching 6-View Reference!)
-    gz = 1.660
+    # 3.6 Thin Dark-Silver Wire-Frame Eyeglasses (Matching 6-View Reference & head_cz = 1.615!)
+    gz = 1.623
     gy = -0.097
     for sx in (-1.0, 1.0):
         bm = bmesh.new()
@@ -733,24 +732,24 @@ def build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, 
 def build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_solid_mat, tee_mat, skin_plain_mat, shoe_mat):
     objs = []
 
-    # 3.7 Weathered Chinese High-School Zip-Up Track Jacket Torso (Z = 0.855 .. 1.505, naturally drapes OVER pants!)
+    # 3.7 Weathered Chinese High-School Zip-Up Track Jacket Torso (Anatomical Spinal S-Curve & Trapezius Slope!)
     jacket = create_loft_object(
         "JacketTorso",
         [
-            (0.855, 0.168, 0.118, 0.0, 0.004),  # ribbed waistband gripping over hips (no gap!)
-            (0.905, 0.184, 0.130, 0.0, 0.005),  # natural bloused jacket drape above hem
-            (1.015, 0.178, 0.124, 0.0, 0.005),  # relaxed student torso mid
-            (1.145, 0.186, 0.128, 0.0, 0.003),  # ribcage
-            (1.280, 0.204, 0.134, 0.0, -0.002), # chest V-yoke region
-            (1.395, 0.222, 0.126, 0.0, 0.002),  # squared-off natural track-jacket shoulders
-            (1.448, 0.155, 0.098, 0.0, 0.006),  # trapezius slope
-            (1.474, 0.088, 0.082, 0.0, 0.008),  # collar base
-            (1.512, 0.094, 0.086, 0.0, 0.010),  # standing folded track collar top
+            (0.855, 0.168, 0.118, 0.0, 0.008),  # ribbed waistband over gluteal/hip curve
+            (0.910, 0.182, 0.128, 0.0, 0.006),  # natural bloused jacket drape above hem
+            (1.020, 0.168, 0.116, 0.0, -0.005), # lumbar lordosis waist taper!
+            (1.145, 0.184, 0.126, 0.0, 0.002),  # lower ribcage
+            (1.270, 0.202, 0.134, 0.0, 0.006),  # thoracic kyphosis & chest V-yoke
+            (1.385, 0.220, 0.125, 0.0, 0.004),  # broad acromion/deltoid shoulder shelf
+            (1.442, 0.146, 0.096, 0.0, 0.006),  # natural sloped trapezius
+            (1.466, 0.088, 0.082, 0.0, 0.005),  # collar base
+            (1.494, 0.092, 0.084, 0.0, 0.004),  # standing folded track collar top (4.2cm neck exposed!)
         ],
         jacket_mat,
-        radial=28,
+        radial=32,
         subsurf=1,
-        wrinkle_amp=0.025,
+        wrinkle_amp=0.024,
         wrinkle_freq=14.0,
         uv_front_axis="-Y",
         tag="torso",
@@ -761,9 +760,9 @@ def build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_so
     tee = create_loft_object(
         "WhiteUndershirt",
         [
-            (1.370, 0.082, 0.072, 0.0, -0.018),
-            (1.435, 0.078, 0.076, 0.0, -0.012),
-            (1.476, 0.068, 0.066, 0.0, 0.002),
+            (1.368, 0.082, 0.072, 0.0, -0.018),
+            (1.428, 0.078, 0.076, 0.0, -0.012),
+            (1.468, 0.068, 0.066, 0.0, 0.002),
         ],
         tee_mat,
         radial=16,
@@ -772,30 +771,31 @@ def build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_so
     )
     objs.append(tee)
 
-    # 3.8 Sleeves in Clean 30-Degree A-Pose (tucked smoothly inside navy shoulder curve!) + 5-Finger Hands
+    # 3.8 Sleeves in Clean 30-Degree A-Pose + 5-Finger Articulated Hands (recording exact joint coordinates for 20 finger bones!)
+    finger_rig_data = {"L": {}, "R": {}}
     for side, sx in (("L", 1.0), ("R", -1.0)):
-        p_sh_in = Vector((sx * 0.145, 0.004, 1.352))
-        p_sh = Vector((sx * 0.205, 0.005, 1.356))
-        p_mid_u = Vector((sx * 0.280, 0.008, 1.268))
-        p_el = Vector((sx * 0.352, 0.014, 1.178))
-        p_mid_f = Vector((sx * 0.425, 0.002, 1.072))
-        p_wr = Vector((sx * 0.495, -0.012, 0.968))
-        p_cuff = Vector((sx * 0.508, -0.016, 0.948))
+        p_sh_in = Vector((sx * 0.140, 0.004, 1.348))
+        p_sh = Vector((sx * 0.198, 0.004, 1.352))
+        p_mid_u = Vector((sx * 0.270, 0.009, 1.258))
+        p_el = Vector((sx * 0.338, 0.014, 1.158))
+        p_mid_f = Vector((sx * 0.416, 0.000, 1.050))
+        p_wr = Vector((sx * 0.486, -0.012, 0.956))
+        p_cuff = Vector((sx * 0.494, -0.014, 0.946))
 
         sleeve = create_tube_along_points(
             f"Sleeve_{side}",
             [p_cuff, p_wr, p_mid_f, p_el, p_mid_u, p_sh, p_sh_in],
             [
-                (0.038, 0.038),  # ribbed cuff
-                (0.048, 0.048),  # bloused cuff puff
-                (0.056, 0.054),  # forearm cloth
-                (0.063, 0.060),  # elbow folds
-                (0.070, 0.068),  # upper sleeve
+                (0.036, 0.036),  # ribbed cuff
+                (0.047, 0.047),  # bloused cuff puff
+                (0.055, 0.053),  # forearm cloth
+                (0.062, 0.059),  # elbow folds
+                (0.069, 0.067),  # upper sleeve
                 (0.074, 0.074),  # smooth shoulder slope flush with navy yoke
                 (0.068, 0.070),  # embedded cleanly inside torso shoulder!
             ],
             sleeve_mat,
-            radial=20,
+            radial=22,
             subsurf=1,
             wrinkle_amp=0.036,
             stripe_up_vec=Vector((sx * 0.35, 0.0, 0.94)).normalized(),
@@ -805,8 +805,6 @@ def build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_so
 
         # Sculpted 5-Finger Realistic Skin Hand extending along forearm axis
         arm_dir = (p_cuff - p_el).normalized()
-        palm_center = p_cuff + arm_dir * 0.048
-        # Build orthonormal hand basis: arm_dir = down along fingers, palm_in = inward toward body, palm_fwd = -Y thumb side
         palm_fwd = Vector((0.0, -1.0, 0.0))
         palm_in = arm_dir.cross(palm_fwd).normalized()
         if palm_in.x * sx > 0:
@@ -814,68 +812,75 @@ def build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_so
         palm_fwd = palm_in.cross(arm_dir).normalized()
         if palm_fwd.y > 0:
             palm_fwd = -palm_fwd
+        finger_rig_data[side]["palm_in"] = palm_in.copy()
+        finger_rig_data[side]["palm_fwd"] = palm_fwd.copy()
+        finger_rig_data[side]["arm_dir"] = arm_dir.copy()
 
         palm = create_tube_along_points(
             f"Palm_{side}",
-            [p_cuff - arm_dir * 0.012, p_cuff + arm_dir * 0.035, p_cuff + arm_dir * 0.084],
-            [(0.026, 0.022), (0.034, 0.018), (0.036, 0.014)],
+            [p_cuff - arm_dir * 0.012, p_cuff + arm_dir * 0.035, p_cuff + arm_dir * 0.082],
+            [(0.025, 0.021), (0.034, 0.017), (0.035, 0.013)],
             skin_plain_mat,
-            radial=12,
+            radial=14,
             subsurf=1,
             stripe_up_vec=palm_fwd,
             tag=f"hand_{side}",
         )
         objs.append(palm)
 
-        # 4 Individual 3-Segment Fingers (Index, Middle, Ring, Pinky)
+        # 4 Individual Articulated Fingers (Index, Middle, Ring, Pinky — 4 longitudinal rings for smooth phalangeal bending!)
         finger_specs = [
-            (-0.025, 0.070, 0.0076),
-            (-0.008, 0.078, 0.0078),
-            (0.009, 0.072, 0.0074),
-            (0.025, 0.056, 0.0064),
+            ("Index",  -0.025, 0.070, 0.0076),
+            ("Middle", -0.008, 0.078, 0.0078),
+            ("Ring",    0.009, 0.072, 0.0074),
+            ("Pinky",   0.025, 0.056, 0.0064),
         ]
-        for fi, (fwd_off, flen, fr) in enumerate(finger_specs):
-            f0 = p_cuff + arm_dir * 0.080 - palm_fwd * fwd_off
-            f1 = f0 + arm_dir * (flen * 0.52) + palm_in * 0.006
-            f2 = f1 + arm_dir * (flen * 0.48) + palm_in * 0.012
+        for fname, fwd_off, flen, fr in finger_specs:
+            f0 = p_cuff + arm_dir * 0.078 - palm_fwd * fwd_off
+            f1 = f0 + arm_dir * (flen * 0.48) + palm_in * 0.006
+            f2 = f1 + arm_dir * (flen * 0.52) + palm_in * 0.012
+            finger_rig_data[side][fname] = (f0.copy(), f1.copy(), f2.copy())
+            f_mid0 = f0.lerp(f1, 0.5)
+            f_mid1 = f1.lerp(f2, 0.5)
             fobj = create_tube_along_points(
-                f"Finger_{side}_{fi}",
-                [f0, f1, f2],
-                [fr, fr * 0.88, fr * 0.65],
+                f"Finger_{side}_{fname}",
+                [f0, f_mid0, f1, f_mid1, f2],
+                [fr, fr * 0.94, fr * 0.88, fr * 0.78, fr * 0.62],
                 skin_plain_mat,
                 radial=8,
                 subsurf=0,
                 stripe_up_vec=palm_fwd,
-                tag=f"hand_{side}",
+                tag=f"finger_{side}_{fname}",
             )
             objs.append(fobj)
 
-        # Opposable 2-Segment Thumb
-        t0 = p_cuff + arm_dir * 0.030 + palm_fwd * 0.028
+        # Opposable 2-Phalanx Thumb
+        t0 = p_cuff + arm_dir * 0.028 + palm_fwd * 0.028
         t1 = t0 + arm_dir * 0.028 + palm_fwd * 0.024 + palm_in * 0.008
-        t2 = t1 + arm_dir * 0.026 + palm_fwd * 0.014 + palm_in * 0.012
+        t2 = t1 + arm_dir * 0.026 + palm_fwd * 0.014 + palm_in * 0.014
+        finger_rig_data[side]["Thumb"] = (t0.copy(), t1.copy(), t2.copy())
         thumb = create_tube_along_points(
             f"Thumb_{side}",
-            [t0, t1, t2],
-            [0.010, 0.0088, 0.0070],
+            [t0, t0.lerp(t1, 0.5), t1, t1.lerp(t2, 0.5), t2],
+            [0.010, 0.0094, 0.0088, 0.0079, 0.0068],
             skin_plain_mat,
             radial=8,
             subsurf=0,
             stripe_up_vec=palm_fwd,
-            tag=f"hand_{side}",
+            tag=f"finger_{side}_Thumb",
         )
         objs.append(thumb)
 
-    # 3.9 Pelvis (Solid Unstriped Navy — zero white stripes on crotch!) + Relaxed Track Pants
+    # 3.9 Pelvis (Solid Unstriped Navy with subtle gluteal volume!) + Relaxed Track Pants
     pelvis = create_loft_object(
         "PantsPelvis",
         [
-            (0.745, 0.162, 0.114, 0.0, 0.006),
-            (0.835, 0.174, 0.122, 0.0, 0.006),
-            (0.925, 0.164, 0.114, 0.0, 0.005),
+            (0.745, 0.162, 0.114, 0.0, 0.008),
+            (0.835, 0.174, 0.124, 0.0, 0.011),
+            (0.925, 0.164, 0.114, 0.0, 0.006),
         ],
         pants_solid_mat,
-        radial=24,
+        radial=26,
         subsurf=1,
         wrinkle_amp=0.018,
         uv_front_axis="-Y",
@@ -937,14 +942,14 @@ def build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_so
         shoe.data.update()
         objs.append(shoe)
 
-    return objs
+    return objs, finger_rig_data
 
 
 # =============================================================================
-# 4. Join Parts into Unified Multi-Material Mesh + 23-Bone Armature & Smooth Skinning
+# 4. Join Parts into Unified Multi-Material Mesh + 44-Bone Anatomical Rig & Smooth Skinning
 # =============================================================================
-def build_armature_and_skin(part_objs):
-    # Create 23-Bone Humanoid Armature
+def build_armature_and_skin(part_objs, finger_rig_data):
+    # Create 44-Bone Dot-Free Human Anatomical Armature (1:1 glTF/Three.js bone naming!)
     arm_data = bpy.data.armatures.new("SDZ_Student_Rig")
     arm_obj = bpy.data.objects.new("SDZ_Student_Armature", arm_data)
     bpy.context.collection.objects.link(arm_obj)
@@ -952,42 +957,53 @@ def build_armature_and_skin(part_objs):
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm_data.edit_bones
 
-    def add_bone(name, head, tail, parent_name=None, connect=False):
+    def add_bone(name, head, tail, parent_name=None, connect=False, roll_vec=None):
         b = eb.new(name)
         b.head = Vector(head)
         b.tail = Vector(tail)
         if parent_name:
             b.parent = eb[parent_name]
             b.use_connect = connect
+        if roll_vec is not None:
+            b.align_roll(Vector(roll_vec))
         return b
 
-    # Spine chain
-    add_bone("Hips", (0.0, 0.005, 0.90), (0.0, 0.005, 1.03))
-    add_bone("Spine", (0.0, 0.005, 1.03), (0.0, 0.004, 1.21), "Hips", True)
-    add_bone("Chest", (0.0, 0.004, 1.21), (0.0, 0.006, 1.44), "Spine", True)
-    add_bone("Neck", (0.0, 0.006, 1.44), (0.0, 0.005, 1.55), "Chest", True)
-    add_bone("Head", (0.0, 0.005, 1.55), (0.0, 0.005, 1.77), "Neck", True)
+    # 1. Axial Vertebral Column (6 bones: Pelvis COM -> Lumbar Spine1 -> Lower Thoracic Spine2 -> Ribcage Chest -> Cervical Neck -> Skull Head)
+    add_bone("Pelvis", (0.0, 0.008, 0.900), (0.0, 0.004, 0.990), roll_vec=(0, -1, 0))
+    add_bone("Spine1", (0.0, 0.004, 0.990), (0.0, -0.004, 1.110), "Pelvis", True, roll_vec=(0, -1, 0))
+    add_bone("Spine2", (0.0, -0.004, 1.110), (0.0, 0.006, 1.250), "Spine1", True, roll_vec=(0, -1, 0))
+    add_bone("Chest",  (0.0, 0.006, 1.250), (0.0, 0.006, 1.420), "Spine2", True, roll_vec=(0, -1, 0))
+    add_bone("Neck",   (0.0, 0.006, 1.420), (0.0, -0.002, 1.522), "Chest", True, roll_vec=(0, -1, 0))
+    add_bone("Head",   (0.0, -0.002, 1.522), (0.0, -0.004, 1.730), "Neck", True, roll_vec=(0, -1, 0))
 
-    # Arms (matching exact 30-deg A-pose sleeve centerline!)
+    # 2. Pectoral Girdle, Upper Limb, Radius/Ulna ForearmTwist & 20 Articulated Finger Phalanges (30 bones)
     for side, sx in (("L", 1.0), ("R", -1.0)):
-        add_bone(f"Shoulder.{side}", (sx * 0.06, 0.005, 1.41), (sx * 0.188, 0.005, 1.402), "Chest", False)
-        add_bone(f"UpperArm.{side}", (sx * 0.188, 0.005, 1.402), (sx * 0.352, 0.014, 1.178), f"Shoulder.{side}", True)
-        add_bone(f"ForeArm.{side}", (sx * 0.352, 0.014, 1.178), (sx * 0.502, -0.014, 0.958), f"UpperArm.{side}", True)
-        add_bone(f"Hand.{side}", (sx * 0.502, -0.014, 0.958), (sx * 0.565, -0.025, 0.865), f"ForeArm.{side}", True)
+        add_bone(f"Clavicle_{side}",     (sx * 0.032, -0.014, 1.388), (sx * 0.184,  0.004, 1.376), "Chest", False, roll_vec=(0, 0, 1))
+        add_bone(f"UpperArm_{side}",     (sx * 0.184,  0.004, 1.376), (sx * 0.338,  0.014, 1.158), f"Clavicle_{side}", True, roll_vec=(0, -1, 0))
+        add_bone(f"ForeArm_{side}",      (sx * 0.338,  0.014, 1.158), (sx * 0.416,  0.000, 1.050), f"UpperArm_{side}", True, roll_vec=(0, -1, 0))
+        add_bone(f"ForeArmTwist_{side}", (sx * 0.416,  0.000, 1.050), (sx * 0.492, -0.014, 0.948), f"ForeArm_{side}", True, roll_vec=(0, -1, 0))
+        add_bone(f"Hand_{side}",         (sx * 0.492, -0.014, 0.948), (sx * 0.542, -0.022, 0.878), f"ForeArmTwist_{side}", True, roll_vec=finger_rig_data[side]["palm_in"])
 
-    # Legs (exact knee at Z=0.495, ankle at Z=0.088, toe at Z=0.02)
+        # 5 Fingers x 2 Phalanges = 10 bones per hand; roll aligned with palm_in so local +X curls EVERY finger cleanly inward!
+        palm_in = finger_rig_data[side]["palm_in"]
+        for fname in ("Thumb", "Index", "Middle", "Ring", "Pinky"):
+            p0, p1, p2 = finger_rig_data[side][fname]
+            curl_roll = palm_in if fname != "Thumb" else (palm_in + Vector((0, 0.45, 0))).normalized()
+            add_bone(f"{fname}1_{side}", p0, p1, f"Hand_{side}", False, roll_vec=curl_roll)
+            add_bone(f"{fname}2_{side}", p1, p2, f"{fname}1_{side}", True, roll_vec=curl_roll)
+
+    # 3. Pelvic Acetabulum & Lower Limb (8 bones)
     for side, sx in (("L", 1.0), ("R", -1.0)):
-        add_bone(f"Thigh.{side}", (sx * 0.098, 0.004, 0.895), (sx * 0.101, 0.002, 0.495), "Hips", False)
-        add_bone(f"Shin.{side}", (sx * 0.101, 0.002, 0.495), (sx * 0.104, 0.005, 0.088), f"Thigh.{side}", True)
-        add_bone(f"Foot.{side}", (sx * 0.104, 0.005, 0.088), (sx * 0.104, -0.105, 0.022), f"Shin.{side}", True)
-        add_bone(f"Toe.{side}", (sx * 0.104, -0.105, 0.022), (sx * 0.104, -0.165, 0.015), f"Foot.{side}", True)
+        add_bone(f"Thigh_{side}", (sx * 0.094,  0.004, 0.895), (sx * 0.099, -0.005, 0.492), "Pelvis", False, roll_vec=(0, -1, 0))
+        add_bone(f"Shin_{side}",  (sx * 0.099, -0.005, 0.492), (sx * 0.103,  0.006, 0.084), f"Thigh_{side}", True, roll_vec=(0, -1, 0))
+        add_bone(f"Foot_{side}",  (sx * 0.103,  0.006, 0.084), (sx * 0.103, -0.098, 0.024), f"Shin_{side}", True, roll_vec=(0, 0, 1))
+        add_bone(f"Toe_{side}",   (sx * 0.103, -0.098, 0.024), (sx * 0.103, -0.164, 0.014), f"Foot_{side}", True, roll_vec=(0, 0, 1))
 
     # Cache bone segments before leaving edit mode
     bone_segs = {b.name: (b.head.copy(), b.tail.copy()) for b in eb}
     bpy.ops.object.mode_set(mode="OBJECT")
 
     # Join all sculpted parts into 1 unified SkinnedMesh object (keeps all material slots & smooth normals!)
-    # Record each vertex's part tag prior to join via custom per-part vertex groups!
     for o in part_objs:
         tag = o.get("sdz_part", "body")
         vg = o.vertex_groups.new(name=f"__tag_{tag}")
@@ -1026,123 +1042,144 @@ def build_armature_and_skin(part_objs):
             return 0.0
         return (p - a).dot(ab) / l2
 
-    # Assign 100% deterministic, smooth multi-bone analytic skin weights
+    # Assign 100% deterministic, smooth anatomical multi-bone skin weights
     for v in body_obj.data.vertices:
         p = v.co
         tag = v_tags[v.index]
         weights = {}
 
         if tag == "head_rigid":
-            # Face, eyes, hair, wire-frame glasses stay 100% rigid with Head bone!
             weights["Head"] = 1.0
         elif tag == "neck":
-            t = smoothstep(1.455, 1.545, p.z)
-            weights["Chest"] = (1.0 - t) * 0.55
-            weights["Neck"] = 0.45 + (1.0 - abs(t - 0.5) * 2.0) * 0.25
-            weights["Head"] = t * 0.55
+            t = smoothstep(1.445, 1.525, p.z)
+            weights["Chest"] = (1.0 - t) * 0.50
+            weights["Neck"] = 0.50 + (1.0 - abs(t - 0.5) * 2.0) * 0.25
+            weights["Head"] = t * 0.50
         elif tag == "torso":
-            # Smooth Spine/Chest/Hips blend + subtle shoulder follow near armhole
             z = p.z
-            if z < 0.98:
-                t = smoothstep(0.87, 0.98, z)
-                weights["Hips"] = 1.0 - t * 0.75
-                weights["Spine"] = t * 0.75
-            elif z < 1.22:
-                t = smoothstep(0.98, 1.22, z)
-                weights["Spine"] = 1.0 - t
+            if z < 0.99:
+                t = smoothstep(0.87, 0.99, z)
+                weights["Pelvis"] = 1.0 - t * 0.72
+                weights["Spine1"] = t * 0.72
+            elif z < 1.12:
+                t = smoothstep(0.99, 1.12, z)
+                weights["Spine1"] = 1.0 - t
+                weights["Spine2"] = t
+            elif z < 1.26:
+                t = smoothstep(1.12, 1.26, z)
+                weights["Spine2"] = 1.0 - t
                 weights["Chest"] = t
-            elif z < 1.46:
+            elif z < 1.44:
                 weights["Chest"] = 1.0
-                if abs(p.x) > 0.145 and z > 1.30:
-                    st = smoothstep(0.145, 0.215, abs(p.x)) * 0.42
+                if abs(p.x) > 0.135 and z > 1.29:
+                    st = smoothstep(0.135, 0.210, abs(p.x)) * 0.45
                     side = "L" if p.x > 0 else "R"
                     weights["Chest"] = 1.0 - st
-                    weights[f"Shoulder.{side}"] = st * 0.65
-                    weights[f"UpperArm.{side}"] = st * 0.35
+                    weights[f"Clavicle_{side}"] = st * 0.65
+                    weights[f"UpperArm_{side}"] = st * 0.35
             else:
-                t = smoothstep(1.45, 1.51, z)
+                t = smoothstep(1.43, 1.49, z)
                 weights["Chest"] = 1.0 - t * 0.55
                 weights["Neck"] = t * 0.55
         elif tag.startswith("arm_"):
             side = tag[-1]
-            ua_a, ua_b = bone_segs[f"UpperArm.{side}"]
-            fa_a, fa_b = bone_segs[f"ForeArm.{side}"]
+            ua_a, ua_b = bone_segs[f"UpperArm_{side}"]
+            fa_a, fa_b = bone_segs[f"ForeArm_{side}"]
+            ft_a, ft_b = bone_segs[f"ForeArmTwist_{side}"]
             tu = proj_t(p, ua_a, ua_b)
-            tf = proj_t(p, fa_a, fa_b)
+            tf = proj_t(p, fa_a, ft_b)  # 0 at elbow .. 1 at wrist!
             if tu < 0.16:
                 s = smoothstep(-0.12, 0.16, tu)
-                weights["Chest"] = (1.0 - s) * 0.45
-                weights[f"Shoulder.{side}"] = (1.0 - s) * 0.55
-                weights[f"UpperArm.{side}"] = s
+                weights["Chest"] = (1.0 - s) * 0.40
+                weights[f"Clavicle_{side}"] = (1.0 - s) * 0.60
+                weights[f"UpperArm_{side}"] = s
             elif tu < 0.82:
-                weights[f"UpperArm.{side}"] = 1.0
+                weights[f"UpperArm_{side}"] = 1.0
             elif tf < 0.18:
                 s = smoothstep(0.82, 1.16, tu)
-                weights[f"UpperArm.{side}"] = 1.0 - s
-                weights[f"ForeArm.{side}"] = s
+                weights[f"UpperArm_{side}"] = 1.0 - s
+                weights[f"ForeArm_{side}"] = s
             elif tf < 0.88:
-                weights[f"ForeArm.{side}"] = 1.0
+                # Smooth Radius/Ulna pronation-supination split across ForeArm & ForeArmTwist!
+                tw = smoothstep(0.28, 0.84, tf)
+                weights[f"ForeArm_{side}"] = 1.0 - tw
+                weights[f"ForeArmTwist_{side}"] = tw
             else:
-                s = smoothstep(0.88, 1.05, tf)
-                weights[f"ForeArm.{side}"] = 1.0 - s * 0.65
-                weights[f"Hand.{side}"] = s * 0.65
+                s = smoothstep(0.88, 1.04, tf)
+                weights[f"ForeArmTwist_{side}"] = 1.0 - s * 0.68
+                weights[f"Hand_{side}"] = s * 0.68
         elif tag.startswith("hand_"):
             side = tag[-1]
-            weights[f"Hand.{side}"] = 1.0
+            weights[f"Hand_{side}"] = 1.0
+        elif tag.startswith("finger_"):
+            # tag = "finger_L_Index" or "finger_R_Thumb"
+            _, side, fname = tag.split("_")
+            b1_a, b1_b = bone_segs[f"{fname}1_{side}"]
+            b2_a, b2_b = bone_segs[f"{fname}2_{side}"]
+            t1 = proj_t(p, b1_a, b1_b)
+            t2 = proj_t(p, b2_a, b2_b)
+            if t1 < 0.15:
+                s = smoothstep(-0.08, 0.15, t1)
+                weights[f"Hand_{side}"] = 1.0 - s
+                weights[f"{fname}1_{side}"] = s
+            elif t1 < 0.88:
+                weights[f"{fname}1_{side}"] = 1.0
+            else:
+                s = smoothstep(-0.12, 0.25, t2)
+                weights[f"{fname}1_{side}"] = 1.0 - s
+                weights[f"{fname}2_{side}"] = s
         elif tag == "pelvis":
             z = p.z
             if z < 0.85 and abs(p.x) > 0.025:
                 side = "L" if p.x > 0 else "R"
                 lt = smoothstep(0.85, 0.76, z) * smoothstep(0.02, 0.08, abs(p.x))
-                weights["Hips"] = 1.0 - lt * 0.65
-                weights[f"Thigh.{side}"] = lt * 0.65
+                weights["Pelvis"] = 1.0 - lt * 0.65
+                weights[f"Thigh_{side}"] = lt * 0.65
             else:
-                weights["Hips"] = 1.0
+                weights["Pelvis"] = 1.0
         elif tag.startswith("leg_"):
             side = tag[-1]
             z = p.z
             if z > 0.81:
                 t = smoothstep(0.81, 0.89, z)
-                weights[f"Thigh.{side}"] = 1.0 - t * 0.55
-                weights["Hips"] = t * 0.55
+                weights[f"Thigh_{side}"] = 1.0 - t * 0.55
+                weights["Pelvis"] = t * 0.55
             elif z > 0.54:
-                weights[f"Thigh.{side}"] = 1.0
-            elif z > 0.45:
-                t = smoothstep(0.54, 0.45, z)
-                weights[f"Thigh.{side}"] = 1.0 - t
-                weights[f"Shin.{side}"] = t
+                weights[f"Thigh_{side}"] = 1.0
+            elif z > 0.44:
+                t = smoothstep(0.54, 0.44, z)
+                weights[f"Thigh_{side}"] = 1.0 - t
+                weights[f"Shin_{side}"] = t
             elif z > 0.12:
-                weights[f"Shin.{side}"] = 1.0
+                weights[f"Shin_{side}"] = 1.0
             else:
-                t = smoothstep(0.12, 0.08, z)
-                weights[f"Shin.{side}"] = 1.0 - t * 0.35
-                weights[f"Foot.{side}"] = t * 0.35
+                t = smoothstep(0.12, 0.075, z)
+                weights[f"Shin_{side}"] = 1.0 - t * 0.35
+                weights[f"Foot_{side}"] = t * 0.35
         elif tag.startswith("foot_"):
             side = tag[-1]
-            if p.y < -0.115:
-                t = smoothstep(-0.105, -0.140, p.y)
-                weights[f"Foot.{side}"] = 1.0 - t * 0.7
-                weights[f"Toe.{side}"] = t * 0.7
+            if p.y < -0.105:
+                t = smoothstep(-0.095, -0.132, p.y)
+                weights[f"Foot_{side}"] = 1.0 - t * 0.72
+                weights[f"Toe_{side}"] = t * 0.72
             else:
-                weights[f"Foot.{side}"] = 1.0
+                weights[f"Foot_{side}"] = 1.0
         else:
-            weights["Hips"] = 1.0
+            weights["Pelvis"] = 1.0
 
         total = sum(weights.values()) or 1.0
         for bname, w in weights.items():
             if w > 1e-4:
                 vgroups[bname].add([v.index], w / total, "REPLACE")
 
-    # Parent mesh to armature with Armature modifier
     body_obj.parent = arm_obj
     mod = body_obj.modifiers.new("Armature", "ARMATURE")
     mod.object = arm_obj
-
     return arm_obj, body_obj
 
 
 # =============================================================================
-# 5. Author 6 Biomechanical Cyclic NLA Skeletal Animations (30 FPS)
+# 5. Author 6 Grounded Biomechanical Cyclic NLA Skeletal Animations (30 FPS, 44 Bones)
 # =============================================================================
 def build_nla_animations(arm_obj):
     bpy.context.view_layer.objects.active = arm_obj
@@ -1151,25 +1188,26 @@ def build_nla_animations(arm_obj):
     for pb in pbones:
         pb.rotation_mode = "XYZ"
 
-    # Helper to reset all pose bones cleanly
     def reset_pose():
         for pb in pbones:
             pb.location = (0.0, 0.0, 0.0)
             pb.rotation_euler = (0.0, 0.0, 0.0)
 
+    def apply_relaxed_fingers(curl_scale=1.0):
+        # Natural anatomical human resting finger arcade (Index least curled -> Pinky most curled!)
+        arc = (("Thumb", 0.14, 0.16), ("Index", 0.18, 0.22), ("Middle", 0.25, 0.28), ("Ring", 0.32, 0.35), ("Pinky", 0.38, 0.42))
+        for side in ("L", "R"):
+            for fname, c1, c2 in arc:
+                pbones[f"{fname}1_{side}"].rotation_euler = (c1 * curl_scale, 0.0, 0.0)
+                pbones[f"{fname}2_{side}"].rotation_euler = (c2 * curl_scale, 0.0, 0.0)
+
     def key_all(frame):
         for pb in pbones:
             pb.keyframe_insert(data_path="rotation_euler", frame=frame)
-            if pb.name == "Hips":
+            if pb.name == "Pelvis":
                 pb.keyframe_insert(data_path="location", frame=frame)
 
-    # Note: In Blender EditBone default orientation for vertical bones (head->tail along +Z or -Z):
-    # - Thigh/Shin point DOWN (-Z), so bone local +Y points DOWN (-Z), local +X points +X (Left), local +Z points -Y (Front).
-    # - Rotating Thigh/Shin around local +X by POSITIVE angle swings the leg FORWARD (-Y)!
-    # - Rotating Shin around local +X by NEGATIVE angle bends the knee BACKWARD (+Y)!
-    # - Rotating Spine/Chest/Head around local +X by POSITIVE angle leans FORWARD (-Y)!
-    # - UpperArm.L points (+X, -Z) at 30 deg A-pose -> positive Z brings arm forward (-Y), negative Z lowers to side.
-
+    # IMPORTANT: Pelvis EditBone points vertically +Z (head->tail), so pb.location.y moves VERTICALLY (+Z world)!
     clips = [
         ("Idle", 60),
         ("Walk", 32),
@@ -1187,130 +1225,134 @@ def build_nla_animations(arm_obj):
         arm_obj.animation_data.action = action
         samples = 9
         for si in range(samples):
-            t = si / (samples - 1)  # 0.0 .. 1.0 (cyclic: last == first!)
+            t = si / (samples - 1)
             frame = 1 + round(t * (n_frames - 1))
             ang = t * 2.0 * math.pi
             reset_pose()
+            apply_relaxed_fingers(1.0)
 
             if clip_name == "Idle":
                 br = math.sin(ang)
                 shift = math.sin(ang * 0.5)
-                pbones["Hips"].location = (shift * 0.008, 0.0, br * 0.005)
-                pbones["Hips"].rotation_euler = (0.0, -0.05, 0.012 * shift)
-                pbones["Spine"].rotation_euler = (0.02 + br * 0.015, 0.03, 0.0)
-                pbones["Chest"].rotation_euler = (0.02 + br * 0.022, 0.02, 0.0)
-                pbones["Head"].rotation_euler = (-0.02 - br * 0.012, math.sin(ang) * 0.05, 0.0)
-                # Relaxed natural arms down from 30-deg A-pose (+Z lowers Left arm, -Z lowers Right arm!)
-                pbones["UpperArm.L"].rotation_euler = (0.05, 0.0, 0.42)
-                pbones["ForeArm.L"].rotation_euler = (0.14, 0.0, 0.06)
-                pbones["UpperArm.R"].rotation_euler = (0.05, 0.0, -0.42)
-                pbones["ForeArm.R"].rotation_euler = (0.14, 0.0, -0.06)
-                pbones["Thigh.L"].rotation_euler = (0.05, 0.0, 0.0)
-                pbones["Shin.L"].rotation_euler = (-0.09, 0.0, 0.0)
-                pbones["Foot.L"].rotation_euler = (0.04, 0.0, 0.0)
-                pbones["Thigh.R"].rotation_euler = (-0.04, 0.0, 0.0)
-                pbones["Shin.R"].rotation_euler = (-0.06, 0.0, 0.0)
-                pbones["Foot.R"].rotation_euler = (0.10, 0.0, 0.0)
+                pbones["Pelvis"].location = (shift * 0.008, br * 0.004, 0.0)
+                pbones["Pelvis"].rotation_euler = (0.0, -0.05, 0.012 * shift)
+                pbones["Spine1"].rotation_euler = (0.01 + br * 0.008, 0.015, 0.0)
+                pbones["Spine2"].rotation_euler = (0.01 + br * 0.010, 0.015, 0.0)
+                pbones["Chest"].rotation_euler = (0.015 + br * 0.016, 0.02, 0.0)
+                pbones["Head"].rotation_euler = (-0.02 - br * 0.010, math.sin(ang) * 0.04, 0.0)
+                pbones["UpperArm_L"].rotation_euler = (0.05, 0.0, -0.52)
+                pbones["ForeArm_L"].rotation_euler = (0.14, 0.0, -0.05)
+                pbones["UpperArm_R"].rotation_euler = (0.05, 0.0, 0.52)
+                pbones["ForeArm_R"].rotation_euler = (0.14, 0.0, 0.05)
+                pbones["Thigh_L"].rotation_euler = (0.05, 0.0, 0.0)
+                pbones["Shin_L"].rotation_euler = (-0.09, 0.0, 0.0)
+                pbones["Foot_L"].rotation_euler = (0.04, 0.0, 0.0)
+                pbones["Thigh_R"].rotation_euler = (-0.04, 0.0, 0.0)
+                pbones["Shin_R"].rotation_euler = (-0.06, 0.0, 0.0)
+                pbones["Foot_R"].rotation_euler = (0.10, 0.0, 0.0)
 
             elif clip_name == "Walk":
                 sL = math.sin(ang)
                 sR = math.sin(ang + math.pi)
                 cL = math.cos(ang - 0.35)
                 cR = math.cos(ang + math.pi - 0.35)
-                # Double-frequency COM vertical bob + lateral pelvic shift
-                pbones["Hips"].location = (math.cos(ang) * 0.018, 0.0, -0.018 + math.cos(ang * 2.0) * 0.022)
-                pbones["Hips"].rotation_euler = (0.0, sL * 0.09, math.cos(ang) * 0.035)
-                pbones["Spine"].rotation_euler = (0.05, -sL * 0.05, -math.cos(ang) * 0.02)
-                pbones["Chest"].rotation_euler = (0.04, -sL * 0.07, 0.0)
-                pbones["Head"].rotation_euler = (-0.06, sL * 0.03, 0.0)
-                # Asymmetric heel-to-toe gait
-                pbones["Thigh.L"].rotation_euler = (sL * 0.46 if sL > 0 else sL * 0.36, 0.0, 0.0)
-                pbones["Shin.L"].rotation_euler = (-(max(0.0, cL) * 0.78 + 0.06), 0.0, 0.0)
-                pbones["Foot.L"].rotation_euler = (0.18 * sL + max(0.0, cL) * 0.16, 0.0, 0.0)
-                pbones["Thigh.R"].rotation_euler = (sR * 0.46 if sR > 0 else sR * 0.36, 0.0, 0.0)
-                pbones["Shin.R"].rotation_euler = (-(max(0.0, cR) * 0.78 + 0.06), 0.0, 0.0)
-                pbones["Foot.R"].rotation_euler = (0.18 * sR + max(0.0, cR) * 0.16, 0.0, 0.0)
-                # Natural opposite arm swing (arms lowered naturally at sides!)
-                pbones["UpperArm.L"].rotation_euler = (0.06 - sL * 0.38, 0.0, 0.38)
-                pbones["ForeArm.L"].rotation_euler = (0.24 + max(0.0, -sL) * 0.25, 0.0, 0.05)
-                pbones["UpperArm.R"].rotation_euler = (0.06 - sR * 0.38, 0.0, -0.38)
-                pbones["ForeArm.R"].rotation_euler = (0.24 + max(0.0, -sR) * 0.25, 0.0, -0.05)
+                pbones["Pelvis"].location = (math.cos(ang) * 0.018, -0.018 + math.cos(ang * 2.0) * 0.022, 0.0)
+                pbones["Pelvis"].rotation_euler = (0.0, sL * 0.09, math.cos(ang) * 0.032)
+                pbones["Spine1"].rotation_euler = (0.025, -sL * 0.03, -math.cos(ang) * 0.012)
+                pbones["Spine2"].rotation_euler = (0.025, -sL * 0.03, -math.cos(ang) * 0.010)
+                pbones["Chest"].rotation_euler = (0.035, -sL * 0.05, 0.0)
+                pbones["Head"].rotation_euler = (-0.05, sL * 0.03, 0.0)
+                pbones["Thigh_L"].rotation_euler = (sL * 0.46 if sL > 0 else sL * 0.36, 0.0, 0.0)
+                pbones["Shin_L"].rotation_euler = (-(max(0.0, cL) * 0.78 + 0.06), 0.0, 0.0)
+                pbones["Foot_L"].rotation_euler = (0.18 * sL + max(0.0, cL) * 0.16, 0.0, 0.0)
+                pbones["Thigh_R"].rotation_euler = (sR * 0.46 if sR > 0 else sR * 0.36, 0.0, 0.0)
+                pbones["Shin_R"].rotation_euler = (-(max(0.0, cR) * 0.78 + 0.06), 0.0, 0.0)
+                pbones["Foot_R"].rotation_euler = (0.18 * sR + max(0.0, cR) * 0.16, 0.0, 0.0)
+                pbones["UpperArm_L"].rotation_euler = (0.06 - sL * 0.38, 0.0, -0.46)
+                pbones["ForeArm_L"].rotation_euler = (0.24 + max(0.0, -sL) * 0.25, 0.0, -0.05)
+                pbones["UpperArm_R"].rotation_euler = (0.06 - sR * 0.38, 0.0, 0.46)
+                pbones["ForeArm_R"].rotation_euler = (0.24 + max(0.0, -sR) * 0.25, 0.0, 0.05)
 
             elif clip_name == "Run":
                 sL = math.sin(ang)
                 sR = math.sin(ang + math.pi)
                 cL = math.cos(ang - 0.38)
                 cR = math.cos(ang + math.pi - 0.38)
-                pbones["Hips"].location = (math.cos(ang) * 0.022, 0.0, -0.042 + math.cos(ang * 2.0) * 0.042)
-                pbones["Hips"].rotation_euler = (0.06, sL * 0.14, math.cos(ang) * 0.05)
-                pbones["Spine"].rotation_euler = (0.12, -sL * 0.08, -math.cos(ang) * 0.03)
-                pbones["Chest"].rotation_euler = (0.10, -sL * 0.10, 0.0)
-                pbones["Head"].rotation_euler = (-0.18, sL * 0.04, 0.0)
-                pbones["Thigh.L"].rotation_euler = (sL * 0.82 if sL > 0 else sL * 0.58, 0.0, 0.0)
-                pbones["Shin.L"].rotation_euler = (-(max(0.0, cL) * 1.28 + 0.10), 0.0, 0.0)
-                pbones["Foot.L"].rotation_euler = (0.24 * sL + max(0.0, cL) * 0.22, 0.0, 0.0)
-                pbones["Thigh.R"].rotation_euler = (sR * 0.82 if sR > 0 else sR * 0.58, 0.0, 0.0)
-                pbones["Shin.R"].rotation_euler = (-(max(0.0, cR) * 1.28 + 0.10), 0.0, 0.0)
-                pbones["Foot.R"].rotation_euler = (0.24 * sR + max(0.0, cR) * 0.22, 0.0, 0.0)
-                pbones["UpperArm.L"].rotation_euler = (0.12 - sL * 0.72, 0.0, 0.34)
-                pbones["ForeArm.L"].rotation_euler = (0.95 + max(0.0, -sL) * 0.25, 0.0, 0.08)
-                pbones["UpperArm.R"].rotation_euler = (0.12 - sR * 0.72, 0.0, -0.34)
-                pbones["ForeArm.R"].rotation_euler = (0.95 + max(0.0, -sR) * 0.25, 0.0, -0.08)
+                apply_relaxed_fingers(1.5)
+                pbones["Pelvis"].location = (math.cos(ang) * 0.022, -0.042 + math.cos(ang * 2.0) * 0.042, 0.0)
+                pbones["Pelvis"].rotation_euler = (0.05, sL * 0.14, math.cos(ang) * 0.045)
+                pbones["Spine1"].rotation_euler = (0.06, -sL * 0.05, -math.cos(ang) * 0.015)
+                pbones["Spine2"].rotation_euler = (0.06, -sL * 0.05, -math.cos(ang) * 0.015)
+                pbones["Chest"].rotation_euler = (0.09, -sL * 0.08, 0.0)
+                pbones["Head"].rotation_euler = (-0.16, sL * 0.04, 0.0)
+                pbones["Thigh_L"].rotation_euler = (sL * 0.82 if sL > 0 else sL * 0.58, 0.0, 0.0)
+                pbones["Shin_L"].rotation_euler = (-(max(0.0, cL) * 1.28 + 0.10), 0.0, 0.0)
+                pbones["Foot_L"].rotation_euler = (0.24 * sL + max(0.0, cL) * 0.22, 0.0, 0.0)
+                pbones["Thigh_R"].rotation_euler = (sR * 0.82 if sR > 0 else sR * 0.58, 0.0, 0.0)
+                pbones["Shin_R"].rotation_euler = (-(max(0.0, cR) * 1.28 + 0.10), 0.0, 0.0)
+                pbones["Foot_R"].rotation_euler = (0.24 * sR + max(0.0, cR) * 0.22, 0.0, 0.0)
+                pbones["UpperArm_L"].rotation_euler = (0.12 - sL * 0.72, 0.0, -0.42)
+                pbones["ForeArm_L"].rotation_euler = (0.95 + max(0.0, -sL) * 0.25, 0.0, -0.08)
+                pbones["UpperArm_R"].rotation_euler = (0.12 - sR * 0.72, 0.0, 0.42)
+                pbones["ForeArm_R"].rotation_euler = (0.95 + max(0.0, -sR) * 0.25, 0.0, 0.08)
 
             elif clip_name == "CrouchIdle":
-                br = math.sin(ang) * 0.015
-                # Exact grounded crouch: Hips drops -0.265m, knees bend back, ankles level flat!
-                pbones["Hips"].location = (0.0, 0.0, -0.265 + br * 0.3)
-                pbones["Spine"].rotation_euler = (0.16 + br, 0.0, 0.0)
-                pbones["Chest"].rotation_euler = (0.14 + br, 0.0, 0.0)
-                pbones["Head"].rotation_euler = (-0.26, 0.0, 0.0)
-                pbones["Thigh.L"].rotation_euler = (1.02, 0.0, 0.0)
-                pbones["Shin.L"].rotation_euler = (-1.62, 0.0, 0.0)
-                pbones["Foot.L"].rotation_euler = (0.60, 0.0, 0.0)
-                pbones["Thigh.R"].rotation_euler = (0.96, 0.0, 0.0)
-                pbones["Shin.R"].rotation_euler = (-1.56, 0.0, 0.0)
-                pbones["Foot.R"].rotation_euler = (0.60, 0.0, 0.0)
-                pbones["UpperArm.L"].rotation_euler = (0.28, 0.0, 0.56)
-                pbones["ForeArm.L"].rotation_euler = (0.55, 0.0, 0.08)
-                pbones["UpperArm.R"].rotation_euler = (0.28, 0.0, -0.56)
-                pbones["ForeArm.R"].rotation_euler = (0.55, 0.0, -0.08)
+                br = math.sin(ang) * 0.012
+                # Exact grounded crouch: Pelvis.location.y drops -0.255m vertically -> soles flush on Z=0.000m!
+                pbones["Pelvis"].location = (0.0, -0.255 + br * 0.25, 0.0)
+                pbones["Spine1"].rotation_euler = (0.08 + br * 0.5, 0.0, 0.0)
+                pbones["Spine2"].rotation_euler = (0.08 + br * 0.5, 0.0, 0.0)
+                pbones["Chest"].rotation_euler = (0.10 + br, 0.0, 0.0)
+                pbones["Head"].rotation_euler = (-0.24, 0.0, 0.0)
+                pbones["Thigh_L"].rotation_euler = (1.00, 0.0, 0.0)
+                pbones["Shin_L"].rotation_euler = (-1.60, 0.0, 0.0)
+                pbones["Foot_L"].rotation_euler = (0.60, 0.0, 0.0)
+                pbones["Thigh_R"].rotation_euler = (0.94, 0.0, 0.0)
+                pbones["Shin_R"].rotation_euler = (-1.54, 0.0, 0.0)
+                pbones["Foot_R"].rotation_euler = (0.60, 0.0, 0.0)
+                pbones["UpperArm_L"].rotation_euler = (0.28, 0.0, -0.52)
+                pbones["ForeArm_L"].rotation_euler = (0.55, 0.0, -0.08)
+                pbones["UpperArm_R"].rotation_euler = (0.28, 0.0, 0.52)
+                pbones["ForeArm_R"].rotation_euler = (0.55, 0.0, 0.08)
 
             elif clip_name == "CrouchWalk":
                 cw = math.sin(ang) * 0.34
-                pbones["Hips"].location = (math.cos(ang) * 0.015, 0.0, -0.262 + abs(math.cos(ang)) * 0.022)
-                pbones["Hips"].rotation_euler = (0.0, cw * 0.22, 0.0)
-                pbones["Spine"].rotation_euler = (0.18, -cw * 0.14, 0.0)
-                pbones["Chest"].rotation_euler = (0.14, -cw * 0.10, 0.0)
-                pbones["Head"].rotation_euler = (-0.28, 0.0, 0.0)
-                lT = 1.00 + cw
-                lK = -1.60 - max(0.0, cw) * 0.35
-                rT = 1.00 - cw
-                rK = -1.60 - max(0.0, -cw) * 0.35
-                pbones["Thigh.L"].rotation_euler = (lT, 0.0, 0.0)
-                pbones["Shin.L"].rotation_euler = (lK, 0.0, 0.0)
-                pbones["Foot.L"].rotation_euler = (-(lT + lK), 0.0, 0.0)
-                pbones["Thigh.R"].rotation_euler = (rT, 0.0, 0.0)
-                pbones["Shin.R"].rotation_euler = (rK, 0.0, 0.0)
-                pbones["Foot.R"].rotation_euler = (-(rT + rK), 0.0, 0.0)
-                pbones["UpperArm.L"].rotation_euler = (0.34 - cw * 0.3, 0.0, 0.30)
-                pbones["ForeArm.L"].rotation_euler = (0.62, 0.0, 0.10)
-                pbones["UpperArm.R"].rotation_euler = (0.34 + cw * 0.3, 0.0, -0.30)
-                pbones["ForeArm.R"].rotation_euler = (0.62, 0.0, -0.10)
+                pbones["Pelvis"].location = (math.cos(ang) * 0.015, -0.250 + abs(math.cos(ang)) * 0.022, 0.0)
+                pbones["Pelvis"].rotation_euler = (0.0, cw * 0.22, 0.0)
+                pbones["Spine1"].rotation_euler = (0.09, -cw * 0.07, 0.0)
+                pbones["Spine2"].rotation_euler = (0.09, -cw * 0.07, 0.0)
+                pbones["Chest"].rotation_euler = (0.10, -cw * 0.08, 0.0)
+                pbones["Head"].rotation_euler = (-0.26, 0.0, 0.0)
+                lT = 0.98 + cw
+                lK = -1.58 - max(0.0, cw) * 0.35
+                rT = 0.98 - cw
+                rK = -1.58 - max(0.0, -cw) * 0.35
+                pbones["Thigh_L"].rotation_euler = (lT, 0.0, 0.0)
+                pbones["Shin_L"].rotation_euler = (lK, 0.0, 0.0)
+                pbones["Foot_L"].rotation_euler = (-(lT + lK), 0.0, 0.0)
+                pbones["Thigh_R"].rotation_euler = (rT, 0.0, 0.0)
+                pbones["Shin_R"].rotation_euler = (rK, 0.0, 0.0)
+                pbones["Foot_R"].rotation_euler = (-(rT + rK), 0.0, 0.0)
+                pbones["UpperArm_L"].rotation_euler = (0.34 - cw * 0.3, 0.0, -0.44)
+                pbones["ForeArm_L"].rotation_euler = (0.62, 0.0, -0.10)
+                pbones["UpperArm_R"].rotation_euler = (0.34 + cw * 0.3, 0.0, 0.44)
+                pbones["ForeArm_R"].rotation_euler = (0.62, 0.0, 0.10)
 
             elif clip_name == "Jump":
                 k = math.sin(t * math.pi)
-                pbones["Hips"].location = (0.0, 0.0, -0.05 * (1.0 - k))
-                pbones["Spine"].rotation_euler = (0.12 * k, 0.0, 0.0)
-                pbones["Thigh.L"].rotation_euler = (0.58 * k + 0.18, 0.0, 0.0)
-                pbones["Shin.L"].rotation_euler = (-(0.98 * k + 0.22), 0.0, 0.0)
-                pbones["Foot.L"].rotation_euler = (-0.18 * k, 0.0, 0.0)
-                pbones["Thigh.R"].rotation_euler = (0.32 * k + 0.10, 0.0, 0.0)
-                pbones["Shin.R"].rotation_euler = (-(0.68 * k + 0.18), 0.0, 0.0)
-                pbones["Foot.R"].rotation_euler = (-0.15 * k, 0.0, 0.0)
-                pbones["UpperArm.L"].rotation_euler = (0.30, 0.0, 0.22)
-                pbones["ForeArm.L"].rotation_euler = (0.55, 0.0, 0.05)
-                pbones["UpperArm.R"].rotation_euler = (0.30, 0.0, -0.22)
-                pbones["ForeArm.R"].rotation_euler = (0.55, 0.0, -0.05)
+                pbones["Pelvis"].location = (0.0, -0.05 * (1.0 - k), 0.0)
+                pbones["Spine1"].rotation_euler = (0.06 * k, 0.0, 0.0)
+                pbones["Spine2"].rotation_euler = (0.06 * k, 0.0, 0.0)
+                pbones["Thigh_L"].rotation_euler = (0.58 * k + 0.18, 0.0, 0.0)
+                pbones["Shin_L"].rotation_euler = (-(0.98 * k + 0.22), 0.0, 0.0)
+                pbones["Foot_L"].rotation_euler = (-0.18 * k, 0.0, 0.0)
+                pbones["Thigh_R"].rotation_euler = (0.32 * k + 0.10, 0.0, 0.0)
+                pbones["Shin_R"].rotation_euler = (-(0.68 * k + 0.18), 0.0, 0.0)
+                pbones["Foot_R"].rotation_euler = (-0.15 * k, 0.0, 0.0)
+                pbones["UpperArm_L"].rotation_euler = (0.30, 0.0, -0.32)
+                pbones["ForeArm_L"].rotation_euler = (0.55, 0.0, -0.05)
+                pbones["UpperArm_R"].rotation_euler = (0.30, 0.0, 0.32)
+                pbones["ForeArm_R"].rotation_euler = (0.55, 0.0, 0.05)
 
             key_all(frame)
 
@@ -1413,7 +1455,7 @@ def render_studio_preview(arm_obj, body_obj, actions_map):
     bpy.ops.render.render(write_still=True)
 
     # Also render a dedicated tight bust close-up of the face, glasses, hair & collar!
-    cam_obj.location = (-0.75, -1.15, 1.56)
+    cam_obj.location = (-0.75, -1.12, 1.53)
     cam_data.lens = 72
     cam_obj.rotation_euler = (math.pi * 0.5, 0.0, 0.0)
     scene.render.resolution_x = 720
@@ -1457,8 +1499,8 @@ def main():
     shoe_mat = make_pbr_mat("Mat_Sneaker", tex_col=tex["shoe_col"], roughness=0.80)
 
     head_objs = build_sculpted_head_and_face(face_mat, skin_plain_mat, hair_mat, metal_mat, lens_mat)
-    body_objs = build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_solid_mat, tee_mat, skin_plain_mat, shoe_mat)
-    arm_obj, mesh_obj = build_armature_and_skin(head_objs + body_objs)
+    body_objs, finger_rig_data = build_weathered_uniform_and_body(jacket_mat, sleeve_mat, pants_mat, pants_solid_mat, tee_mat, skin_plain_mat, shoe_mat)
+    arm_obj, mesh_obj = build_armature_and_skin(head_objs + body_objs, finger_rig_data)
     created = build_nla_animations(arm_obj)
     actions_map = {name: act for name, act, _ in created}
 

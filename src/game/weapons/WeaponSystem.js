@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WEAPON_DEFS, WEAPON_LIST, THROWABLE_DEFS, buildWeaponMesh } from './WeaponDefs.js';
 import { isInsideOpenZone } from '../../engine/CampusCoords.js';
+import { raycastAnatomicalCapsules } from '../physics/HumanoidBiomechanics.js';
 
 const _orig = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -358,12 +359,13 @@ export class WeaponSystem {
       ud.charmPivot.rotation.x = Math.cos(t * 0.8) * (0.08 + this.charmSwing * 0.6);
     }
 
-    // Classic CS:GO lower-right viewmodel framing (viewmodel_offset_x 2.5, y 1.5, z -1.5)
-    let tx = isAds ? 0.14 : 0.245;
-    let ty = isAds ? -0.165 : -0.205;
-    let tz = (isAds ? -0.39 : -0.455) + this.kickZ;
+    // Classic CS:GO lower-right viewmodel framing (or exact optical SightSocket centering in non-scoped ADS!)
+    const sightPos = ud?.sightPos || null;
+    let tx = isAds ? (sightPos ? -sightPos.x : 0.0) : 0.235;
+    let ty = isAds ? (sightPos ? -sightPos.y : -0.145) : -0.195;
+    let tz = (isAds ? -0.34 : -0.445) + this.kickZ;
     let rx = 0.012 + this.kickZ * 2.1;
-    let ry = isAds ? 0.022 : 0.052;
+    let ry = isAds ? 0.0 : 0.055;
     let rz = 0;
 
     // Near-wall barrel tuck (prevents 1P barrel from clipping inside walls!)
@@ -394,17 +396,17 @@ export class WeaponSystem {
       rx -= dip * 0.55;
       rz += dip * 0.35;
     } else if (this.inspectTimer > 0 && !isAds) {
-      // 3.2s Cinematic Weapon Inspect (tilts left receiver toward lens: OLED + 013 charm + brass mag!)
+      // 3.2s Cinematic Weapon Inspect (tilts 1:1 firearm across center-frame showing receiver, curved mag, wood/porcelain & optic!)
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       const p = 1 - this.inspectTimer / this.inspectDuration;
       const env = Math.sin(p * Math.PI);
       const twist = Math.sin(p * Math.PI * 2);
-      tx = THREE.MathUtils.lerp(tx, 0.02, env);
-      ty = THREE.MathUtils.lerp(ty, -0.105, env);
-      tz = THREE.MathUtils.lerp(tz, -0.32, env);
-      ry = env * 0.64 + twist * 0.14;
-      rz = env * -0.18 + twist * 0.14;
-      rx = env * 0.14;
+      tx = THREE.MathUtils.lerp(tx, 0.035, env);
+      ty = THREE.MathUtils.lerp(ty, -0.095, env);
+      tz = THREE.MathUtils.lerp(tz, -0.37, env);
+      ry = env * 0.88 + twist * 0.14;
+      rz = env * -0.15 + twist * 0.12;
+      rx = env * 0.12;
     }
 
     // CS:GO Figure-8 Lissajous walk bob (subtle, competitive, crisp)
@@ -463,7 +465,9 @@ export class WeaponSystem {
 
       let hitActor = null;
       let hitZone = 'torso';
+      let hitBodyPart = 'chest';
       let hitDist = maxT;
+      let hitPoint = null;
 
       if (actors) {
         for (let j = 0; j < actors.length; j++) {
@@ -471,29 +475,21 @@ export class WeaponSystem {
           if (!a.alive || a.id === p.ownerId) continue;
           if (a.team === p.team && p.team !== 'ffa') continue;
 
-          const scale = a.scale || 1.0;
-          const r = 0.44 * scale;
-          const baseY = a.pos.y;
-          const topY = baseY + (a.crouch ? 1.25 : 1.78) * scale;
-
-          const dx = a.pos.x - _orig.x;
-          const dz = a.pos.z - _orig.z;
-          const projT = dx * _dir.x + dz * _dir.z;
-          if (projT < 0 || projT > hitDist) continue;
-          const cx = _orig.x + _dir.x * projT;
-          const cy = _orig.y + _dir.y * projT;
-          const cz = _orig.z + _dir.z * projT;
-          const distXZ = Math.hypot(cx - a.pos.x, cz - a.pos.z);
-          if (distXZ <= r && cy >= baseY && cy <= topY) {
-            hitDist = projT;
+          // Exact 9-capsule live bone-bound anatomical hitbox raycast!
+          const capHit = raycastAnatomicalCapsules(a, _orig, _dir, hitDist);
+          if (capHit && capHit.distance < hitDist) {
+            hitDist = capHit.distance;
             hitActor = a;
-            hitZone = cy >= baseY + (a.crouch ? 0.92 : 1.38) * scale ? 'head' : cy < baseY + 0.72 * scale ? 'limb' : 'torso';
+            hitZone = capHit.zone;
+            hitBodyPart = capHit.bodyPart;
+            hitPoint = capHit.point;
           }
         }
       }
 
       if (hitActor) {
-        const hitPt = _orig.clone().addScaledVector(_dir, hitDist);
+        const hitPt = hitPoint || _orig.clone().addScaledVector(_dir, hitDist);
+        const dmgMult = hitZone === 'head' ? p.headMult : hitBodyPart === 'pelvis' ? 0.90 : hitZone === 'limb' ? 0.68 : 1.0;
         this.vfx?.spawnTracer(_orig, hitPt, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         this.vfx?.spawnImpact(hitPt, _dir.clone().negate(), hitZone === 'head' ? 'shield' : 'armor');
         if (onActorHit) {
@@ -503,7 +499,9 @@ export class WeaponSystem {
             target: hitActor,
             weaponId: p.weaponId,
             zone: hitZone,
-            rawDamage: p.damage * (hitZone === 'head' ? p.headMult : hitZone === 'limb' ? 0.68 : 1.0),
+            bodyPart: hitBodyPart,
+            dir: _dir.clone(),
+            rawDamage: p.damage * dmgMult,
             point: hitPt,
           });
         }
@@ -550,6 +548,20 @@ export class WeaponSystem {
         } else {
           this.vfx?.spawnExplosion(g.pos, g.def.radius);
           this.audio?.playExplosion(g.pos.distanceTo(this.camera.position));
+          // Radial physical shockwave impulse onto nearby actors' anatomical skeletons!
+          if (actors) {
+            const blastR = g.def.radius * 1.45;
+            for (let k = 0; k < actors.length; k++) {
+              const a = actors[k];
+              if (!a.alive || !a.avatar?.applyHitImpulse) continue;
+              const dist = a.pos.distanceTo(g.pos);
+              if (dist < blastR && dist > 0.05) {
+                const blastDir = a.pos.clone().sub(g.pos).normalize();
+                const falloff = (1 - dist / blastR);
+                a.avatar.applyHitImpulse('chest', blastDir, a.yaw || 0, 1.8 * falloff * falloff + 0.35);
+              }
+            }
+          }
           if (onExplosion) onExplosion(g);
         }
         this.grenades.splice(i, 1);

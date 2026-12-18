@@ -9,6 +9,7 @@ import { createDeltaPostPipeline, AdaptiveQualityGovernor } from '../engine/rend
 import { VFXPool } from '../engine/render/VFXPool.js';
 import { ProceduralAudio } from './audio/ProceduralAudio.js';
 import { TacticalAvatar, DREAMCORE_OPERATORS, OPERATOR_ORDER, preloadCharacterModels } from './entities/TacticalAvatar.js';
+import { preloadWeaponModels, isWeaponGlbLoaded } from './weapons/WeaponDefs.js';
 import { WeaponSystem } from './weapons/WeaponSystem.js';
 import { VehicleSystem } from './vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from './ai/BotAndHordeDirector.js';
@@ -94,8 +95,11 @@ const player = {
   slideTimer: 0,
   slideDir: new THREE.Vector3(),
   lean: 0,
-  firstPerson: params.get('view') === '3p' ? false : true,
+  firstPerson: true,
   ads: false,
+  prevVel: new THREE.Vector3(),
+  hitPunchPitch: 0,
+  hitPunchRoll: 0,
   awpZoomStage: 0,
   recoilRecoverPitch: 0,
   recoilRecoverYaw: 0,
@@ -521,7 +525,7 @@ function tryFireLocal() {
   }
 }
 
-function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso') {
+function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPart = null, hitDir = null) {
   if (!player.alive) return;
   let dmg = rawDmg;
   if (player.shieldTimer > 0) dmg *= 0.25; // Energy Riot Shield blocks 75% incoming fire!
@@ -530,19 +534,18 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso') {
   if (player.armor > 0) player.armor = Math.max(0, player.armor - Math.round(dealt * 0.5));
   player.hp -= dealt;
   player.damageFlash = 1.0;
-  playerAvatar.triggerHitFlinch(zone);
+  const part = bodyPart || (zone === 'head' ? 'head' : zone === 'limb' ? 'legL' : 'chest');
+  playerAvatar.applyHitImpulse(part, hitDir, player.yaw, zone === 'head' ? 1.45 : 0.95);
+  // Subtle physical 1P camera kinetic hit-punch!
+  player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch + (part === 'head' ? 0.065 : 0.032), -0.10, 0.10);
+  player.hitPunchRoll = THREE.MathUtils.clamp(player.hitPunchRoll + (part === 'armL' || part === 'legL' ? -0.045 : 0.045), -0.08, 0.08);
   if (fromPos) director.emitSound(fromPos, 'fire');
 
-  // Update Delta Force Body-Part Integrity Doll
-  if (zone === 'head') player.parts.head = Math.max(10, player.parts.head - dealt * 1.1);
-  else if (zone === 'limb') {
-    const pick = Math.random() < 0.5 ? 'legL' : 'legR';
-    player.parts[pick] = Math.max(10, player.parts[pick] - dealt * 1.2);
-  } else {
-    player.parts.chest = Math.max(10, player.parts.chest - dealt * 0.9);
-    const arm = Math.random() < 0.5 ? 'armL' : 'armR';
-    player.parts[arm] = Math.max(15, player.parts[arm] - dealt * 0.45);
-  }
+  // Deterministic Delta/Dreamcore Anatomical Body-Part Integrity Doll Update!
+  if (part === 'head') player.parts.head = Math.max(10, player.parts.head - dealt * 1.15);
+  else if (part === 'armL' || part === 'armR') player.parts[part] = Math.max(10, player.parts[part] - dealt * 1.10);
+  else if (part === 'legL' || part === 'legR') player.parts[part] = Math.max(10, player.parts[part] - dealt * 1.15);
+  else player.parts.chest = Math.max(10, player.parts.chest - dealt * 0.95);
 
   if (player.hp <= 0) {
     if (director.mode === 'pve' && !player.downed) {
@@ -595,12 +598,12 @@ function drawCompass() {
     const norm = ((d % 360) + 360) % 360;
     const x = w * 0.5 + (d - headingDeg) * pxPerDeg;
     const major = norm % 15 === 0;
-    compassCtx.fillStyle = labels[norm] ? '#38e8ff' : major ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.22)';
+    compassCtx.fillStyle = labels[norm] ? '#f2c47e' : major ? 'rgba(243,238,226,0.68)' : 'rgba(124,226,236,0.28)';
     compassCtx.fillRect(x - 0.5, major ? 15 : 19, 1, major ? 10 : 6);
     if (labels[norm]) {
       compassCtx.fillText(labels[norm], x, 13);
     } else if (norm % 30 === 0) {
-      compassCtx.fillStyle = 'rgba(220,235,248,0.72)';
+      compassCtx.fillStyle = 'rgba(220,235,248,0.68)';
       compassCtx.fillText(String(norm), x, 13);
     }
   }
@@ -927,7 +930,6 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyO') cycleOperator();
   else if (e.code === 'KeyI') triggerWeaponInspect();
   else if (e.code === 'KeyU') $('btnLaser').click();
-  else if (e.code === 'KeyV') { player.firstPerson = !player.firstPerson; showNotice(player.firstPerson ? '切换：CS:GO 第一人称视角 (1P)' : '切换：第三人称越肩视角 (3P)'); }
   else if (e.code === 'KeyQ') {
     if (keys.has('AltLeft') || keys.has('AltRight')) {
       player.lean = player.lean === -1 ? 0 : -1;
@@ -1161,19 +1163,34 @@ function updatePlayerLocomotion(dt) {
   });
   player.inWater = res.inWater;
 
+  const prevVx = player.prevVel.x, prevVz = player.prevVel.z;
+  let landedImpactVy = 0;
   if (!player.grounded) {
     player.pos.y += player.vel.y * dt;
     if (player.pos.y <= res.groundY + 0.04) {
+      landedImpactVy = Math.abs(player.vel.y);
       player.pos.y = res.groundY;
       player.vel.y = 0;
       player.grounded = true;
       player.parachute = false;
-      weapons?.addJumpImpulse(-2.2);
+      weapons?.addJumpImpulse(-Math.min(3.4, 1.4 + landedImpactVy * 0.35));
+      playerAvatar.applyLandingImpact(landedImpactVy);
       audio.playFootstep(player.inWater ? 'water' : 'stone', 5.5);
     }
   } else if (!res.grounded && player.pos.y > res.groundY + 0.45) {
     player.grounded = false;
   }
+
+  const invDt = 1 / Math.max(0.008, dt);
+  const ax = (player.vel.x - prevVx) * invDt;
+  const az = (player.vel.z - prevVz) * invDt;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const rrx = Math.cos(player.yaw), rrz = -Math.sin(player.yaw);
+  const accelFwd = ax * fx + az * fz;
+  const accelLat = ax * rrx + az * rrz;
+  player.prevVel.copy(player.vel);
+  player.hitPunchPitch = THREE.MathUtils.lerp(player.hitPunchPitch, 0, Math.min(1, dt * 11));
+  player.hitPunchRoll = THREE.MathUtils.lerp(player.hitPunchRoll, 0, Math.min(1, dt * 11));
 
   const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
   // CS:GO Silent Walk (Shift) & Crouch emit zero audible footsteps!
@@ -1202,6 +1219,11 @@ function updatePlayerLocomotion(dt) {
     pitch: player.pitch,
     parachute: player.parachute,
     downed: player.downed,
+    collider: world.collider,
+    nearCamera: true,
+    accelFwd,
+    accelLat,
+    impactVy: landedImpactVy,
   });
 }
 
@@ -1248,28 +1270,48 @@ function updateCamera(dt) {
   const lookYaw = player.yaw + (orbitOverride ? player.qaOrbitYaw : (keys.has('AltLeft') || keys.has('AltRight') ? player.freeLookYawOffset : 0));
 
   if (player.vehicle) {
+    // Unified 1P Driver / Cockpit Windshield Perspective (with G-force inertia & mouse-look!)
     const v = player.vehicle;
-    const dist = v.spec.camDist;
-    const h = v.spec.camHeight;
-    const bx = Math.sin(v.yaw) * dist;
-    const bz = Math.cos(v.yaw) * dist;
-    const desired = new THREE.Vector3(v.pos.x + bx, v.pos.y + h, v.pos.z + bz);
-    camera.position.lerp(desired, Math.min(1, dt * 10));
-    camera.lookAt(v.pos.x - Math.sin(v.yaw) * 6, v.pos.y + 1.4, v.pos.z - Math.cos(v.yaw) * 6);
+    const isAir = v.domain === 'air' || v.domain === 'space';
+    const isBoat = v.domain === 'water';
+    const eyeH = isAir ? 1.82 : isBoat ? 1.52 : 1.56;
+    const fwdOff = isAir ? 1.45 : isBoat ? 0.55 : 0.42;
+    const sideOff = isAir ? 0.0 : -0.34;
+    const vfx = -Math.sin(v.yaw), vfz = -Math.cos(v.yaw);
+    const vrx = Math.cos(v.yaw), vrz = -Math.sin(v.yaw);
+    const desired = new THREE.Vector3(
+      v.pos.x + vfx * fwdOff + vrx * sideOff,
+      v.pos.y + eyeH,
+      v.pos.z + vfz * fwdOff + vrz * sideOff
+    );
+    camera.position.lerp(desired, Math.min(1, dt * 18));
+    const freeOffset = THREE.MathUtils.clamp(player.freeLookYawOffset, -1.25, 1.25);
+    camera.rotation.set(
+      THREE.MathUtils.clamp((v.pitch || 0) * 0.65 + player.pitch * 0.45, -0.75, 0.75),
+      v.yaw + freeOffset,
+      -(v.roll || 0) * 0.55,
+      'YXZ'
+    );
     return;
   }
 
   const eyeH = player.downed ? 0.55 : player.slideTimer > 0 ? 0.85 : player.crouch ? 1.15 : 1.62;
   const leanOff = player.lean * 0.42;
   const rx = Math.cos(lookYaw), rz = -Math.sin(lookYaw);
+  const landEyeDip = (playerAvatar.impulseSim?.landOffset || 0) * 0.55;
 
   if (player.firstPerson || player.ads) {
     camera.position.set(
       player.pos.x + rx * leanOff,
-      player.pos.y + eyeH,
+      player.pos.y + eyeH - landEyeDip,
       player.pos.z + rz * leanOff
     );
-    camera.rotation.set(player.pitch, lookYaw, -player.lean * 0.12, 'YXZ');
+    camera.rotation.set(
+      THREE.MathUtils.clamp(player.pitch + player.hitPunchPitch, -1.44, 1.44),
+      lookYaw,
+      -player.lean * 0.12 + player.hitPunchRoll,
+      'YXZ'
+    );
   } else {
     const shoulder = orbitOverride ? 0.0 : ((player.lean === -1 ? -0.58 : 0.58) + leanOff * 0.5);
     const armDist = player.qaCamDist > 0 ? player.qaCamDist : (player.parachute ? 6.5 : 3.05);
@@ -1313,8 +1355,8 @@ function updateHUD(stats) {
   updateBodyPartDoll();
 
   $('hudStance').textContent = player.vehicle
-    ? `${player.vehicle.spec.name}`
-    : `${player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '蹲姿' : player.inWater ? '涉水' : '站立'} · ${player.firstPerson ? '1P' : '3P'}`;
+    ? `驾驶 · ${player.vehicle.spec.name}`
+    : `${player.downed ? '重伤' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
 
   const th = weapons.activeThrowable;
   $('hudThrow').textContent = `${th.name.slice(0, 2)}×${weapons.throwableCounts[th.id]} · 药×${weapons.medkits}`;
@@ -1427,7 +1469,7 @@ function animate(now) {
       actors,
       (ev) => {
         if (ev.target.id === 'local') {
-          applyPlayerDamage(ev.rawDamage, ev.attackerId, ev.point, ev.zone);
+          applyPlayerDamage(ev.rawDamage, ev.attackerId, ev.point, ev.zone, ev.bodyPart, ev.dir);
         } else if (ev.target.avatar && ev.target.id.startsWith('bot_')) {
           const res = director.damageBot(ev.target, ev.rawDamage, ev.zone, ev.attackerId, (bot, killerId, head) => {
             if (killerId === 'local') {
@@ -1436,7 +1478,7 @@ function animate(now) {
               audio.playHitConfirm(head, true);
             }
             addKillfeed(`${killerId === 'local' ? player.name : killerId} ${head ? '[爆头解构]' : '[梦核解构]'} ${bot.name}`);
-          });
+          }, ev.dir, ev.bodyPart);
           if (ev.attackerId === 'local') {
             triggerHitMarker(ev.zone === 'head');
             if (!res.eliminated) audio.playHitConfirm(ev.zone === 'head', false);
@@ -1543,8 +1585,10 @@ async function boot() {
       msg.textContent = text;
     }),
     preloadCharacterModels('/assets'),
+    preloadWeaponModels('/assets'),
   ]);
   playerAvatar.upgradeToSkinnedIfReady();
+  playerAvatar.setWeapon('qbz191');
 
   weapons = new WeaponSystem(scene, camera, world.collider, vfx, audio, world.pond);
   vehicles = new VehicleSystem(scene, world.collider, world.pond, vfx);
@@ -1588,7 +1632,7 @@ async function boot() {
 
   // Expose deterministic QA & visual inspection API (SDZGTA V2.0)
   window.__SDZGTA__ = {
-    version: '2.2.0',
+    version: '3.0.0',
     gpuRenderer,
     isSoftwareGpu,
     isMobile,
@@ -1617,9 +1661,11 @@ async function boot() {
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, true);
     },
-    setView: ({ firstPerson, ads, weaponId, orbitYaw, camDist, crouch } = {}) => {
+    setView: ({ firstPerson, _internalDebug3P, ads, weaponId, orbitYaw, camDist, crouch } = {}) => {
       if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
-      if (typeof firstPerson === 'boolean') player.firstPerson = firstPerson;
+      // Unified First-Person enforced! Only explicit internal debug flag can override for QA.
+      if (_internalDebug3P && typeof firstPerson === 'boolean') player.firstPerson = firstPerson;
+      else player.firstPerson = true;
       if (typeof ads === 'boolean') player.ads = ads;
       if (typeof orbitYaw === 'number') player.qaOrbitYaw = orbitYaw;
       if (typeof camDist === 'number') player.qaCamDist = camDist;
@@ -1627,6 +1673,48 @@ async function boot() {
         player.toggleCrouch = crouch;
         player.crouch = crouch;
       }
+    },
+    placeBotInFront: (dist = 1.85, crouch = false, weaponId = 'qbz191', operatorId = 'student') => {
+      const bot = director.bots.find((b) => b.alive && b.team !== 'synth') || director.bots[0];
+      if (!bot) return null;
+      const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+      const tx = player.pos.x + fx * dist;
+      const tz = player.pos.z + fz * dist;
+      const grounded = world.collider.spawn(tx, tz, player.pos.y + 0.5);
+      bot.pos.copy(grounded);
+      bot.yaw = player.yaw + Math.PI; // face directly toward our 1P camera!
+      bot.crouch = !!crouch;
+      bot.alive = true;
+      bot.qaHold = true;
+      bot.avatar.resetCollapse?.();
+      bot.avatar.setOperator(operatorId);
+      if (weaponId) { bot.weaponId = weaponId; bot.avatar.setWeapon(weaponId); }
+      bot.avatar.root.visible = true;
+      bot.avatar.root.position.copy(bot.pos);
+      bot.avatar.root.rotation.y = bot.yaw;
+      bot.avatar.updateAnimation(0.016, { speed: 0, crouch: bot.crouch, pitch: 0, collider: world.collider, nearCamera: true });
+      return bot.id;
+    },
+    testBotImpulse: (bodyPart = 'armL') => {
+      const bot = director.bots.find((b) => b.alive && b.pos.distanceTo(player.pos) < 8) || director.bots[0];
+      if (!bot) return false;
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      bot.avatar.applyHitImpulse(bodyPart, dir, bot.yaw, 1.8);
+      bot.avatar.updateAnimation(0.04, { speed: 0, crouch: bot.crouch, pitch: 0, collider: world.collider, nearCamera: true });
+      return true;
+    },
+    getRigDiagnostics: () => {
+      let nearestBot = null, bestD = 1e9;
+      for (const b of director.bots) {
+        if (!b.alive) continue;
+        const d = b.pos.distanceTo(player.pos);
+        if (d < bestD) { bestD = d; nearestBot = b; }
+      }
+      return {
+        player: playerAvatar.getRigDiagnostics(),
+        nearestBot: nearestBot ? { id: nearestBot.id, dist: +bestD.toFixed(2), ...nearestBot.avatar.getRigDiagnostics() } : null,
+      };
     },
     setOperator: (opId) => setOperator(opId),
     triggerSkill: () => { player.skillCd = 0; return triggerOperatorSkill(); },
@@ -1667,8 +1755,11 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '2.2.0',
+      version: '3.0.0',
+      firstPerson: player.firstPerson,
+      weaponsGlbLoaded: isWeaponGlbLoaded(),
       playerSkinned: !!playerAvatar?.isSkinned,
+      rigBones: playerAvatar?._boneCount || 0,
       botsSkinned: director.bots.filter((b) => b.avatar?.isSkinned).length,
       gpuRenderer,
       fps: governor.fps,

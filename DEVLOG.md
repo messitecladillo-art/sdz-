@@ -58,3 +58,28 @@
   2. 在 `TacticalAvatar.js` 中缓存 `GLTFLoader` 去点命名（`UpperArmR`/`ForeArmR` 等）与每个骨骼的 glTF Rest Quaternion，采用**胸腔侧身 25° 战术抵肩 + 精确 FK 求解双手角度**（右手误差 3mm 贴合握把、左手误差 2mm 托护木，俯仰随 `Chest` 整体锁定零漂移，0.80x 真实 81cm 枪长零穿背）并补偿下蹲根高度使帆布鞋底零悬空贴地。
   3. 保留完整程序化 15 关节骨架作为 Node 无头压测回退路径，支持 `student` 默认裸颜眼镜形态及其他 4 套梦核头饰在 `Head` 骨骼上的无缝挂载。
 - **V2.2 最终验收**：`npm run test:sim` **13/13 PASS**，`scripts/restore_assets.py` 全 8 项资产 SHA-256 校验通过，`npm run check:git-size` 全部 `< 45 MB`，RTX 4060 实机 `node scripts/qa_v22_character.mjs` 4 张 1080p 1P/3P 视觉核验 `0` 报错（`playerSkinned=true`、`botsSkinned=12`）。
+
+---
+
+## V3.0 全面定版：统一第一人称 × 全界面 16:40 梦核 HUD × 5 款 1:1 Blender 真枪 × 44 骨解剖力学与物理交互
+
+### 1. 五款真枪 Blender 4.3.2 毫米级 1:1 CAD 复刻 (`scripts/build_blender_weapons.py` → `public/assets/sdz_weapons.glb`)
+- 彻底废弃程序化几何拼装，使用本地无头 **Blender 4.3.2** 按真实毫米尺度建模并打包导出 **`public/assets/sdz_weapons.glb`**（**3.09 MB / 25,132 三角面**，原生 Three.js `-Z` 前向、`+Y` 朝上坐标系，每把枪配备 `Body`/`Bolt`/`Mag` 分件与 `Muzzle`/`GripSocket`/`ForeSocket`/`SightSocket`/`PeqSocket`/`LcdSocket`/`CharmSocket` 精准挂点）：
+  - `Weapon_qbz191`（7,000 面）：通长皮卡汀尼导轨、八角散热镂空护木、三叉消焰器、半透 30 发黄铜观察弹匣、伸缩三角托与 QMK-152 3× 瞄具（带橡胶眼罩与绿色光纤管）。
+  - `Weapon_akm`（3,628 面）：铆接冲压蓝钢机匣、加强筋机匣盖、俄式层压胡桃木护木与下倾固定枪托、45° 导气箍与通条、护翼准星、35° 斜切制退器、26° 弧形筋条钢弹匣及燕尾侧装镂空 Kobra 红点。
+  - `Weapon_awm`（4,880 面）：AI L115A3 双镂空拇指孔+后握钩青花釉面枪身（有机 fBM 青花卷草纹）、可调黑贴腮板、重型凹槽枪管、AI 双室平口制退器、折叠前脚架、球头拉机柄与 PMII 5–25×56 狙击镜。
+  - `Weapon_s12k`（6,468 面）：1998 微机室米白涂装 AK-12ga 铆接机匣、加宽弹匣井漏斗、高压导气调节阀、六爪破门制退器、折叠钢框三角托、8 发华夫格弹匣与 EOTech 全息罩镜。
+  - `Weapon_mp5k`（3,156 面）：H&K 圆管左拉机槽与拍击拉柄、**一体式垂直前握把（VFG）**、凹槽弹匣井、环罩准星与鼓形照门、三耳短消音、弯曲半透 9mm 弹匣与 Choate 侧折托。
+- 1P 视模同步升级为三指节分段弯曲解剖手（含指甲盖、露指手套及左腕发光 `16:40 · SDZ` 电子表），自动区分 MP5K 垂直前握把包握与步枪 C-clamp 抓握，支持 `Bolt` 往复跳壳与 `SightSocket` 精确开镜居中；3P 角色复用按材质合批的 1:1 枪械副本以维持高帧率。
+
+### 2. 44 根解剖学骨骼学生模型与实时物理力学引擎 (`scripts/build_blender_student.py`, `src/game/physics/HumanoidBiomechanics.js`)
+- 升级 `public/assets/sdz_student.glb`（**2.51 MB / 18,480 面 / 44 根无点命名骨骼 / 6 套贴地 NLA 动画**）：修正头颈比例（自然 4.2cm 颈部与斜方肌过渡）、S 形脊柱胸腰段，新增 `Clavicle_L/R`、`ForeArmTwist_L/R`、**20 根两节独立手指骨**与双脚趾，并在 Blender NLA 中直接校正下蹲骨盆高度确保鞋底零浮空贴地。
+- 新建零 GC 物理力学模块 **`HumanoidBiomechanics.js`**：
+  - **双足地形射线 IK (`solveFootTerrainIK`)**：每帧射线探测左右脚下真实楼板/楼梯/斜坡高差与表面法线，自动压低骨盆并微倾骨盆滚转、调整双膝屈曲与脚踝贴面（文昌楼 44 级大台阶实测脚差 `0.0909m`）。
+  - **解析式双骨持枪 IK (`solveWeaponArmsAndFingersIK`)**：配合锁骨前探、前臂 55% 旋前分扭与肘膝生理铰链防反折夹紧，把角色双手精确锁在每把 1:1 真枪的 `GripSocket`/`ForeSocket` 上，同步驱动 20 根手指骨包握扳机护圈与前护木/垂直握把；近墙 `< 0.72m` 自动触发 CQB 收枪回避穿模（RTX 4060 实测双手 IK 残差 **`0.0000m`**）。
+  - **9 胶囊骨骼绑定受击与物理冲量 (`raycastAnatomicalCapsules` & `HumanoidImpulseSimulator`)**：将头/胸/骨盆/双臂/双腿 9 个受击胶囊实时绑定到 44 根世界骨骼，支持落地速度压缩弹簧、加减速躯干惯性前倾、受击/爆炸定向弹簧阻尼扭矩后仰、玩家 1P 部位损伤映射，以及 0.52s 关节限位自然倒地后再体素解构（严格零血腥）。
+
+### 3. 统一第一人称锁定与全板块 16:40 阈限梦核 HUD 重做 (`public/index.html`, `src/game/main.js`, `src/game/ui/MobileTouchHUD.js`)
+- 全面锁死第一人称玩法（移除 `KeyV`、手机 `视角 V` 按钮及全部 `3P` 状态标签；驾驶地/水/空/天四域载具时自动进入 1P 驾驶舱/瞄准视角）。
+- 对用户批注的 4 大界面板块（左上标题、右上控制+击杀播报、左下雷达+生命线框小人、右下弹药+枪槽）连同顶部罗盘、光学瞄准镜、物资箱抽屉与大厅弹窗进行彻底视觉重构，统一采用 **1998 微机室 CRT 扫描线 + 切角取景框 + 暖杏金 `#f2c47e` / CRT 青 `#7ce2ec` / 档案粉笔白 `#f3eee2`** 的中国千禧高中阈限梦核美学。
+- **V3.0 最终验收**：`npm run test:sim` **14/14 PASS**、`scripts/restore_assets.py` 全 9 项资产校验通过、`npm run check:git-size` 全部 `< 45 MB`、RTX 4060 实机 `node scripts/qa_v23_dreamcore.mjs` **8/8 张 1080p 与手机横屏截图视觉核验通过（0 报错、桌面 66–88 FPS、`handIkErrR=0`、`handIkErrL=0`、`footIkDelta=0.0909m`）**。

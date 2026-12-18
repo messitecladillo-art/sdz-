@@ -18,6 +18,11 @@ import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
 import { VehicleSystem } from '../src/game/vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
 import { TacticalAvatar, OPERATOR_ORDER } from '../src/game/entities/TacticalAvatar.js';
+import {
+  solveTwoBoneIK,
+  raycastAnatomicalCapsules,
+  HumanoidImpulseSimulator,
+} from '../src/game/physics/HumanoidBiomechanics.js';
 import { createSdzgtaServer } from '../server/index.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -252,6 +257,68 @@ async function run() {
     const elim = director.damageBot(synths[0], 500, 'head', 'local', () => {});
     assert.equal(elim.eliminated, true);
     assert.ok(deconstructTriggered >= 1, 'Expected Dreamcore paper/voxel deconstruction trigger');
+  });
+
+  // 7b. V3.0 44-Bone Anatomical Rig, 1:1 Weapons GLB, 2-Bone IK Limits, 9-Capsule Hitboxes & Spring-Damper Impulses
+  check('V3.0 44-bone anatomical GLB, 5 1:1 weapon GLBs, 2-Bone IK (<2mm & zero hyperextension), 9-capsule hitboxes & impulses', () => {
+    const readGlbJson = (rel) => {
+      const buf = fs.readFileSync(path.join(ROOT, rel));
+      const len = buf.readUInt32LE(12);
+      return JSON.parse(buf.slice(20, 20 + len).toString('utf8'));
+    };
+
+    const sGlb = readGlbJson('public/assets/sdz_student.glb');
+    const joints = sGlb.skins?.[0]?.joints?.map((idx) => sGlb.nodes[idx].name) || [];
+    assert.equal(joints.length, 44, `Expected 44 anatomical bones, got ${joints.length}`);
+    assert.ok(joints.every((n) => !n.includes('.')), 'All 44 bone names must be dot-free for 1:1 GLTFLoader match');
+    for (const req of ['Pelvis', 'Spine1', 'Spine2', 'Chest', 'Neck', 'Head', 'Clavicle_L', 'ForeArmTwist_L', 'Index1_R', 'Thumb2_L', 'Shin_R']) {
+      assert.ok(joints.includes(req), `Missing anatomical bone ${req}`);
+    }
+    assert.equal((sGlb.animations || []).length, 6, 'Expected 6 cyclic NLA animation clips');
+
+    const wGlb = readGlbJson('public/assets/sdz_weapons.glb');
+    const wNames = new Set((wGlb.nodes || []).map((n) => n.name));
+    for (const wid of ['qbz191', 'akm', 'awm', 's12k', 'mp5k']) {
+      for (const suf of ['Body', 'Bolt', 'Mag', 'Muzzle', 'GripSocket', 'ForeSocket', 'SightSocket']) {
+        assert.ok(wNames.has(`Weapon_${wid}`) && wNames.has(`${wid}_${suf}`), `Missing 1:1 weapon node ${wid}_${suf}`);
+      }
+    }
+
+    // Closed-form 2-Bone Analytic IK convergence & strict physiological knee/elbow clamp
+    const rootG = new THREE.Group();
+    const b1 = new THREE.Bone(); b1.position.set(0, 1.0, 0);
+    const b2 = new THREE.Bone(); b2.position.set(0, -0.40, 0);
+    const b3 = new THREE.Bone(); b3.position.set(0, -0.40, 0);
+    rootG.add(b1); b1.add(b2); b2.add(b3);
+    const targetReachable = new THREE.Vector3(0, 0.45, -0.18);
+    const res1 = solveTwoBoneIK(b1, b2, b3, targetReachable, new THREE.Vector3(0, 0, -1), 0.06, 2.48);
+    assert.ok(res1.residual < 0.002, `2-Bone IK residual must be <2mm, got ${res1.residual}`);
+    assert.ok(res1.bendAngle >= 0.059 && res1.bendAngle <= 2.481, `Bend angle must respect physiological range: ${res1.bendAngle}`);
+    // Over-reach test: knee must NEVER hyperextend (< 0.06 rad)!
+    const resOver = solveTwoBoneIK(b1, b2, b3, new THREE.Vector3(0, -1.5, 0), new THREE.Vector3(0, 0, -1), 0.06, 2.48);
+    assert.ok(resOver.bendAngle >= 0.059, `Knee must clamp at minFlex >= 0.06, got ${resOver.bendAngle}`);
+
+    // 9-capsule anatomical hitbox accuracy (head, chest, armL, legR)
+    const testActor = { pos: new THREE.Vector3(0, 0, 0), yaw: 0, crouch: false, scale: 1.0 };
+    const hHead = raycastAnatomicalCapsules(testActor, new THREE.Vector3(0, 1.62, -2), new THREE.Vector3(0, 0, 1), 5);
+    const hChest = raycastAnatomicalCapsules(testActor, new THREE.Vector3(0, 1.24, -2), new THREE.Vector3(0, 0, 1), 5);
+    const hArmL = raycastAnatomicalCapsules(testActor, new THREE.Vector3(-0.25, 1.18, -2), new THREE.Vector3(0, 0, 1), 5);
+    const hLegR = raycastAnatomicalCapsules(testActor, new THREE.Vector3(0.10, 0.42, -2), new THREE.Vector3(0, 0, 1), 5);
+    assert.equal(hHead?.bodyPart, 'head');
+    assert.equal(hChest?.bodyPart, 'chest');
+    assert.equal(hArmL?.bodyPart, 'armL');
+    assert.equal(hLegR?.bodyPart, 'legR');
+
+    // Spring-damper physical impulse & decay
+    const sim = new HumanoidImpulseSimulator();
+    sim.applyHitImpulse('armL', new THREE.Vector3(0, 0, 1), 0, 1.5);
+    sim.applyLandingImpact(6.0);
+    for (let i = 0; i < 6; i++) sim.update(0.016);
+    const peakYaw = Math.abs(sim.spineYaw.pos);
+    const peakLand = sim.landOffset;
+    assert.ok(peakYaw > 0.08 && peakLand > 0.02, `Expected live impulse deflection (yaw=${peakYaw}, land=${peakLand})`);
+    for (let i = 0; i < 90; i++) sim.update(0.02);
+    assert.ok(Math.abs(sim.spineYaw.pos) < 0.01 && sim.landOffset < 0.01, 'Spring-damper impulses must decay cleanly to equilibrium');
   });
 
   // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test

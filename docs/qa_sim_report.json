@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 13,
+  "passed": 14,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
@@ -51,9 +51,13 @@
       "ok": true
     },
     {
+      "name": "V3.0 44-bone anatomical GLB, 5 1:1 weapon GLBs, 2-Bone IK (<2mm & zero hyperextension), 9-capsule hitboxes & impulses",
+      "ok": true
+    },
+    {
       "name": "4-client WebSocket relay + compact delta state (-69% WS bandwidth: 204B -> 63B) + Gzip verified",
       "ok": true
     }
   ],
-  "elapsedSec": 4.14
+  "elapsedSec": 3.69
 }
