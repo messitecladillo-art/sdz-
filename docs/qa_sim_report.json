@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 18,
+  "passed": 20,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
@@ -67,13 +67,21 @@
       "ok": true
     },
     {
-      "name": "V3.3 7 freeform WebP UI plates + 4 Claude editorial webfonts present & card-free HTML",
+      "name": "V3.4 9 freeform WebP UI plates + 4 Claude editorial webfonts present & card-free HTML",
+      "ok": true
+    },
+    {
+      "name": "V3.4 21 Xiong-Da voice clips (incl. 4 tactical callouts) + radial wheel, directional ink canvas & 3D bubble DOM",
       "ok": true
     },
     {
       "name": "4-client WebSocket relay + compact delta state (-69% WS bandwidth: 204B -> 63B) + Gzip verified",
       "ok": true
+    },
+    {
+      "name": "V3.4 Multiplayer live chat (pos + text) & directional peer_hit attackerPos relay verified",
+      "ok": true
     }
   ],
-  "elapsedSec": 5.21
+  "elapsedSec": 2.35
 }

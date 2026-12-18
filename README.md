@@ -1,19 +1,25 @@
-# SDZGTA V3.3 · 省丹中 16:40 阈限梦核数字孪生演训场
+# SDZGTA V3.4 · 省丹中 16:40 阈限梦核数字孪生演训场
 
-基于 **江苏省丹阳高级中学旧校区（新民西路 138 号）** 1:1 实景三维数字孪生底座打造的网页端写实梦核开放世界多人战术沙盒游戏。V3.3 彻底抛弃传统矩形 AI 卡片与暗色弹窗框，将全部 9 大可视板块重构为 **自由异形手绘/实体质感无卡片 UI + 自托管 Anthropic Claude 编排字体体系（Source Serif 4 Variable + 子集化 Noto Serif SC / Noto Sans SC）**：实战 1P HUD 采用 **Nano Banana 复古黄铜弧形星盘罗盘（`ui_compass_arch.webp`）× 暗烟墨羽/古铜细环自由异形底板 × 暖象牙色 Claude 衬线排版**，非战斗页面（启动光桌、大厅、载具、1.4km 舆图与 `Tab` 演训名册）采用 **0° 端正 Anthropic Claude 暖棉纸档案卷宗与书册虚线目录**；完整继承小姨子「熊大风」17 条搞笑中文语音包、Blender 3D `Blink` / `Talk` 实时唇形眨眼、载具 1P 动态座舱与现实物理交互、5 把 1:1 真枪与真·画中画 PiP 双倍镜，电脑与手机横屏打开即玩。
+基于 **江苏省丹阳高级中学旧校区（新民西路 138 号）** 1:1 实景三维数字孪生底座打造的网页端写实梦核开放世界多人战术沙盒游戏。V3.4 在 V3.3 全板块无卡片化基础上完成终极视觉与战术交互补全：**Nano Banana 四件套精绘自由异形美术底板**（省丹中南门水彩线稿校徽 + 复古黄铜星盘弧形罗盘 + 同系黄铜滤镜雷达圆环 + 8 瓣黑曜石黄铜语音轮盘）× **自托管 Anthropic Claude 编排字体体系**（Source Serif 4 Variable + 子集化 Noto Serif SC / Noto Sans SC）；实装 **21 条小姨子「熊大风」搞笑与战术报点语音包**、**`Y` / 长按 `V` 8 瓣星盘语音标点轮盘**、**360° 飞白朱砂受击方向弧与暖金声纹波**、**`Enter` 无卡片联机传讯与 3D 角色头顶浮动墨羽字幕气泡**，完整继承 Blender 44 骨骼、3D `Blink/Talk` 唇形眨眼、载具 1P 动态座舱与现实物理交互、5 把 1:1 真枪与真·画中画 PiP 双倍镜，电脑与手机横屏打开即玩。
 
 > **合规与世界观声明**：本项目为「基于省丹中数字孪生底座的虚拟战术模拟演训场」，无任何真人流血受伤（全员穿戴写实梦核战术护甲与头盔，战斗模式下场内零普通学生路人，淘汰表现为漫天飞舞的高考考卷纸页与青金/琥珀色**体素数字解构退场**）。
 
 ---
 
-## V3.3 核心特性
+## V3.4 终极补全核心特性
 
-- **100% 脱离 AI 卡片式设计：9 大可视板块自由异形 UI × 自托管 Claude 字体**
+- **Nano Banana 四件套手绘精版异形美术 × 100% 无卡片双轨 UI × 自托管 Claude 字体**
+  - **Nano Banana 原画精抠四件套（`docs/ui_sources/nanobanana_*.jpg` → `scripts/process_nanobanana_v34.py` → `public/assets/ui/`，共 9 块自由异形 WebP，合计 `384.1 KB`，零白边光晕）**：
+    - 启动光桌手绘 **省丹中南门建筑水彩线稿校徽**（`ui_campus_crest.webp`，白纸颜料分离去底，直接渗融于 Claude 暖棉纸背景）；
+    - 实战 1P 同系 **复古黄铜×暗曜石星盘三件套**：顶部弧形星盘罗盘（`ui_compass_arch.webp`）、左下角古铜雕花雷达圆环（`ui_radar_polaroid.webp`，73% 精准圆窗配 Claude Serif `北/东/南/西`）、中央 8 瓣星盘语音轮盘（`ui_voice_wheel.webp`）；
+    - 其余 5 块暗烟墨羽体征/弹药/无线电字幕带与 0° 端正 Claude 暖棉纸卷宗由 `scripts/build_freeform_ui_plates.py` 2× 超采样本地合制，彻底告别矩形 AI 卡片。
   - **自托管 Anthropic Claude 编排字体栈（`public/assets/fonts/`，`1.90 MB`）**：本地内置 **Source Serif 4 Variable**（Roman + Italic `.woff2`，零 CDN 外依）与 `scripts/build_claude_fonts.py` 全量字表子集化的 **Noto Serif SC**（`claude-serif-sc.ttf`）及 **Noto Sans SC**（`claude-sans-sc.ttf`），全站统一加载 `"Claude Serif"` / `"Claude Sans"`。
-  - **7 块自由异形真透明 Alpha WebP 美术底板（`public/assets/ui/`，`212.4 KB`，零白边光晕）**：
-    - 顶部中央采用 **Nano Banana** 生成并精抠的复古黄铜×暗玻璃弧形星盘罗盘（`ui_compass_arch.webp`），Canvas 方位刻度与 `北 N / 东 E / 南 S / 西 W` 沿抛物线切线动态弯曲旋转；
-    - 其余 6 块底板由 `scripts/build_freeform_ui_plates.py` 2× 超采样本地渲染，实现 **实战 1P 低眩光暗烟墨羽 HUD**（古铜细环雷达 `ui_radar_polaroid.webp`、暗墨羽体征面板 `ui_vitals_sketch.webp`、右锚点炭墨羽弹药区 `ui_ammo_tag.webp`、电影级渐隐墨羽语音/交互字幕带 `ui_radio_ribbon.webp`）与 **0° 端正 Anthropic Claude 暖棉纸卷宗**（启动书法印章 `ui_title_emblem.webp` 与双层棉纸档案夹 `ui_dossier_sheet.webp`），彻底清除所有矩形暗盒与 `.card-btn` 卡片网格。
-  - **手机 844×390 横屏零重叠手绘触控布局**：手绘虚线摇杆圈、有机描边动作键、互不遮挡的交互提示带与语音字幕条，实机 RTX 4060 7 机位全通过（桌面 60–68 FPS、手机 43 FPS、0 报错）。
+- **8 瓣星盘语音标点轮盘 × 21 条小姨子熊大风语音 × 360° 飞白朱砂受击弧 × 3D 头顶联机气泡**
+  - **21 条憨厚搞笑与战术报点语音（`public/assets/voices/`，`895.7 KB`）**：在 V3.2 17 条基础上扩充 4 条多人战术协同语音（`callout_enemy_1` 发现敌情、`callout_loot_1` 大红物资、`callout_help_1` 请求支援、`callout_extract_1` 绿烟撤离），经 `zh-CN-YunjianNeural` + `ffmpeg` 熊大风声道共振峰 DSP 合成。
+  - **自由异形 8 瓣语音轮盘（`Y` / 长按 `V` / 手机 `轮盘 Y`）**：支持 Pointer Lock 甩鼠与触屏直点 8 瓣（发现敌情/大红物资/绿烟撤离/请求支援/四点四十/放学单挑/变身大奶蛙/老司机发车），触发后同步播报熊大风语音、3D 射线战术标点（`tactical_ping`）与附近友军 AI 实时 3D 头顶语音回应。
+  - **360° 飞白朱砂受击方向弧 & 暖金声纹波（`#inkFxCanvas`）**：依据 3D 火力来向（含联机 `peer_hit` `attackerPos`）在准星外围实时绘制多笔锋飞白朱砂受击弧与墨点溅射，并联动左下角墨羽体征面板 240ms 朱砂/奶蛙金光脉动；屏幕外枪声同步浮现渐隐暖金声纹弧。
+  - **`Enter` 无卡片联机传讯 & 3D 头顶浮动墨羽字幕气泡（`#chatBar` + `#worldBubbles`）**：全链路打通 WebSocket `chat`（附带发信人 3D 坐标与干员身份），联机队友或附近 AI 说话/发消息时，角色 3D 头顶实时浮现随距离缩放的暗墨羽字幕气泡并同步驱动 3D `Talk` 唇形动画。
+  - **全量回归与真机验收**：`npm run test:sim` **20/20 PASS**、14 组资产 SHA/体积全绿、RTX 4060 真机 V3.4 6 机位 + V3.3 7 机位共 **13 张截图全检 0 报错**（桌面 59–80 FPS、手机 844×390 横屏 55–61 FPS）。
 
 - **小姨子「熊大风」搞笑语音包 × 原生 3D `Blink` / `Talk` 唇形眨眼联动**
   - **17 条憨厚搞笑语音（`public/assets/voices/`，`717.7 KB`）**：由 `scripts/build_xiaoyizi_voices.py` 基于 `zh-CN-YunjianNeural` + `ffmpeg` 声道共振峰下移与胸腔均衡 DSP 离线生成，覆盖人/奶蛙切换、奶蛙变身、5 条校园梦核嘲讽、击杀/爆头、受击护眼镜、换弹与老司机发车；支持按 `V` 或点击 `语音 V` 随时触发，顶部下方弹出带 4 柱动态声波条的 **16:40 无线电字幕条**，并通过 WebSocket `peer_voice` 同步至局域网联机队友。
@@ -91,7 +97,7 @@ npm start
 | 切枪 / 检视 / 激光开关 | `1–5`、`Q` 秒切、滚轮 / `F` 或 `I` / `U` | `检视 I` / 右下枪械快捷条 |
 | 换弹 / 单连发 / 交互 | `R` / `B` / `E` 或 `F`（物资箱与载具） | `换弹` / `交互 F` |
 | 跳跃与开伞 / 手雷弹道预瞄 / 医疗包 | `Space` / 长按 `G` 预瞄松手投掷（`T` 切雷）/ `H` | `跳` / `投雷` / `修复` |
-| 搞笑语音包 / 实时战绩表 | `V`（或右下 `语音 V`）/ 按住 `Tab` | 底部快捷条 `语音 V` |
+| 搞笑语音 / 8 瓣轮盘 / 联机传讯 / 战绩表 | `V` 点按随机喊话 / `Y` 或长按 `V` 墨环轮盘 / `Enter` 传讯 / 按住 `Tab` | 底部快捷条 `语音 V` & `轮盘 Y` |
 | 搜刮物资箱 & 上下四域载具 / 空投载具 | `F` / `J` | `交互 F` / 顶部栏 `载具 J` |
 | 1.4km 双档战术大地图 / 5 档梦核天气 / 大厅 | `M` / `L` / `Esc` | 顶部栏 `地图 M` / `梦核 16:40` / `大厅 Esc` |
 

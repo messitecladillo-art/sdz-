@@ -238,9 +238,528 @@ function triggerLocalVoice(categoryOrId, opts = {}) {
     onSubtitle: showVoiceSubtitle,
   });
   if (clip && !opts.localOnly) {
-    net?.sendVoice?.(clip.id);
+    net?.sendVoice?.(clip.id, opts.calloutLabel || '');
   }
   return clip;
+}
+
+// =========================================================================
+// V3.4 Reactive Ink-Pulse, 360° Directional Cinnabar Hit Arcs,
+// 8-Petal Sumi-e Radial Voice Wheel, Live Enter Chat & 3D Overhead Ribbons
+// =========================================================================
+let vitalsPulseTimer = 0;
+function pulseVitalsInk(kind = 'hit') {
+  const el = document.querySelector('.delta-vitals-wrap');
+  if (!el) return;
+  el.classList.remove('ink-hit-pulse', 'ink-morph-pulse');
+  void el.offsetWidth;
+  el.classList.add(kind === 'morph' ? 'ink-morph-pulse' : 'ink-hit-pulse');
+  clearTimeout(vitalsPulseTimer);
+  vitalsPulseTimer = setTimeout(() => {
+    el.classList.remove('ink-hit-pulse', 'ink-morph-pulse');
+  }, kind === 'morph' ? 300 : 240);
+}
+
+const inkFxCanvas = $('inkFxCanvas');
+const inkFxCtx = inkFxCanvas ? inkFxCanvas.getContext('2d') : null;
+const damageArcs = [];
+const _inkTmpVec = new THREE.Vector3();
+
+function addDirectionalDamageArc(fromPos, dealt = 22, fallbackAngle = null) {
+  const worldPos = fromPos ? new THREE.Vector3(fromPos.x, fromPos.y, fromPos.z) : null;
+  damageArcs.push({
+    worldPos,
+    fallbackAngle: fallbackAngle !== null ? fallbackAngle : (Math.random() - 0.5) * 1.6,
+    intensity: THREE.MathUtils.clamp(dealt / 32, 0.55, 1.35),
+    life: 1.45,
+    maxLife: 1.45,
+    seed: Math.random() * 100,
+  });
+  if (damageArcs.length > 8) damageArcs.shift();
+}
+
+function drawInkFxCanvas(dt) {
+  if (!inkFxCanvas || !inkFxCtx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+  const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+  if (inkFxCanvas.width !== w || inkFxCanvas.height !== h) {
+    inkFxCanvas.width = w;
+    inkFxCanvas.height = h;
+  }
+  const ctx = inkFxCtx;
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const minDim = Math.min(w, h);
+  const dmgR = minDim * 0.235;
+  const sndR = minDim * 0.275;
+
+  // 1. Subtle off-screen antique-gold acoustic gunfire wisps
+  if (director?.soundEvents?.length && !uiPaused) {
+    for (let i = 0; i < director.soundEvents.length; i++) {
+      const se = director.soundEvents[i];
+      const rem = Number(se?.life ?? se?.ttl ?? 0);
+      if (!se || rem <= 0) continue;
+      const dx = se.x - player.pos.x;
+      const dz = se.z - player.pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 4.0 || d2 > 140 * 140) continue;
+      let rel = Math.atan2(dx, -dz) + player.yaw;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      if (Math.abs(rel) < 0.55) continue;
+      const alpha = Math.min(0.62, rem * 0.36) * (se.kind === 'fire' ? 1.0 : 0.65);
+      const a0 = rel - Math.PI * 0.5;
+      const span = se.kind === 'fire' ? 0.24 : 0.14;
+      ctx.save();
+      ctx.shadowColor = `rgba(242, 184, 108, ${(alpha * 0.7).toFixed(3)})`;
+      ctx.shadowBlur = 8 * dpr;
+      const segs = 10;
+      for (let s = 0; s < segs; s++) {
+        const u0 = s / segs, u1 = (s + 1) / segs, um = (u0 + u1) * 0.5;
+        const taper = Math.sin(um * Math.PI);
+        ctx.strokeStyle = se.kind === 'fire'
+          ? `rgba(246, 198, 122, ${(alpha * taper).toFixed(3)})`
+          : `rgba(232, 212, 176, ${(alpha * taper).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.0, (se.kind === 'fire' ? 4.0 : 2.4) * dpr * taper);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, sndR, a0 - span + u0 * span * 2, a0 - span + u1 * span * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // 2. 360° Directional Cinnabar Flying-White Calligraphy Damage Arcs
+  for (let i = damageArcs.length - 1; i >= 0; i--) {
+    const arc = damageArcs[i];
+    arc.life -= dt;
+    if (arc.life <= 0) {
+      damageArcs.splice(i, 1);
+      continue;
+    }
+    const t = Math.max(0, arc.life / arc.maxLife);
+    const alpha = Math.pow(t, 0.72);
+    let rel = arc.fallbackAngle;
+    if (arc.worldPos) {
+      const dx = arc.worldPos.x - player.pos.x;
+      const dz = arc.worldPos.z - player.pos.z;
+      if (dx * dx + dz * dz > 0.25) {
+        rel = Math.atan2(dx, -dz) + player.yaw;
+      }
+    }
+    const centerAng = rel - Math.PI * 0.5;
+    const halfSpan = (0.34 + 0.10 * arc.intensity) * (0.85 + 0.15 * t);
+
+    ctx.save();
+    ctx.shadowColor = `rgba(182, 34, 18, ${(alpha * 0.65).toFixed(3)})`;
+    ctx.shadowBlur = 14 * dpr;
+
+    // 4 multi-bristle flying-white (飞白) strokes simulating dry vermilion calligraphy brush
+    const bristles = [
+      { rOff: 0, width: 10.5, col: [208, 56, 36], aMul: 0.92, spanMul: 1.0 },
+      { rOff: -5.5, width: 4.0, col: [238, 118, 72], aMul: 0.78, spanMul: 0.88 },
+      { rOff: 5.5, width: 3.4, col: [152, 28, 20], aMul: 0.72, spanMul: 0.82 },
+      { rOff: -1.5, width: 2.2, col: [252, 224, 188], aMul: 0.45, spanMul: 0.52 },
+    ];
+    for (let b = 0; b < bristles.length; b++) {
+      const br = bristles[b];
+      const segs = 18;
+      const sp = halfSpan * br.spanMul;
+      for (let s = 0; s < segs; s++) {
+        const u0 = s / segs;
+        const u1 = (s + 1) / segs;
+        const um = (u0 + u1) * 0.5;
+        const taper = Math.pow(Math.sin(um * Math.PI), 0.78);
+        // Subtle flying-white ink break at the tails
+        if (b >= 1 && (um < 0.16 || um > 0.84) && ((s + Math.floor(arc.seed)) % 3 === 0)) continue;
+        const aA = centerAng - sp + u0 * sp * 2;
+        const aB = centerAng - sp + u1 * sp * 2;
+        const rJitter = Math.sin(um * 19.0 + arc.seed + b * 2.1) * 2.2 * dpr;
+        const rr = dmgR + br.rOff * dpr + rJitter;
+        ctx.strokeStyle = `rgba(${br.col[0]}, ${br.col[1]}, ${br.col[2]}, ${(alpha * br.aMul * taper).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.2, br.width * dpr * arc.intensity * taper);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, aA, aB);
+        ctx.stroke();
+      }
+    }
+
+    // Center directional arrowhead brush flick & 4 subtle ink splatter droplets
+    const tipR = dmgR + 14 * dpr;
+    ctx.fillStyle = `rgba(232, 78, 48, ${(alpha * 0.92).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(centerAng) * tipR, cy + Math.sin(centerAng) * tipR);
+    ctx.lineTo(cx + Math.cos(centerAng - 0.05) * (dmgR + 2 * dpr), cy + Math.sin(centerAng - 0.05) * (dmgR + 2 * dpr));
+    ctx.lineTo(cx + Math.cos(centerAng + 0.05) * (dmgR + 2 * dpr), cy + Math.sin(centerAng + 0.05) * (dmgR + 2 * dpr));
+    ctx.closePath();
+    ctx.fill();
+
+    for (let k = 0; k < 4; k++) {
+      const angD = centerAng + Math.sin(arc.seed * 1.7 + k * 2.3) * halfSpan * 0.95;
+      const radD = dmgR + (10 + (k % 2 ? 12 : -14) + Math.cos(arc.seed + k) * 6) * dpr;
+      const sz = (1.8 + (k % 3) * 1.1) * dpr * arc.intensity;
+      ctx.fillStyle = `rgba(218, 66, 42, ${(alpha * 0.72).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(angD) * radD, cy + Math.sin(angD) * radD, sz, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+// 8-Petal Sumi-e Ink & Brass Radial Tactical Voice Wheel
+const VOICE_WHEEL_ITEMS = [
+  { title: '发现敌情', sub: '标点 · 开火预警', clip: 'callout_enemy_1', ping: '发现敌情' },
+  { title: '大红物资', sub: '标点 · 速来分赃', clip: 'callout_loot_1', ping: '大红物资' },
+  { title: '绿烟撤离', sub: '标点 · 四点四十', clip: 'callout_extract_1', ping: '撤离集合' },
+  { title: '请求支援', sub: '护甲告急 · 求药', clip: 'callout_help_1', ping: '请求支援' },
+  { title: '四点四十', sub: '操场像做梦', clip: 'taunt_2', ping: null },
+  { title: '放学单挑', sub: '升旗台不见不散', clip: 'taunt_1', ping: null },
+  { title: '变身大奶蛙', sub: '金色奶蛙宣言', clip: 'morph_frog_1', ping: null },
+  { title: '老司机发车', sub: '省丹中秋名山', clip: 'drive_1', ping: null },
+];
+const voiceWheelEl = $('voiceWheel');
+const voiceWheelStage = $('voiceWheelStage');
+const voiceWheelCanvas = $('voiceWheelCanvas');
+const voiceWheelCtx = voiceWheelCanvas ? voiceWheelCanvas.getContext('2d') : null;
+let voiceWheelOpen = false;
+let voiceWheelSector = 0;
+let wheelCursorX = 0;
+let wheelCursorY = -92;
+let vHoldTimer = 0;
+let vOpenedWheel = false;
+
+function drawVoiceWheel() {
+  if (!voiceWheelCanvas || !voiceWheelCtx) return;
+  const w = voiceWheelCanvas.width, h = voiceWheelCanvas.height;
+  const cx = w * 0.5, cy = h * 0.5;
+  const ctx = voiceWheelCtx;
+  ctx.clearRect(0, 0, w, h);
+
+  // Highlighted petal arc glow strictly inside the Nano Banana smoked-obsidian glass sector (r=109..232)
+  if (voiceWheelSector >= 0 && voiceWheelSector < VOICE_WHEEL_ITEMS.length) {
+    const startA = ((voiceWheelSector * 45 - 22.5 - 90) * Math.PI) / 180;
+    const endA = ((voiceWheelSector * 45 + 22.5 - 90) * Math.PI) / 180;
+    const grad = ctx.createRadialGradient(cx, cy, 108, cx, cy, 234);
+    grad.addColorStop(0, 'rgba(201, 100, 66, 0.28)');
+    grad.addColorStop(0.62, 'rgba(212, 92, 52, 0.56)');
+    grad.addColorStop(1, 'rgba(242, 196, 126, 0.26)');
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 232, startA + 0.02, endA - 0.02);
+    ctx.arc(cx, cy, 109, endA - 0.02, startA + 0.02, true);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(246, 212, 146, 0.88)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 230, startA + 0.03, endA - 0.03);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Center antique-brass emblem tucked cleanly inside the inner brass collar (r=80)
+  const sel = VOICE_WHEEL_ITEMS[voiceWheelSector] || VOICE_WHEEL_ITEMS[0];
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 17, 14, 0.86)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 79, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(224, 184, 122, 0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(10, 8, 6, 0.94)';
+  ctx.shadowBlur = 4;
+  ctx.font = 'italic 10.5px "Claude Serif", Georgia, serif';
+  ctx.fillStyle = '#eb9a72';
+  ctx.fillText('CH-013 · 语音轮盘', cx, cy - 22);
+  ctx.font = '800 17.5px "Claude Serif", Georgia, serif';
+  ctx.fillStyle = '#f8f2e6';
+  ctx.fillText(sel.title, cx, cy + 2);
+  ctx.font = '10.5px "Claude Sans", sans-serif';
+  ctx.fillStyle = 'rgba(248, 242, 230, 0.78)';
+  ctx.fillText(sel.sub, cx, cy + 23);
+
+  // Subtle brass pointer needle extending cleanly to inner collar edge
+  const pAng = ((voiceWheelSector * 45 - 90) * Math.PI) / 180;
+  ctx.fillStyle = '#f4cd88';
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(pAng) * 104, cy + Math.sin(pAng) * 104);
+  ctx.lineTo(cx + Math.cos(pAng - 0.13) * 82, cy + Math.sin(pAng - 0.13) * 82);
+  ctx.lineTo(cx + Math.cos(pAng + 0.13) * 82, cy + Math.sin(pAng + 0.13) * 82);
+  ctx.closePath();
+  ctx.fill();
+
+  // Render all 8 sector titles & micro-subtitles dead-center in each smoked-glass petal
+  const labelR = 172;
+  for (let i = 0; i < VOICE_WHEEL_ITEMS.length; i++) {
+    const it = VOICE_WHEEL_ITEMS[i];
+    const rad = ((i * 45 - 90) * Math.PI) / 180;
+    const x = cx + Math.cos(rad) * labelR;
+    const y = cy + Math.sin(rad) * labelR;
+    const active = i === voiceWheelSector;
+    ctx.font = active ? '800 16px "Claude Serif", Georgia, serif' : '700 14px "Claude Serif", Georgia, serif';
+    ctx.fillStyle = active ? '#fff4de' : 'rgba(248, 242, 230, 0.90)';
+    ctx.fillText(it.title, x, y - 7);
+    ctx.font = active ? '600 10.5px "Claude Sans", sans-serif' : '10px "Claude Sans", sans-serif';
+    ctx.fillStyle = active ? '#f6cf90' : 'rgba(248, 242, 230, 0.66)';
+    ctx.fillText(it.sub, x, y + 11);
+  }
+  ctx.restore();
+}
+
+function updateVoiceWheelSectorFromXY(dx, dy) {
+  if (Math.hypot(dx, dy) < 22) return;
+  const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+  const next = Math.round(deg / 45) % 8;
+  if (next !== voiceWheelSector) {
+    voiceWheelSector = next;
+    drawVoiceWheel();
+  }
+}
+
+function openVoiceWheel(initialSector = null) {
+  if (uiPaused || !voiceWheelEl) return;
+  voiceWheelOpen = true;
+  if (typeof initialSector === 'number') voiceWheelSector = ((initialSector % 8) + 8) % 8;
+  wheelCursorX = Math.sin((voiceWheelSector * 45 * Math.PI) / 180) * 90;
+  wheelCursorY = -Math.cos((voiceWheelSector * 45 * Math.PI) / 180) * 90;
+  voiceWheelEl.hidden = false;
+  drawVoiceWheel();
+}
+
+function executeVoiceWheelSector(idx) {
+  const item = VOICE_WHEEL_ITEMS[((idx % 8) + 8) % 8];
+  if (!item) return null;
+  audio.unlock();
+  const clip = triggerLocalVoice(item.clip, { force: true, calloutLabel: item.title });
+  if (item.ping) {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    let pingPos = null;
+    if (item.ping === '大红物资' && director?.mode === 'hazard') {
+      const box = director.findNearestLootBox(player.pos, 32);
+      if (box) pingPos = box.pos.clone();
+    }
+    if (!pingPos && item.ping === '发现敌情') {
+      const hit = world.collider.raycastWorld(camera.position, dir, 160);
+      if (hit) pingPos = hit.point.clone();
+    }
+    if (!pingPos) pingPos = player.pos.clone().addScaledVector(dir, 6);
+    net?.sendPing?.(pingPos, item.ping);
+    showNotice(`【${item.title}】已发送 3D 战术标点与队伍播报！`, 2200);
+    // Prompt nearest friendly or visible bot to acknowledge with a 3D overhead speech bubble!
+    triggerSquadAckBubble(item.ping);
+  }
+  return clip;
+}
+
+function closeVoiceWheel(commit = false) {
+  if (!voiceWheelOpen) return;
+  const chosen = voiceWheelSector;
+  voiceWheelOpen = false;
+  if (voiceWheelEl) voiceWheelEl.hidden = true;
+  if (commit) executeVoiceWheelSector(chosen);
+}
+
+if (voiceWheelStage) {
+  voiceWheelStage.addEventListener('pointermove', (e) => {
+    if (!voiceWheelOpen) return;
+    const r = voiceWheelStage.getBoundingClientRect();
+    updateVoiceWheelSectorFromXY(e.clientX - (r.left + r.width * 0.5), e.clientY - (r.top + r.height * 0.5));
+  });
+  voiceWheelStage.addEventListener('pointerdown', (e) => {
+    if (!voiceWheelOpen) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = voiceWheelStage.getBoundingClientRect();
+    updateVoiceWheelSectorFromXY(e.clientX - (r.left + r.width * 0.5), e.clientY - (r.top + r.height * 0.5));
+    closeVoiceWheel(true);
+  });
+}
+
+// 3D World-Projected Floating Ink-Wash Speech Ribbons + Live Enter Chat
+const worldBubblesRoot = $('worldBubbles');
+const chatBarEl = $('chatBar');
+const chatInputEl = $('chatInput');
+let chatOpen = false;
+const chatHistory = [];
+const worldBubbles = [];
+const _bubbleProj = new THREE.Vector3();
+
+function spawnWorldBubble({ actorType = 'pos', actorId = null, worldPos = null, speaker = '干员', text = '', duration = 4.6 }) {
+  if (!worldBubblesRoot || !text) return null;
+  // Replace existing bubble on the same actor to avoid double-stacking above one head
+  const existingIdx = actorId ? worldBubbles.findIndex((b) => b.actorId === actorId && b.actorType === actorType) : -1;
+  if (existingIdx >= 0) {
+    const old = worldBubbles[existingIdx];
+    old.speaker = speaker;
+    old.text = text;
+    old.life = duration;
+    old.maxLife = duration;
+    if (worldPos) old.worldPos = new THREE.Vector3(worldPos.x, worldPos.y, worldPos.z);
+    old.el.querySelector('.wb-speaker').textContent = speaker;
+    old.el.querySelector('.wb-text').textContent = text;
+    return old;
+  }
+  while (worldBubbles.length >= 6) {
+    const rm = worldBubbles.shift();
+    rm.el.remove();
+  }
+  const el = document.createElement('div');
+  el.className = 'world-bubble';
+  const spEl = document.createElement('span');
+  spEl.className = 'wb-speaker';
+  spEl.textContent = speaker;
+  const txEl = document.createElement('span');
+  txEl.className = 'wb-text';
+  txEl.textContent = text;
+  el.append(spEl, txEl);
+  worldBubblesRoot.appendChild(el);
+  const entry = {
+    actorType,
+    actorId,
+    worldPos: worldPos ? new THREE.Vector3(worldPos.x, worldPos.y, worldPos.z) : null,
+    speaker,
+    text,
+    life: duration,
+    maxLife: duration,
+    el,
+  };
+  worldBubbles.push(entry);
+  return entry;
+}
+
+function triggerSquadAckBubble(pingLabel = '战术标点') {
+  if (!director?.bots?.length) return;
+  const ackMap = {
+    '发现敌情': '收到！已锁定敌情方向，火力掩护中！',
+    '大红物资': '大红？等等俺，这就飞奔过来分赃！',
+    '撤离集合': '明白！全员向绿烟撤离点收拢！',
+    '请求支援': '顶住兄弟！医疗纳米烟雾马上到位！',
+  };
+  const reply = ackMap[pingLabel] || '收到标点，正在向你靠拢！';
+  let cand = null;
+  let bestD = 55;
+  for (const b of director.bots) {
+    if (!b.alive) continue;
+    const d = b.pos.distanceTo(player.pos);
+    if (b.team === 'alpha' && d < bestD) { bestD = d; cand = b; }
+  }
+  if (!cand) {
+    for (const b of director.bots) {
+      if (!b.alive) continue;
+      const d = b.pos.distanceTo(player.pos);
+      if (d < 22 && d < bestD) { bestD = d; cand = b; }
+    }
+  }
+  if (!cand) return;
+  cand.talkTimer = 2.6;
+  spawnWorldBubble({
+    actorType: 'bot',
+    actorId: cand.id,
+    worldPos: cand.pos,
+    speaker: `${cand.name} · 无线电`,
+    text: reply,
+    duration: 4.4,
+  });
+}
+
+function updateWorldBubbles(dt) {
+  if (worldBubbles.length === 0) return;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  for (let i = worldBubbles.length - 1; i >= 0; i--) {
+    const b = worldBubbles[i];
+    b.life -= dt;
+    if (b.life <= 0) {
+      b.el.remove();
+      worldBubbles.splice(i, 1);
+      continue;
+    }
+    let anchor = b.worldPos;
+    let crouch = false;
+    if (b.actorType === 'peer' && net?.peers?.has(b.actorId)) {
+      const p = net.peers.get(b.actorId);
+      anchor = p.pos;
+      crouch = !!p.crouch;
+    } else if (b.actorType === 'bot' && director?.bots) {
+      const bot = director.bots.find((x) => x.id === b.actorId && x.alive);
+      if (bot) {
+        anchor = bot.pos;
+        crouch = !!bot.crouch;
+      }
+    }
+    if (!anchor) {
+      b.el.style.opacity = '0';
+      continue;
+    }
+    _bubbleProj.set(anchor.x, anchor.y + (crouch ? 1.56 : 2.02), anchor.z);
+    const dist = camera.position.distanceTo(_bubbleProj);
+    _bubbleProj.project(camera);
+    if (_bubbleProj.z >= 1.0 || dist > 68) {
+      b.el.style.opacity = '0';
+      continue;
+    }
+    const sx = (_bubbleProj.x * 0.5 + 0.5) * vw;
+    const sy = (-_bubbleProj.y * 0.5 + 0.5) * vh;
+    const fade = Math.min(1, b.life / 0.55) * Math.min(1, (b.maxLife - b.life + 0.08) / 0.25);
+    const sc = THREE.MathUtils.clamp(1.06 - dist * 0.011, 0.72, 1.04);
+    b.el.style.opacity = fade.toFixed(3);
+    b.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
+  }
+}
+
+function setChatBarOpen(open) {
+  if (!chatBarEl || !chatInputEl) return;
+  chatOpen = !!open;
+  chatBarEl.hidden = !chatOpen;
+  if (chatOpen) {
+    closeVoiceWheel(false);
+    document.exitPointerLock?.();
+    chatInputEl.value = '';
+    setTimeout(() => chatInputEl.focus(), 10);
+  } else {
+    chatInputEl.blur();
+  }
+}
+
+function submitLocalChat(rawText) {
+  const text = String(rawText || '').trim().slice(0, 90);
+  setChatBarOpen(false);
+  if (!text) return false;
+  chatHistory.push({ speaker: player.name, text, t: Date.now() });
+  if (chatHistory.length > 24) chatHistory.shift();
+  net?.sendChat?.(text);
+  showVoiceSubtitle({ text, durationSec: 3.4 }, `${player.name} · 频道传讯`);
+  addKillfeed(`💬 ${player.name}：${text}`);
+  if (!net?.connected || net.peers.size === 0) {
+    triggerSquadAckBubble('战术传讯');
+  }
+  return true;
+}
+
+if (chatInputEl) {
+  chatInputEl.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.code === 'Enter') {
+      e.preventDefault();
+      submitLocalChat(chatInputEl.value);
+    } else if (e.code === 'Escape') {
+      e.preventDefault();
+      setChatBarOpen(false);
+    }
+  });
 }
 
 function renderScoreboard() {
@@ -438,6 +957,7 @@ function triggerOperatorSkill() {
       triggerTacticalSlide(13.5);
     }
     showNotice(toFrog ? '【奶蛙变身】小姨子已切换为「奶蛙形态」· 爆发高弹腾跃 + 护甲回复！' : '【人形态归位】小姨子已恢复「人形态」· 突进滑步 + 护甲回复！', 2600);
+    pulseVitalsInk('morph');
     triggerLocalVoice(toFrog ? 'morph_frog' : 'morph_human', { force: true });
   }
   return true;
@@ -512,6 +1032,10 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     else if (action === 'view') player.firstPerson = !player.firstPerson;
     else if (action === 'interact') triggerInteract();
     else if (action === 'voice') triggerLocalVoice('taunt', { force: true });
+    else if (action === 'voiceWheel') {
+      if (voiceWheelOpen) closeVoiceWheel(false);
+      else openVoiceWheel();
+    }
     else if (action === 'skill') triggerOperatorSkill();
     else if (action === 'inspect') triggerWeaponInspect();
     else if (action === 'vehMenu') toggleModal('vehModal');
@@ -797,6 +1321,8 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPa
   if (player.armor > 0) player.armor = Math.max(0, player.armor - Math.round(dealt * 0.5));
   player.hp -= dealt;
   player.damageFlash = 1.0;
+  pulseVitalsInk('hit');
+  addDirectionalDamageArc(fromPos, dealt);
   if (player.hp > 0 && player.operatorId.startsWith('xiaoyizi')) {
     triggerLocalVoice('hurt', { cooldownMs: 5500 });
   }
@@ -1141,6 +1667,13 @@ $('btnVoice').onclick = () => {
   audio.unlock();
   triggerLocalVoice('taunt', { force: true });
 };
+if ($('btnWheel')) {
+  $('btnWheel').onclick = () => {
+    audio.unlock();
+    if (voiceWheelOpen) closeVoiceWheel(false);
+    else openVoiceWheel();
+  };
+}
 $('btnLaser').onclick = () => {
   const on = weapons?.toggleLaser();
   $('btnLaser').classList.toggle('active', !!on);
@@ -1215,6 +1748,8 @@ window.addEventListener('keydown', (e) => {
   audio.unlock();
   if (e.code === 'Escape') {
     grenadeAiming = false;
+    if (chatOpen) { setChatBarOpen(false); return; }
+    if (voiceWheelOpen) { closeVoiceWheel(false); return; }
     if (activeLootBox) { closeLootDrawer(); return; }
     toggleModal('lobbyModal');
     return;
@@ -1271,7 +1806,21 @@ window.addEventListener('keydown', (e) => {
       triggerLocalVoice('reload', { cooldownMs: 6500 });
     }
   }
-  else if (e.code === 'KeyV') triggerLocalVoice('taunt', { force: true });
+  else if (e.code === 'KeyV') {
+    vOpenedWheel = false;
+    clearTimeout(vHoldTimer);
+    vHoldTimer = setTimeout(() => {
+      vOpenedWheel = true;
+      openVoiceWheel();
+    }, 210);
+  }
+  else if (e.code === 'KeyY') {
+    openVoiceWheel();
+  }
+  else if (e.code === 'Enter') {
+    e.preventDefault();
+    setChatBarOpen(true);
+  }
   else if (e.code === 'KeyB') { const auto = weapons?.toggleFireMode(); showNotice(auto ? '开火模式：全自动' : '开火模式：单发点射'); }
   else if (e.code === 'KeyG') {
     if (!player.vehicle && weapons && (weapons.throwableCounts[weapons.activeThrowable.id] || 0) > 0) {
@@ -1315,6 +1864,15 @@ window.addEventListener('keyup', (e) => {
     grenadeAiming = false;
     triggerThrowGrenade();
   }
+  if (e.code === 'KeyV') {
+    clearTimeout(vHoldTimer);
+    if (vOpenedWheel && voiceWheelOpen) closeVoiceWheel(true);
+    else triggerLocalVoice('taunt', { force: true });
+    vOpenedWheel = false;
+  }
+  if (e.code === 'KeyY' && voiceWheelOpen) {
+    closeVoiceWheel(true);
+  }
 });
 window.addEventListener('blur', () => {
   keys.clear();
@@ -1323,6 +1881,8 @@ window.addEventListener('blur', () => {
   mouseDownRight = false;
   scoreboardHeld = false;
   grenadeAiming = false;
+  clearTimeout(vHoldTimer);
+  closeVoiceWheel(false);
   renderScoreboard();
 });
 
@@ -1376,6 +1936,17 @@ window.addEventListener('pointerup', (e) => {
 
 window.addEventListener('mousemove', (e) => {
   if (uiPaused || touchHud.enabled) return;
+  if (voiceWheelOpen) {
+    if (document.pointerLockElement === canvas) {
+      wheelCursorX = THREE.MathUtils.clamp(wheelCursorX + e.movementX * 0.9, -180, 180);
+      wheelCursorY = THREE.MathUtils.clamp(wheelCursorY + e.movementY * 0.9, -180, 180);
+      updateVoiceWheelSectorFromXY(wheelCursorX, wheelCursorY);
+    } else if (voiceWheelStage) {
+      const r = voiceWheelStage.getBoundingClientRect();
+      updateVoiceWheelSectorFromXY(e.clientX - (r.left + r.width * 0.5), e.clientY - (r.top + r.height * 0.5));
+    }
+    return;
+  }
   let dx = 0, dy = 0;
   if (document.pointerLockElement === canvas) {
     dx = e.movementX; dy = e.movementY;
@@ -2029,13 +2600,23 @@ function animate(now) {
       },
       onBotEliminated: (bot, killer) => addKillfeed(`${killer} [梦核解构] ${bot.name}`),
       onBotVoice: (bot, dist) => {
-        audio.playVoice('taunt', {
+        const clip = audio.playVoice('taunt', {
           distance: dist,
           remote: true,
           cooldownMs: 7500,
           speakerName: `${bot.name} · 无线电`,
           onSubtitle: showVoiceSubtitle,
         });
+        if (clip && dist < 42) {
+          spawnWorldBubble({
+            actorType: 'bot',
+            actorId: bot.id,
+            worldPos: bot.pos,
+            speaker: `${bot.name} · 无线电`,
+            text: clip.text,
+            duration: Math.min(4.8, Math.max(3.0, (clip.durationSec || 3.4) * 0.65)),
+          });
+        }
       },
       onVictory: (msg) => showNotice(msg, 6500),
     });
@@ -2100,6 +2681,8 @@ function animate(now) {
     stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
   }
   lastWorldStats = stats;
+  drawInkFxCanvas(dt);
+  updateWorldBubbles(dt);
 
   governor.tick(rawMs, now);
   hudAcc += dt;
@@ -2154,15 +2737,44 @@ async function boot() {
       );
       director.emitSound(orig, 'fire');
     },
-    onLocalHit: (m) => applyPlayerDamage(m.damage, m.attackerName || '联机干员', player.pos, m.zone),
+    onLocalHit: (m) => {
+      const from = m.attackerPos ? new THREE.Vector3(m.attackerPos.x, m.attackerPos.y, m.attackerPos.z) : null;
+      applyPlayerDamage(m.damage, m.attackerName || '联机干员', from, m.zone);
+    },
     onRemoteVoice: (m) => {
       const dist = m.pos ? player.pos.distanceTo(new THREE.Vector3(m.pos.x, m.pos.y, m.pos.z)) : 12;
-      audio.playVoice(m.clipId || 'taunt', {
+      const clip = audio.playVoice(m.clipId || 'taunt', {
         distance: dist,
         remote: true,
         force: true,
         speakerName: `${m.name || '联机队友'} · CH-013`,
         onSubtitle: showVoiceSubtitle,
+      });
+      const bubbleText = clip?.text || m.label || '';
+      if (bubbleText) {
+        spawnWorldBubble({
+          actorType: 'peer',
+          actorId: m.id,
+          worldPos: m.pos,
+          speaker: `${m.name || '联机队友'} · CH-013`,
+          text: bubbleText,
+          duration: 4.5,
+        });
+      }
+    },
+    onRemoteChat: (m) => {
+      if (!m?.text) return;
+      chatHistory.push({ speaker: m.name || '联机队友', text: m.text, t: Date.now() });
+      if (chatHistory.length > 24) chatHistory.shift();
+      showVoiceSubtitle({ text: m.text, durationSec: 3.8 }, `${m.name || '联机队友'} · 频道传讯`);
+      addKillfeed(`💬 ${m.name || '联机队友'}：${m.text}`);
+      spawnWorldBubble({
+        actorType: 'peer',
+        actorId: m.id,
+        worldPos: m.pos,
+        speaker: `${m.name || '联机队友'} · 传讯`,
+        text: m.text,
+        duration: 4.8,
       });
     },
     onNotice: showNotice,
@@ -2179,9 +2791,50 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.3)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.4)
   window.__SDZGTA__ = {
-    version: '3.3.0',
+    version: '3.4.0',
+    setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
+      if (open) openVoiceWheel(sectorIdx);
+      else closeVoiceWheel(commit);
+      return { open: voiceWheelOpen, sector: voiceWheelSector };
+    },
+    triggerDirectionalHit: (dx = 14, dz = -4, dmg = 26) => {
+      const from = new THREE.Vector3(player.pos.x + dx, player.pos.y + 1.2, player.pos.z + dz);
+      applyPlayerDamage(dmg, 'QA演训火力', from, 'torso');
+      director.emitSound(new THREE.Vector3(player.pos.x - 16, player.pos.y, player.pos.z + 6), 'fire');
+      return { hp: player.hp, arcs: damageArcs.length };
+    },
+    setChatOpen: (open, draft = '') => {
+      setChatBarOpen(open);
+      if (open && chatInputEl && draft) chatInputEl.value = draft;
+      return chatOpen;
+    },
+    sendChatMessage: (text) => submitLocalChat(text),
+    spawnBotSpeechBubble: (text, speaker = null) => {
+      const bot = director.bots.find((b) => b.alive && b.qaHold) || director.bots.find((b) => b.alive && b.pos.distanceTo(player.pos) < 12) || director.bots[0];
+      if (!bot) return false;
+      bot.talkTimer = 4.0;
+      spawnWorldBubble({
+        actorType: 'bot',
+        actorId: bot.id,
+        worldPos: bot.pos,
+        speaker: speaker || `${bot.name} · 无线电`,
+        text,
+        duration: 5.0,
+      });
+      return true;
+    },
+    getV34Diagnostics: () => ({
+      version: '3.4.0',
+      voiceClipCount: audio.voiceClipsById.size,
+      activeDamageArcs: damageArcs.length,
+      activeWorldBubbles: worldBubbles.length,
+      wheelOpen: voiceWheelOpen,
+      wheelSector: voiceWheelSector,
+      chatOpen,
+      chatHistoryCount: chatHistory.length,
+    }),
     setSplashVisible: (flag) => {
       const sp = $('splash');
       if (!sp) return;
@@ -2386,7 +3039,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.3.0',
+      version: '3.4.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),

@@ -111,12 +111,17 @@ def main():
     voices_dir = PUB_ASSETS / "voices"
     voices_manifest = voices_dir / "manifest.json"
     if not voices_manifest.exists():
-        print(f"[BUILD] Generating Xiaoyizi 17-clip Xiong-Da voice pack...")
+        print(f"[BUILD] Generating Xiaoyizi 21-clip Xiong-Da voice pack...")
         subprocess.check_call([sys.executable, str(ROOT / "scripts" / "build_xiaoyizi_voices.py")])
     manifest_data = json.loads(voices_manifest.read_text(encoding="utf-8"))
     clips = manifest_data.get("clips", [])
-    if len(clips) < 17:
-        print(f"[ERROR] Voice manifest expected >=17 clips, got {len(clips)}")
+    if len(clips) < 21:
+        print(f"[BUILD] Expanding voice pack to 21 clips (found {len(clips)})...")
+        subprocess.check_call([sys.executable, str(ROOT / "scripts" / "build_xiaoyizi_voices.py")])
+        manifest_data = json.loads(voices_manifest.read_text(encoding="utf-8"))
+        clips = manifest_data.get("clips", [])
+    if len(clips) < 21:
+        print(f"[ERROR] Voice manifest expected >=21 clips, got {len(clips)}")
         sys.exit(1)
     total_voice_kb = 0.0
     for c in clips:
@@ -155,10 +160,15 @@ def main():
         "ui_ammo_tag.webp",
         "ui_radio_ribbon.webp",
         "ui_dossier_sheet.webp",
+        "ui_voice_wheel.webp",
+        "ui_campus_crest.webp",
     )
     if any(not (ui_dir / u).exists() for u in req_ui):
-        print("[BUILD] Building 7 freeform alpha WebP UI art plates...")
+        print("[BUILD] Building freeform alpha WebP UI art plates...")
         subprocess.check_call([sys.executable, str(ROOT / "scripts" / "build_freeform_ui_plates.py")])
+        nb_proc = ROOT / "scripts" / "process_nanobanana_v34.py"
+        if nb_proc.exists():
+            subprocess.check_call([sys.executable, str(nb_proc)])
     total_ui_kb = 0.0
     for u in req_ui:
         up = ui_dir / u
@@ -168,7 +178,7 @@ def main():
         total_ui_kb += up.stat().st_size / 1024.0
     print(f"[OK] public/assets/ui/ ({len(req_ui)} freeform WebP UI art plates, {total_ui_kb:.1f} KB)")
 
-    print("[SDZGTA V3.3] All full-campus, 44-bone characters, 17 voice clips, 1:1 weapons, Claude fonts & freeform UI plates verified!")
+    print("[SDZGTA V3.4] All full-campus, 44-bone characters, 21 voice clips, 1:1 weapons, Claude fonts & 9 freeform UI plates verified!")
 
 
 if __name__ == "__main__":

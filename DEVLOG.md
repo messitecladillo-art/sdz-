@@ -146,3 +146,25 @@
 ### 3. V3.3 最终验收与全量视觉复查
 - **18/18 无头 CLI 仿真 QA PASS**（新增第 18 项校验 7 块 WebP 底板、4 份 Claude 字体、HTTP MIME 与无卡片 HTML）；`scripts/restore_assets.py` 全部 **14 组资产校验通过**；`npm run check:git-size` 扫描 **494 个文件全部严格 `< 45 MB`**。
 - **7 机位 RTX 4060 真机 GPU 视觉自检（`scripts/qa_v33_freeform_ui.mjs`）全部通过并逐张 `read_file` 人工复查**：覆盖启动光桌、1P 全实战 HUD+小姨子奶蛙语音、Esc 演训总卷、J 四域载具卷宗、M 1.4km 舆图、Tab 演训名册+F 墨羽搜刮单、以及 844×390 手机横屏无重叠触控 HUD（**4 份 Claude 字体全部 `loaded`，`compassArchWidth=760`，桌面 60–68 FPS，手机 43 FPS，0 报错**）。
+
+---
+
+## V3.4 终极补全版 (`/goal 补全`)：Nano Banana 四件套星盘底板 × 8 瓣语音轮盘 × 360° 飞白朱砂受击弧 × 3D 联机气泡 & 21 条语音包
+
+### 1. Nano Banana 四件套手绘精版底板与零白边透明抠图 (`scripts/process_nanobanana_v34.py`, `docs/ui_sources/`)
+- 配额冷却恢复后调用 Nano Banana 补齐 3 张高精度自由异形原画并留档至 `docs/ui_sources/`，与 V3.3 的 `nanobanana_compass_arch.jpg` 构成完整四件套：
+  - **`ui_campus_crest.webp` (608×250, 76.2 KB)**：省丹中南门悬挑门楼+红灯笼+彩旗+金黄银杏叶水彩线稿；采用真实白纸颜料解混算法（Color-to-Alpha Pigment Unmixing）将纯白纸底完全剥离，直接渗融于 Claude 暖棉纸启动光桌零边缝。
+  - **`ui_voice_wheel.webp` (560×560, 80.1 KB)**：复古黄铜雕花与暗曜石 8 扇区星盘圆环（精确 22.5° 偏置分割使正北 0° 居中落瓣，暗玻璃保持 88% 温和透光），经内外双源泛洪去底 + 边界向内去光晕处理，暗/亮背景双侧实检零白边。
+  - **`ui_radar_polaroid.webp` (400×400, 45.3 KB)**：同系复古黄铜雕花罗盘雷达圆环，居中缩放至精确 `73%` 圆形内孔无缝贴合 `.radar-viewport`，加盖 Claude Serif 朱砂 `北` 与象牙白 `东/南/西` 方位标。
+
+### 2. 21 条熊大风战术语音包 × 8 瓣轮盘 × 360° 飞白朱砂受击弧 × `Enter` 联机传讯与 3D 头顶气泡 (`scripts/build_xiaoyizi_voices.py`, `server/index.mjs`, `MultiplayerClient.js`, `main.js`, `MobileTouchHUD.js`)
+- `build_xiaoyizi_voices.py` 扩增 4 条团队战术报点（`callout_enemy_1`、`callout_loot_1`、`callout_help_1`、`callout_extract_1`），总计 **21 条 MP3 + `manifest.json`（895.7 KB）**，支持增量跳过已生成音频。
+- `server/index.mjs` 与 `MultiplayerClient.js` 全链路升级：`peer_hit` 附带 `attackerPos` 3D 坐标驱动联机受击方位弧，`ping` 与 `voice` 透传战术标签，完整实装 `chat`（`pos + operatorId + text`）收发与联机队友 3D 唇形联动。
+- `main.js` 新增四大交互模块：
+  1. `#inkFxCanvas` **360° 飞白朱砂受击弧 + 渐隐暖金声纹波**（按 `relAngle = atan2(dx, -dz) + player.yaw` 实时跟踪 3D 威胁方位；首轮审图捕获 `se.ttl` 误读导致的黑弧缺陷并立即修为 `se.life` 渐变暖金笔触）；叠加 `.delta-vitals-wrap` 240ms 朱砂/奶蛙金光脉动。
+  2. `#voiceWheel` **8 瓣星盘语音标点轮盘**（`Y` / 长按 `V` / 手机 `轮盘 Y`，兼容 Pointer Lock 鼠标增量与触屏直点，落瓣光晕精准锁定在 `r=109..232` 暗玻璃扇区内不压黄铜边环），触发后联动 3D 标点与附近 AI 队友实时头顶文字回复。
+  3. `#chatBar` **无卡片 `Enter` 传讯条** 与 `#worldBubbles` **3D 头顶投影暗墨羽浮动字幕气泡**（实时跟随联机队友与说话 AI 头顶坐标投影并按距离缩放/背面裁剪）。
+
+### 3. V3.4 终极验收结果
+- **20/20 无头 CLI 仿真 QA PASS（2.35s）**（新增 Check 19 校验 21 条语音 + 9 块底板 + 轮盘/受击/气泡 DOM；Check 20 校验 4 客户端 WebSocket 实时 `chat` 与 `peer_hit.attackerPos` 转发）；`scripts/restore_assets.py` **14/14 资产组全绿**；`npm run check:git-size` 511 文件全 `< 45 MB`。
+- **13 张 RTX 4060 真机 GPU 截图全通过并逐张 `read_file` 复核（0 报错）**：V3.4 6 机位（桌面 59 FPS、手机 844×390 横屏 55–61 FPS）+ V3.3 7 机位全量回归（桌面 64–80 FPS）。

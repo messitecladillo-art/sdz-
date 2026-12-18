@@ -1,5 +1,5 @@
 {
-  "version": "3.2.0",
+  "version": "3.4.0",
   "voiceStyle": "xiaoyizi_xiongda_funny",
   "baseVoice": "zh-CN-YunjianNeural",
   "clips": [
@@ -121,6 +121,34 @@
       "file": "assets/voices/drive_1.mp3",
       "text": "坐稳扶好咯！小姨子老司机发车，省丹中秋名山走起！",
       "durationSec": 7.083
+    },
+    {
+      "id": "callout_enemy_1",
+      "category": "callout_enemy",
+      "file": "assets/voices/callout_enemy_1.mp3",
+      "text": "注意注意！前面树底下有人猫着呢，跟紧小姨子，准备开火！",
+      "durationSec": 7.913
+    },
+    {
+      "id": "callout_loot_1",
+      "category": "callout_loot",
+      "file": "assets/voices/callout_loot_1.mp3",
+      "text": "哇塞！这箱子里出大红物资咯，快来分赃，手慢无嗷！",
+      "durationSec": 7.336
+    },
+    {
+      "id": "callout_help_1",
+      "category": "callout_help",
+      "file": "assets/voices/callout_help_1.mp3",
+      "text": "救命啊兄弟们！俺护甲快碎成渣啦，赶紧给俺扔个医疗包！",
+      "durationSec": 7.259
+    },
+    {
+      "id": "callout_extract_1",
+      "category": "callout_extract",
+      "file": "assets/voices/callout_extract_1.mp3",
+      "text": "绿烟升起来咯！揣好宝贝赶紧撤离，四点四十准时放学回家！",
+      "durationSec": 7.561
     }
   ]
 }

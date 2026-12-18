@@ -238,28 +238,46 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           dir: msg.dir,
         }, clientId);
       } else if (msg.type === 'hit') {
-        // Relay damage to target player or broadcast elimination event
+        // Relay damage to target player with attacker 3D position for directional cinnabar hit arcs!
         broadcast(roomId, {
           type: 'peer_hit',
           attackerId: clientId,
           attackerName: entry.state.name,
+          attackerPos: { x: entry.state.x, y: entry.state.y, z: entry.state.z },
           targetId: msg.targetId,
           damage: Math.min(250, Math.max(1, Number(msg.damage) || 20)),
           zone: msg.zone || 'torso',
           weaponId: msg.weaponId || 'qbz191',
         }, clientId);
       } else if (msg.type === 'ping') {
-        broadcast(roomId, { type: 'tactical_ping', id: clientId, name: entry.state.name, pos: msg.pos, label: msg.label || '战术标记' });
+        broadcast(roomId, {
+          type: 'tactical_ping',
+          id: clientId,
+          name: entry.state.name,
+          pos: msg.pos,
+          label: String(msg.label || '战术标记').slice(0, 32),
+        });
       } else if (msg.type === 'voice') {
         broadcast(roomId, {
           type: 'peer_voice',
           id: clientId,
           name: entry.state.name,
+          operatorId: entry.state.operatorId,
           clipId: String(msg.clipId || '').slice(0, 40),
+          label: String(msg.label || '').slice(0, 48),
           pos: { x: entry.state.x, y: entry.state.y, z: entry.state.z },
         }, clientId);
       } else if (msg.type === 'chat') {
-        broadcast(roomId, { type: 'chat', id: clientId, name: entry.state.name, text: String(msg.text || '').slice(0, 120) });
+        const cleanText = String(msg.text || '').trim().slice(0, 120);
+        if (!cleanText) return;
+        broadcast(roomId, {
+          type: 'chat',
+          id: clientId,
+          name: entry.state.name,
+          operatorId: entry.state.operatorId,
+          text: cleanText,
+          pos: { x: entry.state.x, y: entry.state.y, z: entry.state.z },
+        });
       } else if (msg.type === 'echo') {
         ws.send(JSON.stringify({ type: 'echo_ack', t: msg.t, serverTime: Date.now() }));
       }

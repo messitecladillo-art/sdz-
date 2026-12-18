@@ -124,6 +124,26 @@ CLIPS = [
         "category": "drive",
         "text": "坐稳扶好咯！小姨子老司机发车，省丹中秋名山走起！",
     },
+    {
+        "id": "callout_enemy_1",
+        "category": "callout_enemy",
+        "text": "注意注意！前面树底下有人猫着呢，跟紧小姨子，准备开火！",
+    },
+    {
+        "id": "callout_loot_1",
+        "category": "callout_loot",
+        "text": "哇塞！这箱子里出大红物资咯，快来分赃，手慢无嗷！",
+    },
+    {
+        "id": "callout_help_1",
+        "category": "callout_help",
+        "text": "救命啊兄弟们！俺护甲快碎成渣啦，赶紧给俺扔个医疗包！",
+    },
+    {
+        "id": "callout_extract_1",
+        "category": "callout_extract",
+        "text": "绿烟升起来咯！揣好宝贝赶紧撤离，四点四十准时放学回家！",
+    },
 ]
 
 
@@ -244,14 +264,16 @@ async def main_async() -> int:
     print(f"[voices] Generating {len(CLIPS)} Xiong-Da style funny clips for 小姨子...")
     print(f"[voices] TTS={VOICE_NAME} rate={VOICE_RATE} pitch={VOICE_PITCH} | ffmpeg={ffmpeg_path}")
 
+    rebuild_all = "--rebuild" in sys.argv
     try:
         for idx, clip in enumerate(CLIPS, 1):
             cid = clip["id"]
             raw_path = TMP_DIR / f"{cid}_raw.mp3"
             final_path = OUT_DIR / f"{cid}.mp3"
 
-            await synthesize_raw(clip["text"], raw_path, retries=2)
-            process_dsp(raw_path, final_path, ffmpeg_path)
+            if rebuild_all or not final_path.exists() or final_path.stat().st_size < 1024:
+                await synthesize_raw(clip["text"], raw_path, retries=2)
+                process_dsp(raw_path, final_path, ffmpeg_path)
             dur = probe_duration(final_path, ffmpeg_path, ffprobe_path)
             size_kb = final_path.stat().st_size / 1024.0
 
@@ -267,7 +289,7 @@ async def main_async() -> int:
             print(f"  [{idx:02d}/{len(CLIPS)}] {cid:16s} | {dur:4.2f}s | {size_kb:5.1f} KB | {clip['text']}")
 
         manifest = {
-            "version": "3.2.0",
+            "version": "3.4.0",
             "voiceStyle": "xiaoyizi_xiongda_funny",
             "baseVoice": VOICE_NAME,
             "clips": manifest_clips,

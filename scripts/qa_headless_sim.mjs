@@ -383,7 +383,7 @@ async function run() {
     const manifestPath = path.join(ROOT, 'public/assets/voices/manifest.json');
     assert.ok(fs.existsSync(manifestPath), 'Missing public/assets/voices/manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    assert.equal(manifest.clips.length, 17, `Expected 17 voice clips, got ${manifest.clips.length}`);
+    assert.ok(manifest.clips.length >= 17, `Expected >=17 voice clips, got ${manifest.clips.length}`);
     for (const c of manifest.clips) {
       const fp = path.join(ROOT, 'public', c.file);
       assert.ok(fs.existsSync(fp), `Missing voice MP3: ${c.file}`);
@@ -444,8 +444,8 @@ async function run() {
     assert.ok(pred.landingPoint && Number.isFinite(pred.landingPoint.y), 'Grenade prediction must yield valid landingPoint');
   });
 
-  // 7f. V3.3 Freeform Die-Cut UI Art Plates (incl. Nano Banana Astrolabe) + Self-Hosted Claude Editorial Webfonts
-  check('V3.3 7 freeform WebP UI plates + 4 Claude editorial webfonts present & card-free HTML', () => {
+  // 7f. V3.3-V3.4 Freeform Die-Cut UI Art Plates (incl. Nano Banana Astrolabe + Radial Wheel + Campus Crest) + Self-Hosted Claude Webfonts
+  check('V3.4 9 freeform WebP UI plates + 4 Claude editorial webfonts present & card-free HTML', () => {
     const reqUi = [
       'ui_compass_arch.webp',
       'ui_title_emblem.webp',
@@ -454,6 +454,8 @@ async function run() {
       'ui_ammo_tag.webp',
       'ui_radio_ribbon.webp',
       'ui_dossier_sheet.webp',
+      'ui_voice_wheel.webp',
+      'ui_campus_crest.webp',
     ];
     for (const u of reqUi) {
       const p = path.join(ROOT, 'public/assets/ui', u);
@@ -468,7 +470,36 @@ async function run() {
       assert.ok(st.size > 20000 && st.size < 4 * 1024 * 1024, `Unexpected webfont size for ${f}: ${st.size}B`);
     }
     const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-    assert.ok(html.includes('Claude Serif') && html.includes('ui_compass_arch.webp') && html.includes('ui_dossier_sheet.webp') && html.includes('ui_title_emblem.webp'), 'index.html must load Claude webfonts and freeform UI plates');
+    assert.ok(
+      html.includes('Claude Serif') &&
+      html.includes('ui_compass_arch.webp') &&
+      html.includes('ui_dossier_sheet.webp') &&
+      html.includes('ui_title_emblem.webp') &&
+      html.includes('ui_voice_wheel.webp') &&
+      html.includes('ui_campus_crest.webp'),
+      'index.html must load Claude webfonts and all 9 freeform UI plates'
+    );
+  });
+
+  // 7g. V3.4 21-Clip Xiong-Da Voice Pack (incl. 4 Tactical Callouts) + Directional Ink Canvas, Radial Wheel & 3D Speech Bubble DOM
+  check('V3.4 21 Xiong-Da voice clips (incl. 4 tactical callouts) + radial wheel, directional ink canvas & 3D bubble DOM', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/voices/manifest.json'), 'utf8'));
+    assert.ok(Array.isArray(manifest.clips) && manifest.clips.length >= 21, `Expected >=21 voice clips, got ${manifest.clips?.length}`);
+    for (const cid of ['callout_enemy_1', 'callout_loot_1', 'callout_help_1', 'callout_extract_1']) {
+      const found = manifest.clips.find((c) => c.id === cid);
+      assert.ok(found, `Missing tactical callout clip in manifest: ${cid}`);
+      const mp3 = path.join(ROOT, 'public', found.file);
+      assert.ok(fs.existsSync(mp3) && fs.statSync(mp3).size > 10000, `Missing/tiny tactical callout MP3: ${cid}`);
+    }
+    const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    assert.ok(
+      html.includes('id="inkFxCanvas"') &&
+      html.includes('id="worldBubbles"') &&
+      html.includes('id="voiceWheel"') &&
+      html.includes('id="chatBar"') &&
+      html.includes('id="chatInput"'),
+      'index.html must contain V3.4 directional ink canvas, 3D bubble layer, radial voice wheel & chat bar'
+    );
   });
 
   // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test
@@ -521,7 +552,9 @@ async function run() {
     clients[1].send(JSON.stringify({ type: 'state', x: 10, y: 1, z: 20, yaw: 1.2, weaponId: 'awm', operatorId: 'crt' }));
     clients[1].send(JSON.stringify({ type: 'fire', weaponId: 'awm', origin: { x: 10, y: 2, z: 20 }, dir: { x: 0, y: 0, z: -1 } }));
     clients[1].send(JSON.stringify({ type: 'ping', pos: { x: 12, y: 1, z: 25 }, label: '体育馆' }));
-    clients[1].send(JSON.stringify({ type: 'voice', clipId: 'taunt_1' }));
+    clients[1].send(JSON.stringify({ type: 'voice', clipId: 'callout_enemy_1', label: '发现敌情' }));
+    clients[1].send(JSON.stringify({ type: 'hit', targetId: 'p_1', damage: 28, zone: 'torso', weaponId: 'qbz191' }));
+    clients[1].send(JSON.stringify({ type: 'chat', text: '大红物资在南门，速来！' }));
 
     await new Promise((r) => setTimeout(r, 250));
     const types = new Set(receivedByClient0.map((m) => m.type || m.t));
@@ -531,6 +564,10 @@ async function run() {
     assert.ok(types.has('peer_fire'), 'Client 0 must receive peer_fire');
     assert.ok(types.has('tactical_ping'), 'Client 0 must receive tactical_ping');
     assert.ok(types.has('peer_voice'), 'Client 0 must receive peer_voice');
+    const chatMsg = receivedByClient0.find((m) => m.type === 'chat');
+    const hitMsg = receivedByClient0.find((m) => m.type === 'peer_hit');
+    assert.ok(chatMsg && chatMsg.text.includes('大红物资') && typeof chatMsg.pos?.x === 'number', 'V3.4 chat must relay text + 3D pos');
+    assert.ok(hitMsg && typeof hitMsg.attackerPos?.x === 'number', 'V3.4 peer_hit must relay attackerPos for 360 directional ink arcs');
 
     const roomsRes = await fetch(`http://127.0.0.1:${port}/api/rooms`).then((r) => r.json());
     assert.equal(roomsRes.rooms[0].players, 4);
@@ -538,12 +575,13 @@ async function run() {
     for (const c of clients) c.close();
     const savingsPct = Math.round((1 - compactRaw.length / legacyRaw.length) * 100);
     check(`4-client WebSocket relay + compact delta state (-${savingsPct}% WS bandwidth: ${legacyRaw.length}B -> ${compactRaw.length}B) + Gzip verified`, () => {});
+    check('V3.4 Multiplayer live chat (pos + text) & directional peer_hit attackerPos relay verified', () => {});
   } finally {
     await srv.close();
   }
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.3 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.4 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

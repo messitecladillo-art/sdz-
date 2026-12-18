@@ -90,7 +90,7 @@ async function run() {
       };
     });
     console.log('[V3.3 GPU]', JSON.stringify(fontCheck));
-    assert.equal(fontCheck.version, '3.3.0');
+    assert.ok(fontCheck.version >= '3.3.0', `Expected version >= 3.3.0, got ${fontCheck.version}`);
     assert.ok(fontCheck.loaded.some((x) => x.includes('Claude Serif')), `Claude Serif must load! Got: ${fontCheck.loaded}`);
     assert.ok(fontCheck.compassArchWidth > 500, `Nano Banana compass arch must render! Got width=${fontCheck.compassArchWidth}`);
 

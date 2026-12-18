@@ -64,10 +64,11 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
       </div>
 
-      <!-- 上下车 / 检视 / 激光 / 载具 悬浮快捷条（统一 1P 第一视角） -->
+      <!-- 上下车 / 检视 / 语音 / 轮盘 / 载具 悬浮快捷条（统一 1P 第一视角） -->
       <div class="touch-context-bar">
         <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互 F</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="voice">语音 V</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="voiceWheel">轮盘 Y</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="inspect">检视 F</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="vehMenu">载具 J</button>
       </div>

@@ -150,12 +150,18 @@ export class MultiplayerClient {
     } else if (msg.type === 'peer_hit') {
       if (msg.targetId === this.localId) this.callbacks.onLocalHit?.(msg);
     } else if (msg.type === 'tactical_ping') {
-      this._spawnPingBeacon(msg.pos, msg.name);
-      this.callbacks.onNotice?.(`${msg.name} 标记了战术位置`);
+      const tag = msg.label ? `${msg.name} · ${msg.label}` : msg.name;
+      this._spawnPingBeacon(msg.pos, tag);
+      this.callbacks.onRemotePing?.(msg);
+      this.callbacks.onNotice?.(`${msg.name} 标记了「${msg.label || '战术位置'}」`);
     } else if (msg.type === 'peer_voice') {
       const peer = this.peers.get(msg.id);
-      if (peer) peer._talkTimer = 2.6;
+      if (peer) peer._talkTimer = 2.8;
       this.callbacks.onRemoteVoice?.(msg);
+    } else if (msg.type === 'chat') {
+      const peer = this.peers.get(msg.id);
+      if (peer) peer._talkTimer = 2.8;
+      this.callbacks.onRemoteChat?.(msg);
     } else if (msg.type === 'echo_ack') {
       this.latencyMs = Math.max(1, Math.round(performance.now() - msg.t));
     }
@@ -220,15 +226,28 @@ export class MultiplayerClient {
     this.ws.send(JSON.stringify({ type: 'hit', targetId, damage, zone, weaponId }));
   }
 
-  sendPing(pos) {
-    this._spawnPingBeacon(pos, this.callsign);
+  sendPing(pos, label = '战术标记') {
+    const cleanLabel = String(label || '战术标记').slice(0, 32);
+    this._spawnPingBeacon(pos, `${this.callsign} · ${cleanLabel}`);
     if (!this.connected || this.ws?.readyState !== 1) return;
-    this.ws.send(JSON.stringify({ type: 'ping', pos: { x: q2(pos.x), y: q2(pos.y), z: q2(pos.z) } }));
+    this.ws.send(JSON.stringify({
+      type: 'ping',
+      label: cleanLabel,
+      pos: { x: q2(pos.x), y: q2(pos.y), z: q2(pos.z) },
+    }));
   }
 
-  sendVoice(clipId) {
+  sendVoice(clipId, label = '') {
     if (!this.connected || this.ws?.readyState !== 1 || !clipId) return;
-    this.ws.send(JSON.stringify({ type: 'voice', clipId }));
+    this.ws.send(JSON.stringify({ type: 'voice', clipId, label: String(label || '').slice(0, 48) }));
+  }
+
+  sendChat(text) {
+    const clean = String(text || '').trim().slice(0, 120);
+    if (!clean) return false;
+    if (!this.connected || this.ws?.readyState !== 1) return false;
+    this.ws.send(JSON.stringify({ type: 'chat', text: clean }));
+    return true;
   }
 
   getRemoteActors() {

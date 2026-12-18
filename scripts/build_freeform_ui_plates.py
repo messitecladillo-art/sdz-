@@ -621,6 +621,174 @@ def build_dossier_sheet() -> np.ndarray:
     return save_supersampled_webp(canvas, 1280, 860, OUT_DIR / "ui_dossier_sheet.webp")
 
 
+# =============================================================================
+# 7. ui_voice_wheel.webp — Freeform 8-Petal Sumi-e Ink-Wash & Antique-Brass Astrolabe Ring
+# =============================================================================
+def build_voice_wheel() -> np.ndarray:
+    S = 1120
+    cx, cy = S * 0.5, S * 0.5
+    n = 280
+    angles = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    # Subtle 8-lobe organic petal wave around outer contour + brushed edge irregularity
+    petal_wave = 10.0 * np.cos(angles * 8.0) + fbm1d(n, ((5, 6.0), (17, 3.2), (43, 1.5)), seed=701)
+    r_out = 496.0 + petal_wave
+    r_in = 178.0 + fbm1d(n, ((6, 3.0), (19, 1.4)), seed=709)
+    outer_pts = np.stack([cx + np.cos(angles) * r_out, cy + np.sin(angles) * r_out], axis=1)
+    inner_pts = np.stack([cx + np.cos(angles) * r_in, cy + np.sin(angles) * r_in], axis=1)
+
+    mask = np.zeros((S, S), dtype=np.uint8)
+    cv2.fillPoly(mask, [np.round(outer_pts).astype(np.int32)], 255)
+    cv2.fillPoly(mask, [np.round(inner_pts).astype(np.int32)], 0)
+
+    canvas = make_ink_wash_layer(
+        S, S, mask,
+        base_rgb=(20.0, 17.0, 14.0),
+        warm_rgb=(42.0, 33.0, 25.0),
+        peak_alpha=0.78,
+        feather_px=26.0,
+        seed=719,
+    )
+
+    orn = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(orn)
+
+    # Fine concentric antique-brass astrolabe rings
+    for r, col, w in [
+        (182.0, (218, 180, 120, 175), 3),
+        (206.0, (245, 236, 220, 56), 2),
+        (468.0, (218, 180, 120, 130), 2),
+        (482.0, (201, 100, 66, 84), 2),
+    ]:
+        dr.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col, width=w)
+
+    # 8 sector divider hairlines (offset by 22.5deg so 0deg North is dead center of Sector 0)
+    for k in range(8):
+        ang = math.radians(k * 45.0 - 90.0 + 22.5)
+        x0, y0 = cx + math.cos(ang) * 184.0, cy + math.sin(ang) * 184.0
+        x1, y1 = cx + math.cos(ang) * 474.0, cy + math.sin(ang) * 474.0
+        dr.line([(x0, y0), (x1, y1)], fill=(216, 176, 118, 125), width=2)
+        # Tiny diamond stud along mid-ring
+        xm, ym = cx + math.cos(ang) * 468.0, cy + math.sin(ang) * 468.0
+        dr.polygon([(xm, ym - 6), (xm + 6, ym), (xm, ym + 6), (xm - 6, ym)], fill=(226, 188, 126, 210))
+
+    # 72 micro-compass ticks along inner brass collar
+    for deg in range(0, 360, 5):
+        ang = math.radians(deg - 90.0)
+        is_card = deg % 45 == 0
+        r0 = 182.0
+        r1 = 197.0 if is_card else 190.0
+        col = (224, 112, 74, 225) if deg == 0 else (244, 234, 216, 155 if is_card else 78)
+        dr.line(
+            [(cx + math.cos(ang) * r0, cy + math.sin(ang) * r0), (cx + math.cos(ang) * r1, cy + math.sin(ang) * r1)],
+            fill=col,
+            width=3 if is_card else 2,
+        )
+
+    canvas = alpha_composite(canvas, np.asarray(orn, dtype=np.float32))
+    return save_supersampled_webp(canvas, 560, 560, OUT_DIR / "ui_voice_wheel.webp")
+
+
+# =============================================================================
+# 8. ui_campus_crest.webp — Architectural Ink & Watercolor Vignette of Danyang High Gate + Ginkgo
+# =============================================================================
+def build_campus_crest() -> np.ndarray:
+    W, H = 1040, 440
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(im)
+
+    # Soft warm-amber & dusk-sepia watercolor halo behind the South Gate architecture
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx = (xx - W * 0.50) / (W * 0.36)
+    dy = (yy - H * 0.56) / (H * 0.36)
+    r2 = dx * dx + dy * dy
+    wash_noise = fbm2d(H, W, ((10, 0.50), (26, 0.32), (68, 0.18)), seed=811)
+    wash_a = np.clip((1.0 - r2 * 0.92 + (wash_noise - 0.5) * 0.36) * 0.34, 0.0, 0.34)
+    wash = np.zeros((H, W, 4), dtype=np.float32)
+    wash[:, :, 0] = 224.0
+    wash[:, :, 1] = 176.0
+    wash[:, :, 2] = 122.0
+    wash[:, :, 3] = wash_a * 255.0
+
+    ink = (42, 34, 28, 220)
+    ink_soft = (76, 62, 48, 155)
+    stone_fill = (232, 220, 198, 185)
+    stone_shade = (196, 178, 152, 165)
+    terra = (198, 86, 56, 225)
+    gold = (206, 154, 72, 220)
+    sage = (74, 122, 92, 185)
+
+    # Iconic Danyang High School South Gate: cantilevered flat canopy, left stone plaque wall, right clock tower
+    # Left masonry guard-house & calligraphy plaque wall
+    dr.rectangle([198, 224, 372, 346], fill=stone_fill, outline=ink, width=4)
+    dr.rectangle([208, 234, 362, 336], outline=ink_soft, width=2)
+    # Center twin columns supporting the wide gate beam
+    dr.rectangle([386, 212, 412, 346], fill=stone_shade, outline=ink, width=3)
+    dr.rectangle([626, 212, 654, 346], fill=stone_shade, outline=ink, width=3)
+    # Right monumental travertine gate tower + circular emblem
+    dr.rectangle([658, 92, 796, 346], fill=stone_fill, outline=ink, width=4)
+    dr.rectangle([768, 92, 796, 346], fill=stone_shade, outline=ink, width=3)
+    dr.ellipse([690, 122, 764, 196], fill=(242, 232, 212, 235), outline=gold, width=4)
+    dr.ellipse([700, 132, 754, 186], fill=(54, 88, 96, 210), outline=ink_soft, width=2)
+    dr.polygon([(706, 170), (727, 146), (748, 170)], fill=(236, 226, 206, 220))
+
+    # Wide cantilevered horizontal roof canopy beam spanning left wall to right tower
+    dr.polygon([(176, 186), (826, 186), (812, 224), (190, 224)], fill=(240, 230, 212, 235), outline=ink, width=4)
+    dr.line([(186, 206), (816, 206)], fill=ink_soft, width=2)
+
+    # Four hanging red festive lanterns under the South Gate beam
+    for lx in (446, 496, 546, 596):
+        dr.line([(lx, 224), (lx, 240)], fill=ink, width=2)
+        dr.ellipse([lx - 12, 240, lx + 12, 260], fill=terra, outline=ink, width=2)
+        dr.line([(lx, 260), (lx, 272)], fill=gold, width=2)
+
+    # Small colorful rooftop ceremonial pennants along top of canopy
+    pennant_cols = [terra, gold, sage, (186, 74, 52, 215), (72, 134, 118, 215), gold, terra]
+    for idx, px in enumerate(range(270, 620, 52)):
+        dr.line([(px, 160), (px, 186)], fill=ink_soft, width=2)
+        dr.polygon([(px, 160), (px + 18, 166), (px, 174)], fill=pennant_cols[idx % len(pennant_cols)])
+
+    # Graceful flanking ginkgo branches & fan leaves (left & right organic framing)
+    def draw_ginkgo_leaf(cx0: float, cy0: float, size: float, angle_deg: float, col: tuple[int, int, int, int]) -> None:
+        rad = math.radians(angle_deg)
+        pts = [(cx0, cy0)]
+        for t in np.linspace(-0.78, 0.78, 11):
+            notch = 0.84 if abs(t) < 0.14 else 1.0
+            a = rad + t
+            pts.append((cx0 + math.cos(a) * size * notch, cy0 + math.sin(a) * size * notch))
+        dr.polygon(pts, fill=col, outline=ink_soft)
+        # Stem
+        dr.line([(cx0, cy0), (cx0 - math.cos(rad) * size * 0.45, cy0 - math.sin(rad) * size * 0.45)], fill=ink_soft, width=2)
+
+    dr.line([(126, 326), (178, 268), (168, 210)], fill=ink_soft, width=3)
+    dr.line([(872, 330), (836, 266), (866, 206)], fill=ink_soft, width=3)
+    for gx, gy, gs, ga, gc in [
+        (146, 258, 34, -125, gold),
+        (172, 204, 30, -82, (218, 172, 86, 215)),
+        (132, 312, 26, -155, sage),
+        (856, 250, 34, -48, gold),
+        (874, 198, 28, -96, (218, 172, 86, 215)),
+        (892, 298, 26, -24, sage),
+        (254, 132, 22, -62, gold),
+        (604, 126, 20, -110, gold),
+    ]:
+        draw_ginkgo_leaf(gx, gy, gs, ga, gc)
+
+    # Tapered ink ground baseline dissolving at both ends
+    for i in range(88):
+        u0 = i / 88.0
+        u1 = (i + 1) / 88.0
+        x0 = 104 + u0 * 832
+        x1 = 104 + u1 * 832
+        opa = int(190 * (math.sin(u0 * math.pi) ** 0.7))
+        dr.line([(x0, 348), (x1, 348)], fill=(48, 38, 30, opa), width=4)
+
+    arr = alpha_composite(wash, np.asarray(im, dtype=np.float32))
+    # Delicate printmaking grain
+    grain = fbm2d(H, W, ((28, 0.45), (84, 0.35), (190, 0.20)), seed=827)
+    arr[:, :, 3] *= np.clip(0.88 + 0.18 * grain, 0.0, 1.0)
+    return save_supersampled_webp(arr, 520, 220, OUT_DIR / "ui_campus_crest.webp")
+
+
 def render_preview(items: list[tuple[str, np.ndarray]], preview_path: Path) -> None:
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     cols = 2
@@ -652,7 +820,7 @@ def main() -> int:
             preview_path = Path(sys.argv[idx + 1])
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    print("[ui-studio] Synthesizing 6 restrained 2x-supersampled true-alpha freeform UI plates...")
+    print("[ui-studio] Synthesizing 8 restrained 2x-supersampled true-alpha freeform UI plates...")
     items = [
         ("ui_title_emblem.webp", build_title_emblem()),
         ("ui_radar_polaroid.webp", build_radar_polaroid()),
@@ -660,11 +828,13 @@ def main() -> int:
         ("ui_ammo_tag.webp", build_ammo_tag()),
         ("ui_radio_ribbon.webp", build_radio_ribbon()),
         ("ui_dossier_sheet.webp", build_dossier_sheet()),
+        ("ui_voice_wheel.webp", build_voice_wheel()),
+        ("ui_campus_crest.webp", build_campus_crest()),
     ]
     if preview_path is not None:
         render_preview(items, preview_path)
     total_kb = sum((OUT_DIR / name).stat().st_size for name, _ in items) / 1024.0
-    print(f"[ui-studio] DONE: 6 restrained freeform WebP art plates ({total_kb:.1f} KB total)")
+    print(f"[ui-studio] DONE: 8 restrained freeform WebP art plates ({total_kb:.1f} KB total)")
     return 0
 
 
