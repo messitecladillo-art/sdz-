@@ -589,6 +589,7 @@ export class BotAndHordeDirector {
     const dealt = Math.max(4, Math.round(rawDamage * armorMit));
     if (bot.armor > 0) bot.armor = Math.max(0, bot.armor - Math.round(dealt * 0.45));
     bot.hp -= dealt;
+    bot.avatar?.triggerHitFlinch?.(zone);
 
     if (bot.hp <= 0) {
       bot.alive = false;
@@ -877,6 +878,7 @@ export class BotAndHordeDirector {
             aim.y += (Math.random() - 0.5) * cfg.acc;
             aim.z += (Math.random() - 0.5) * cfg.acc;
             this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, aim, localPlayer.pos);
+            b.avatar?.triggerFireKick?.();
             this.emitSound(_muzzle, 'fire');
           }
           b.fireCd = cfg.react * (0.65 + Math.random() * 0.7);

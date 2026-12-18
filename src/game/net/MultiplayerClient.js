@@ -144,6 +144,7 @@ export class MultiplayerClient {
         this.callbacks.onRosterChange?.(this.peers.size + 1);
       }
     } else if (msg.type === 'peer_fire') {
+      this.peers.get(msg.id)?.avatar?.triggerFireKick?.();
       this.callbacks.onRemoteFire?.(msg);
     } else if (msg.type === 'peer_hit') {
       if (msg.targetId === this.localId) this.callbacks.onLocalHit?.(msg);

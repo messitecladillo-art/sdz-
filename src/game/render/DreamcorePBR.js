@@ -247,6 +247,84 @@ export function getDreamcoreTextures() {
     CACHE.icCard = toTex(cCard, 1, 1, true);
   }
 
+  // 10. Natural Warm East-Asian Photorealistic Skin Tone (subtle pore & brow shading under helmet/balaclava)
+  const cSkin = makeCanvas(128, 128);
+  if (cSkin) {
+    const ctx = cSkin.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, '#c89b79');
+    g.addColorStop(0.45, '#deb493');
+    g.addColorStop(1, '#cfa17e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 650; i++) {
+      const x = (i * 47) % 128;
+      const y = (i * 83) % 128;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(130,72,48,0.06)' : 'rgba(255,232,210,0.06)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+    CACHE.skinTone = toTex(cSkin, 1, 1, true);
+  }
+
+  // 11. Soft Fabric Crease / Micro-Wrinkle Bump Map (catches realistic 16:40 grazing rim-light on sleeves & pants)
+  const cWrinkle = makeCanvas(256, 256);
+  if (cWrinkle) {
+    const ctx = cWrinkle.getContext('2d');
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 2) {
+      for (let x = 0; x < 256; x += 2) {
+        const fold = Math.sin(y * 0.16 + Math.sin(x * 0.06) * 1.9) * 28
+          + Math.cos(x * 0.11 - y * 0.09) * 16
+          + (((x * 17 + y * 31) & 15) - 8);
+        const v = Math.max(0, Math.min(255, Math.round(128 + fold)));
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+    CACHE.clothWrinkleBump = toTex(cWrinkle, 2, 2, false);
+  }
+
+  // 12. Matte Full-Grain Tactical Boot Leather & Carbon-Fiber Knuckle Weave
+  const cLeather = makeCanvas(128, 128);
+  if (cLeather) {
+    const ctx = cLeather.getContext('2d');
+    ctx.fillStyle = '#1b1f24';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 4) {
+      for (let x = 0; x < 128; x += 4) {
+        const hi = (((x >> 2) + (y >> 2)) & 1) === 0;
+        ctx.fillStyle = hi ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.12)';
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }
+    CACHE.bootLeather = toTex(cLeather, 3, 3, true);
+  }
+
+  // 13. Tactical Digital Wristwatch Dial (16:40 · SDZ for 1P CS:GO left wrist)
+  const cWatch = makeCanvas(128, 128);
+  if (cWatch) {
+    const ctx = cWatch.getContext('2d');
+    ctx.fillStyle = '#07141d';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#38e8ff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(64, 64, 54, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#38f2a8';
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SDZ · OPS', 64, 38);
+    ctx.fillStyle = '#6cf4ff';
+    ctx.font = 'bold 34px monospace';
+    ctx.fillText('16:40', 64, 76);
+    ctx.fillStyle = '#ffbe4f';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText('HR 74 · 013', 64, 102);
+    CACHE.watchDial = toTex(cWatch, 1, 1, true);
+  }
+
   return CACHE;
 }
 

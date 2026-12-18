@@ -8,7 +8,7 @@ import { AtmosphereSystem } from '../engine/render/AtmosphereAndSpace.js';
 import { createDeltaPostPipeline, AdaptiveQualityGovernor } from '../engine/render/PerformanceOptimizer.js';
 import { VFXPool } from '../engine/render/VFXPool.js';
 import { ProceduralAudio } from './audio/ProceduralAudio.js';
-import { TacticalAvatar, DREAMCORE_OPERATORS, OPERATOR_ORDER } from './entities/TacticalAvatar.js';
+import { TacticalAvatar, DREAMCORE_OPERATORS, OPERATOR_ORDER, preloadCharacterModels } from './entities/TacticalAvatar.js';
 import { WeaponSystem } from './weapons/WeaponSystem.js';
 import { VehicleSystem } from './vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from './ai/BotAndHordeDirector.js';
@@ -69,7 +69,7 @@ const audio = new ProceduralAudio();
 // =========================================================================
 // 2. Player State, Dreamcore Operator Avatar, Body Parts & Skills
 // =========================================================================
-const initialOperator = DREAMCORE_OPERATORS[params.get('op')] ? params.get('op') : 'watcher';
+const initialOperator = DREAMCORE_OPERATORS[params.get('op')] ? params.get('op') : 'student';
 
 const player = {
   id: 'local',
@@ -511,6 +511,7 @@ function tryFireLocal() {
     player.recoilRecoverPitch = Math.min(0.14, player.recoilRecoverPitch + fired.pitchKick * 0.55);
     player.recoilRecoverYaw = THREE.MathUtils.clamp(player.recoilRecoverYaw + fired.yawKick * 0.45, -0.08, 0.08);
     player.lastFireTime = performance.now();
+    playerAvatar.triggerFireKick();
     // Classic CS:GO AWP unscoping after bolt shot
     if (fired.weaponId === 'awm' && player.awpZoomStage > 0) {
       player.awpZoomStage = 0;
@@ -529,6 +530,7 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso') {
   if (player.armor > 0) player.armor = Math.max(0, player.armor - Math.round(dealt * 0.5));
   player.hp -= dealt;
   player.damageFlash = 1.0;
+  playerAvatar.triggerHitFlinch(zone);
   if (fromPos) director.emitSound(fromPos, 'fire');
 
   // Update Delta Force Body-Part Integrity Doll
@@ -1195,6 +1197,7 @@ function updatePlayerLocomotion(dt) {
     speed: horizSpeed,
     crouch: player.crouch,
     sliding: player.slideTimer > 0,
+    airborne: !player.grounded && !player.parachute,
     lean: player.lean,
     pitch: player.pitch,
     parachute: player.parachute,
@@ -1241,7 +1244,8 @@ function updateCamera(dt) {
     if (chR) chR.style.transform = `translateX(${gapPx.toFixed(1)}px)`;
   }
 
-  const lookYaw = player.yaw + (keys.has('AltLeft') || keys.has('AltRight') ? player.freeLookYawOffset : 0);
+  const orbitOverride = typeof player.qaOrbitYaw === 'number' && Math.abs(player.qaOrbitYaw) > 0.0001;
+  const lookYaw = player.yaw + (orbitOverride ? player.qaOrbitYaw : (keys.has('AltLeft') || keys.has('AltRight') ? player.freeLookYawOffset : 0));
 
   if (player.vehicle) {
     const v = player.vehicle;
@@ -1267,9 +1271,9 @@ function updateCamera(dt) {
     );
     camera.rotation.set(player.pitch, lookYaw, -player.lean * 0.12, 'YXZ');
   } else {
-    const shoulder = (player.lean === -1 ? -0.58 : 0.58) + leanOff * 0.5;
-    const armDist = player.parachute ? 6.5 : 3.05;
-    _camOrigin.set(player.pos.x + rx * shoulder, player.pos.y + eyeH + 0.12, player.pos.z + rz * shoulder);
+    const shoulder = orbitOverride ? 0.0 : ((player.lean === -1 ? -0.58 : 0.58) + leanOff * 0.5);
+    const armDist = player.qaCamDist > 0 ? player.qaCamDist : (player.parachute ? 6.5 : 3.05);
+    _camOrigin.set(player.pos.x + rx * shoulder, player.pos.y + (orbitOverride ? 1.25 : eyeH + 0.12), player.pos.z + rz * shoulder);
     const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
     _camDir.set(Math.sin(lookYaw) * cp, -sp, Math.cos(lookYaw) * cp).normalize();
     const hit = world.collider.raycastWorld(_camOrigin, _camDir, armDist, _camHit);
@@ -1533,10 +1537,14 @@ async function boot() {
   const bar = $('splashBar');
   const msg = $('splashMsg');
 
-  await world.load((pct, text) => {
-    bar.style.width = `${pct}%`;
-    msg.textContent = text;
-  });
+  await Promise.all([
+    world.load((pct, text) => {
+      bar.style.width = `${pct}%`;
+      msg.textContent = text;
+    }),
+    preloadCharacterModels('/assets'),
+  ]);
+  playerAvatar.upgradeToSkinnedIfReady();
 
   weapons = new WeaponSystem(scene, camera, world.collider, vfx, audio, world.pond);
   vehicles = new VehicleSystem(scene, world.collider, world.pond, vfx);
@@ -1580,7 +1588,7 @@ async function boot() {
 
   // Expose deterministic QA & visual inspection API (SDZGTA V2.0)
   window.__SDZGTA__ = {
-    version: '2.0.0',
+    version: '2.2.0',
     gpuRenderer,
     isSoftwareGpu,
     isMobile,
@@ -1609,10 +1617,16 @@ async function boot() {
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, true);
     },
-    setView: ({ firstPerson, ads, weaponId }) => {
+    setView: ({ firstPerson, ads, weaponId, orbitYaw, camDist, crouch } = {}) => {
       if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
       if (typeof firstPerson === 'boolean') player.firstPerson = firstPerson;
       if (typeof ads === 'boolean') player.ads = ads;
+      if (typeof orbitYaw === 'number') player.qaOrbitYaw = orbitYaw;
+      if (typeof camDist === 'number') player.qaCamDist = camDist;
+      if (typeof crouch === 'boolean') {
+        player.toggleCrouch = crouch;
+        player.crouch = crouch;
+      }
     },
     setOperator: (opId) => setOperator(opId),
     triggerSkill: () => { player.skillCd = 0; return triggerOperatorSkill(); },
@@ -1653,7 +1667,9 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '2.0.0',
+      version: '2.2.0',
+      playerSkinned: !!playerAvatar?.isSkinned,
+      botsSkinned: director.bots.filter((b) => b.avatar?.isSkinned).length,
       gpuRenderer,
       fps: governor.fps,
       emaMs: Number(governor.emaMs.toFixed(2)),

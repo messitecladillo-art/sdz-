@@ -215,8 +215,8 @@ function addOrientedLimb(parent, pStart, pEnd, rTop, rBot, mat, isCapsule = fals
   const len = dir.length();
   const mid = pStart.clone().add(pEnd).multiplyScalar(0.5);
   const geo = isCapsule
-    ? new THREE.CapsuleGeometry(rTop, Math.max(0.02, len - rTop * 1.4), 6, 10)
-    : new THREE.CylinderGeometry(rTop, rBot, len + 0.022, 10);
+    ? new THREE.CapsuleGeometry(rTop, Math.max(0.02, len - rTop * 1.4), 8, 14)
+    : new THREE.CylinderGeometry(rTop, rBot, len + 0.022, 14);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(mid);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
@@ -225,54 +225,164 @@ function addOrientedLimb(parent, pStart, pEnd, rTop, rBot, mat, isCapsule = fals
 }
 
 /**
- * 构建第一人称写实战术手套与深蓝校服袖口双臂（沿掌心-腕部-肘部骨骼矢量无缝衔接，检视与压枪时自然联动）
+ * 构建与 Blender 做旧蓝白校服男学生完全一致的 CS:GO 第一人称写实五指手部、16:40 电子腕表与双白条纹做旧校服袖口
  */
 function buildFirstPersonHands(tex, isSmg) {
   const hands = new THREE.Group();
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1a1f26, map: tex.nylon || null, roughness: 0.58, metalness: 0.16 });
-  const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x353c46, roughness: 0.30, metalness: 0.62 });
-  const cuffMat = new THREE.MeshStandardMaterial({ color: 0x264b78, map: tex.nylon || null, roughness: 0.72 });
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0xcbd8e6, map: tex.schoolCloth || null, roughness: 0.78 });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex.skinTone || null,
+    roughness: 0.62,
+    metalness: 0.02,
+  });
+  const gloveMat = new THREE.MeshStandardMaterial({
+    color: 0x1e242c,
+    map: tex.bootLeather || tex.nylon || null,
+    bumpMap: tex.clothWrinkleBump || null,
+    bumpScale: 0.008,
+    roughness: 0.58,
+    metalness: 0.14,
+  });
+  const knuckleMat = new THREE.MeshStandardMaterial({
+    color: 0x2c333c,
+    map: tex.bootLeather || null,
+    roughness: 0.28,
+    metalness: 0.58,
+  });
+  const cuffMat = new THREE.MeshStandardMaterial({
+    color: 0x3b5878,
+    map: tex.nylon || null,
+    bumpMap: tex.clothWrinkleBump || null,
+    bumpScale: 0.010,
+    roughness: 0.78,
+  });
+  const sleeveMat = new THREE.MeshStandardMaterial({
+    color: 0x5d81a4,
+    map: tex.nylon || null,
+    bumpMap: tex.clothWrinkleBump || null,
+    bumpScale: 0.014,
+    roughness: 0.84,
+  });
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xe6e2d5,
+    roughness: 0.82,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x15191f, roughness: 0.45, metalness: 0.35 });
 
-  // Right Hand (tactical glove on pistol grip + seamless oriented cuff & school-jacket forearm)
+  // =========================================================================
+  // 1. Right Firing Hand (fingerless tactical palm wrap + natural skin fingers + striped weathered sleeve)
+  // =========================================================================
   const rGroup = new THREE.Group();
   const gripZ = isSmg ? 0.08 : 0.115;
-  const rPalmPos = new THREE.Vector3(0.014, -0.082, gripZ);
-  const rWristPos = new THREE.Vector3(0.055, -0.132, gripZ + 0.085);
-  const rElbowPos = new THREE.Vector3(0.145, -0.225, gripZ + 0.275);
-  const rPalm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.068, 0.066), gloveMat);
+  const rPalmPos = new THREE.Vector3(0.018, -0.082, gripZ);
+  const rWristPos = new THREE.Vector3(0.058, -0.132, gripZ + 0.085);
+  const rElbowPos = new THREE.Vector3(0.148, -0.228, gripZ + 0.275);
+
+  const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.036, 6, 12), gloveMat);
+  rPalm.scale.set(0.95, 1.0, 1.15);
   rPalm.position.copy(rPalmPos);
   rGroup.add(rPalm);
-  const rKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.016, 0.022), knuckleMat);
-  rKnuckle.position.set(0.014, -0.050, gripZ - 0.02);
+  const rKnuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.044, 4, 10), knuckleMat);
+  rKnuckle.rotation.z = Math.PI / 2;
+  rKnuckle.position.set(0.024, -0.056, gripZ - 0.014);
   rGroup.add(rKnuckle);
-  addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.032, 0.038, cuffMat, false);
-  addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.038, 0.040, sleeveMat, true);
+  addOrientedLimb(rGroup, new THREE.Vector3(0.026, -0.054, gripZ - 0.025), new THREE.Vector3(0.014, -0.048, gripZ - 0.068), 0.0085, 0.0075, skinMat, true);
+  for (let f = 0; f < 3; f++) {
+    const fy = -0.070 - f * 0.018;
+    addOrientedLimb(rGroup, new THREE.Vector3(0.024, fy, gripZ - 0.018), new THREE.Vector3(-0.016, fy - 0.004, gripZ - 0.024), 0.0085, 0.0072, skinMat, true);
+  }
+  addOrientedLimb(rGroup, new THREE.Vector3(0.006, -0.066, gripZ + 0.014), new THREE.Vector3(-0.022, -0.056, gripZ - 0.010), 0.0095, 0.008, skinMat, true);
+  addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.031, 0.037, cuffMat, false);
+  addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.043, sleeveMat, true);
+  // Twin off-white athletic piping stripes along right sleeve
+  for (const off of [-0.009, 0.009]) {
+    addOrientedLimb(
+      rGroup,
+      rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
+      rElbowPos.clone().add(new THREE.Vector3(0.032, 0.026 + off, 0)),
+      0.0045, 0.0045, stripeMat, false
+    );
+  }
   hands.add(rGroup);
 
-  // Left Support Hand (matte-black tactical glove gripping handguard + seamless collinear wrist & forearm!)
+  // =========================================================================
+  // 2. Left Support Hand (fingerless shooting wrap + natural skin 5 fingers + 16:40 watch + striped vintage sleeve)
+  // =========================================================================
   const lGroup = new THREE.Group();
   const handZ = isSmg ? -0.14 : -0.25;
-  const lPalmPos = new THREE.Vector3(-0.018, -0.036, handZ);
-  const lWristPos = new THREE.Vector3(-0.082, -0.095, handZ + 0.075);
-  const lElbowPos = new THREE.Vector3(-0.225, -0.235, handZ + 0.250);
-  const lPalm = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.044, 0.078), gloveMat);
+  const lPalmPos = new THREE.Vector3(-0.020, -0.034, handZ);
+  const lWristPos = new THREE.Vector3(-0.084, -0.095, handZ + 0.075);
+  const lElbowPos = new THREE.Vector3(-0.228, -0.236, handZ + 0.250);
+
+  const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.042, 6, 12), gloveMat);
+  lPalm.rotation.x = Math.PI / 2;
+  lPalm.scale.set(1.08, 1.0, 0.86);
   lPalm.position.copy(lPalmPos);
   lGroup.add(lPalm);
-  for (let f = 0; f < 3; f++) {
-    const finger = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.036, 0.016), gloveMat);
-    finger.position.set(0.022, -0.020, handZ - 0.022 + f * 0.020);
-    lGroup.add(finger);
+  const lThenar = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), skinMat);
+  lThenar.scale.set(1.0, 0.85, 1.25);
+  lThenar.position.set(-0.028, -0.018, handZ + 0.022);
+  lGroup.add(lThenar);
+
+  // 4 articulated 2-phalanx fingers (natural skin fingertips + fingerless glove base)
+  for (let f = 0; f < 4; f++) {
+    const fz = handZ - 0.028 + f * 0.0185;
+    const knuckPos = new THREE.Vector3(-0.036, -0.042, fz);
+    const midJoint = new THREE.Vector3(0.014, -0.044, fz);
+    const tipPos = new THREE.Vector3(0.028, -0.014, fz);
+    addOrientedLimb(lGroup, knuckPos, midJoint, 0.0085, 0.0078, gloveMat, true);
+    addOrientedLimb(lGroup, midJoint, tipPos, 0.0076, 0.0066, skinMat, true);
+    const kShell = new THREE.Mesh(new THREE.SphereGeometry(0.0092, 8, 6), knuckleMat);
+    kShell.scale.set(0.75, 1.0, 0.95);
+    kShell.position.set(-0.045, -0.034, fz);
+    lGroup.add(kShell);
   }
-  const lThumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.034, 4, 8), gloveMat);
-  lThumb.rotation.z = Math.PI * 0.42;
-  lThumb.position.set(-0.028, 0.008, handZ + 0.008);
-  lGroup.add(lThumb);
-  const lKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.036, 0.056), knuckleMat);
-  lKnuckle.position.set(-0.048, -0.032, handZ);
-  lGroup.add(lKnuckle);
-  addOrientedLimb(lGroup, lPalmPos, lWristPos, 0.030, 0.036, cuffMat, false);
-  addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.036, 0.039, sleeveMat, true);
+
+  const tBase = new THREE.Vector3(-0.034, -0.014, handZ + 0.018);
+  const tMid = new THREE.Vector3(-0.032, 0.010, handZ + 0.002);
+  const tTip = new THREE.Vector3(-0.016, 0.020, handZ - 0.022);
+  addOrientedLimb(lGroup, tBase, tMid, 0.0105, 0.0092, gloveMat, true);
+  addOrientedLimb(lGroup, tMid, tTip, 0.0090, 0.0074, skinMat, true);
+
+  // Tactical Digital Wristwatch (16:40 · SDZ) on left wrist
+  const watchPos = lPalmPos.clone().lerp(lWristPos, 0.56);
+  const armDir = lElbowPos.clone().sub(lPalmPos).normalize();
+  const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0355, 0.0365, 0.022, 14), strapMat);
+  watchStrap.position.copy(watchPos);
+  watchStrap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir);
+  lGroup.add(watchStrap);
+
+  const watchHead = new THREE.Group();
+  watchHead.position.copy(watchPos).add(new THREE.Vector3(0.022, 0.026, -0.008));
+  watchHead.rotation.set(-0.55, 0.42, -0.25);
+  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.020, 0.008, 16), knuckleMat);
+  bezel.rotation.x = Math.PI / 2;
+  watchHead.add(bezel);
+  const dial = new THREE.Mesh(
+    new THREE.CircleGeometry(0.016, 16),
+    new THREE.MeshStandardMaterial({
+      map: tex.watchDial || null,
+      emissive: 0x38e8ff,
+      emissiveMap: tex.watchDial || null,
+      emissiveIntensity: 0.95,
+      roughness: 0.14,
+    })
+  );
+  dial.position.z = 0.0046;
+  watchHead.add(dial);
+  lGroup.add(watchHead);
+
+  // Ribbed cuff + weathered sky-blue sleeve + twin off-white piping stripes!
+  addOrientedLimb(lGroup, lPalmPos, lWristPos, 0.031, 0.036, cuffMat, false);
+  addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.036, 0.043, sleeveMat, true);
+  for (const off of [-0.009, 0.009]) {
+    addOrientedLimb(
+      lGroup,
+      lWristPos.clone().add(new THREE.Vector3(-0.024, 0.024 + off, -0.008)),
+      lElbowPos.clone().add(new THREE.Vector3(-0.028, 0.026 + off, -0.010)),
+      0.0045, 0.0045, stripeMat, false
+    );
+  }
   hands.add(lGroup);
 
   return hands;

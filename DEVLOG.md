@@ -42,3 +42,19 @@
   2. `WeaponDefs.js` 新增 `addOrientedLimb` 通过 `quaternion.setFromUnitVectors` 沿掌心→腕部→肘部骨骼矢量建模，经 `15_dreamcore_weapon_inspect.png` 视觉复查实现零断层自然握持。
   3. 移除 WebGL2 离屏 `HalfFloat + DepthTexture` 双次 1080p MSAA `blitFramebuffer` 带宽瓶颈，保留全分辨率 HDR + AMD FidelityFX CAS + 6-tap GTAO/SSGI + 体积光径向早退 + 4-tap 双线性 Bloom，经 `01_south_gate_dream1640.png` 复查画质零损、建筑边沿锐利。
   4. 最终验收结果：**13/13 无头 CLI 断言（2.25s）+ 20/20 RTX 4060 实机双浏览器 & 手机横屏截图全通过，0 报错，桌面 1080p 稳态 72 FPS（体育馆/练湖 250 FPS、013 教室 203 FPS、省丹中站 193 FPS），手机横屏 844×390 稳态 112–140 FPS**。
+
+---
+
+## V2.1 – V2.2：仿 CS:GO 第一人称重构 × Blender 4.3.2 原生骨骼写实校服男学生定版
+
+### 1. 仿 CS:GO 默认第一人称视角与硬核枪感 (`main.js`, `WeaponSystem.js`, `WeaponDefs.js`, `public/index.html`)
+- 默认视角切换为第一人称（`firstPerson: true`，`V` 随时切换 3P），新增 CS:GO 标志性机制：**急停高精度首发（Counter-Strafe 速度判定）**、**确定性 7/T 字压枪散布曲线**、**随扩散实时伸缩的霓虹绿描边动态十字准星**、`Q` 秒切上次武器、`Shift` 静步、`Ctrl` 按住下蹲、AWM 右键两段开镜（2.5x → 8x → 关镜）、`F` 武器检视/交互与鼠标滚轮切枪。
+- 1P 视模双臂全面翻新：匹配做旧天蓝/藏青双白条纹校服袖口、罗纹袖口、露指防滑射击手套（可见自然肤色指节）与左腕发光 `16:40 · SDZ` 电子手表。
+
+### 2. 本地 Blender 4.3.2 原生建制高精度校服男学生骨骼资产 (`scripts/build_blender_student.py` → `public/assets/sdz_student.glb`)
+- 依据定稿六视图（`docs/character_sheets/sdz_student_6view.jpg`），使用本地无头 **Blender 4.3.2** 纯程序化雕塑并绑定 `public/assets/sdz_student.glb`（**2.36 MB / 17,376 三角面 / 11 套打包 PBR 贴图 / 21 根人形骨骼 / 6 套 30fps 循环 NLA 动作**：`Idle`、`Walk`、`Run`、`CrouchIdle`、`CrouchWalk`、`Jump`）。
+- 攻克三项关键 Blender/glTF 工程细节：
+  1. 无头模式下像素先落盘 PNG 再 `reload()+pack()` 解决全黑贴图问题，分离骨盆纯藏青材质与颈部/耳朵纯肤色材质，将高清人脸投影贴合至雕塑面颅，细银框眼镜与自然微乱刘海清晰可辨。
+  2. 在 `TacticalAvatar.js` 中缓存 `GLTFLoader` 去点命名（`UpperArmR`/`ForeArmR` 等）与每个骨骼的 glTF Rest Quaternion，采用**胸腔侧身 25° 战术抵肩 + 精确 FK 求解双手角度**（右手误差 3mm 贴合握把、左手误差 2mm 托护木，俯仰随 `Chest` 整体锁定零漂移，0.80x 真实 81cm 枪长零穿背）并补偿下蹲根高度使帆布鞋底零悬空贴地。
+  3. 保留完整程序化 15 关节骨架作为 Node 无头压测回退路径，支持 `student` 默认裸颜眼镜形态及其他 4 套梦核头饰在 `Head` 骨骼上的无缝挂载。
+- **V2.2 最终验收**：`npm run test:sim` **13/13 PASS**，`scripts/restore_assets.py` 全 8 项资产 SHA-256 校验通过，`npm run check:git-size` 全部 `< 45 MB`，RTX 4060 实机 `node scripts/qa_v22_character.mjs` 4 张 1080p 1P/3P 视觉核验 `0` 报错（`playerSkinned=true`、`botsSkinned=12`）。
