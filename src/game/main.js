@@ -58,14 +58,14 @@ const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, w
 scene.add(camera);
 
 // True Picture-in-Picture (PiP) Dual-Render Optical Scope Camera & RenderTarget (Tarkov / Delta Force style!)
-const pipRes = isMobile ? 320 : 512;
+const pipRes = isMobile ? 256 : 384;
 const pipTarget = new THREE.WebGLRenderTarget(pipRes, pipRes, {
   minFilter: THREE.LinearFilter,
   magFilter: THREE.LinearFilter,
   type: THREE.UnsignedByteType,
   depthBuffer: true,
 });
-const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 7200);
+const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 620);
 let pipActiveThisFrame = false;
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
@@ -152,6 +152,8 @@ let weapons, vehicles, director, net;
 const keys = new Set();
 let mouseDownLeft = false;
 let mouseDownRight = false;
+let rmbDownAt = 0;
+let adsWasOpenOnRmbDown = false;
 let dragLook = null;
 let uiPaused = false;
 let selectedMode = params.get('mode') || 'hazard';
@@ -264,6 +266,7 @@ const inkFxCanvas = $('inkFxCanvas');
 const inkFxCtx = inkFxCanvas ? inkFxCanvas.getContext('2d') : null;
 const damageArcs = [];
 const _inkTmpVec = new THREE.Vector3();
+let inkCanvasDirty = true;
 
 function addDirectionalDamageArc(fromPos, dealt = 22, fallbackAngle = null) {
   const worldPos = fromPos ? new THREE.Vector3(fromPos.x, fromPos.y, fromPos.z) : null;
@@ -280,6 +283,16 @@ function addDirectionalDamageArc(fromPos, dealt = 22, fallbackAngle = null) {
 
 function drawInkFxCanvas(dt) {
   if (!inkFxCanvas || !inkFxCtx) return;
+  const hasSound = !uiPaused && Boolean(director?.soundEvents?.length);
+  const hasDamage = damageArcs.length > 0;
+  if (!hasSound && !hasDamage) {
+    if (inkCanvasDirty) {
+      inkFxCtx.clearRect(0, 0, inkFxCanvas.width, inkFxCanvas.height);
+      inkCanvasDirty = false;
+    }
+    return;
+  }
+  inkCanvasDirty = true;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.floor(window.innerWidth * dpr));
   const h = Math.max(1, Math.floor(window.innerHeight * dpr));
@@ -1896,24 +1909,37 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: true });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('pointerdown', (e) => {
-  if (uiPaused || touchHud.enabled) return;
+canvas.addEventListener('auxclick', (e) => {
+  if (e.button === 1 || e.button === 2) e.preventDefault();
+});
+
+// V3.5 Fix: Use mousedown/mouseup instead of pointerdown/pointerup!
+// Under W3C Pointer Events §10.1 (Chorded Button Interactions), pressing LMB while RMB is held
+// NEVER fires pointerdown — only mousedown & pointermove(buttons=3).
+// Supports BOTH Hold-RMB (>230ms) + LMB fire AND Quick-Tap Toggle-RMB (<=230ms) + LMB fire!
+canvas.addEventListener('mousedown', (e) => {
+  if (uiPaused || touchHud.enabled || voiceWheelOpen || chatOpen) return;
   audio.unlock();
+  if (e.button === 0 || e.button === 2) {
+    if (document.pointerLockElement !== canvas) {
+      try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {}
+      if (!dragLook) dragLook = { x: e.clientX, y: e.clientY };
+    }
+  }
   if (e.button === 0) {
     mouseDownLeft = true;
-    if (document.pointerLockElement !== canvas) {
-      canvas.requestPointerLock?.()?.catch?.(() => {});
-      dragLook = { x: e.clientX, y: e.clientY };
-    }
     tryFireLocal();
   } else if (e.button === 2) {
+    e.preventDefault();
     mouseDownRight = true;
+    rmbDownAt = performance.now();
+    adsWasOpenOnRmbDown = !!player.ads;
     if (weapons?.activeId === 'awm') {
       // Authentic CS:GO AWP 2-stage right-click scope cycle (0 -> 4x PiP -> 9.5x PiP -> 0)
       player.awpZoomStage = (player.awpZoomStage + 1) % 3;
       player.ads = player.awpZoomStage > 0;
       audio.playAdsClick(player.ads);
-    } else {
+    } else if (!player.ads) {
       player.ads = true;
       audio.playAdsClick(true);
     }
@@ -1926,11 +1952,28 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
-window.addEventListener('pointerup', (e) => {
-  if (e.button === 0) { mouseDownLeft = false; dragLook = null; }
-  if (e.button === 2) {
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) {
+    mouseDownLeft = false;
+    if (!mouseDownRight) dragLook = null;
+  } else if (e.button === 2) {
     mouseDownRight = false;
-    if (weapons?.activeId !== 'awm') player.ads = false;
+    if (!mouseDownLeft) dragLook = null;
+    if (weapons?.activeId !== 'awm') {
+      const heldMs = performance.now() - rmbDownAt;
+      if (heldMs > 230) {
+        // Hold-to-ADS: releasing RMB cleanly exits scope
+        if (player.ads) {
+          player.ads = false;
+          audio.playAdsClick(false);
+        }
+      } else if (adsWasOpenOnRmbDown) {
+        // Click-Toggle-ADS: quick second tap toggles scope off
+        player.ads = false;
+        audio.playAdsClick(false);
+      }
+      // Quick first tap (<=230ms & !adsWasOpenOnRmbDown): keep ADS latched open for click-toggle aiming!
+    }
   }
 });
 
@@ -1946,6 +1989,16 @@ window.addEventListener('mousemove', (e) => {
       updateVoiceWheelSectorFromXY(e.clientX - (r.left + r.width * 0.5), e.clientY - (r.top + r.height * 0.5));
     }
     return;
+  }
+  // Chorded-button state sync in Pointer Lock (guards against any OS/WebView dropped mouseup/mousedown)
+  if (document.pointerLockElement === canvas && typeof e.buttons === 'number' && !chatOpen) {
+    const leftNow = (e.buttons & 1) !== 0;
+    if (leftNow && !mouseDownLeft) {
+      mouseDownLeft = true;
+      tryFireLocal();
+    } else if (!leftNow && mouseDownLeft) {
+      mouseDownLeft = false;
+    }
   }
   let dx = 0, dy = 0;
   if (document.pointerLockElement === canvas) {
@@ -2041,7 +2094,7 @@ function updatePlayerLocomotion(dt) {
     playerAvatar.root.visible = false; // Unified 1P animated cockpit rig renders hands & wheel/stick!
     playerAvatar.root.position.set(v.pos.x, v.pos.y + 0.5, v.pos.z);
     playerAvatar.root.rotation.y = v.yaw;
-    playerAvatar.updateAnimation(dt, { seated: true, voiceLevel: audio.getVoiceAmplitude(dt) });
+    playerAvatar.updateFirstPersonHidden(dt, { seated: true, voiceLevel: audio.getVoiceAmplitude(dt) });
     return;
   }
 
@@ -2234,25 +2287,62 @@ function updatePlayerLocomotion(dt) {
     closeLootDrawer();
   }
 
-  playerAvatar.root.visible = !player.firstPerson && !player.ads;
+  const avatarVisible = !player.firstPerson && !player.ads;
+  playerAvatar.root.visible = avatarVisible;
   playerAvatar.root.position.copy(player.pos);
   playerAvatar.root.rotation.y = player.yaw;
-  playerAvatar.updateAnimation(dt, {
-    speed: horizSpeed,
-    crouch: player.crouch,
-    sliding: player.slideTimer > 0,
-    airborne: !player.grounded && !player.parachute,
-    lean: player.lean,
-    pitch: player.pitch,
-    parachute: player.parachute,
-    downed: player.downed,
-    collider: world.collider,
-    nearCamera: true,
-    accelFwd,
-    accelLat,
-    impactVy: landedImpactVy,
-    voiceLevel: audio.getVoiceAmplitude(dt),
-  });
+  if (avatarVisible) {
+    playerAvatar.updateAnimation(dt, {
+      speed: horizSpeed,
+      crouch: player.crouch,
+      sliding: player.slideTimer > 0,
+      airborne: !player.grounded && !player.parachute,
+      lean: player.lean,
+      pitch: player.pitch,
+      parachute: player.parachute,
+      downed: player.downed,
+      collider: world.collider,
+      nearCamera: true,
+      accelFwd,
+      accelLat,
+      impactVy: landedImpactVy,
+      voiceLevel: audio.getVoiceAmplitude(dt),
+    });
+  } else {
+    playerAvatar.updateFirstPersonHidden(dt, {
+      airborne: !player.grounded && !player.parachute,
+      parachute: player.parachute,
+      accelFwd,
+      accelLat,
+      impactVy: landedImpactVy,
+      voiceLevel: audio.getVoiceAmplitude(dt),
+    });
+  }
+}
+
+const _crosshairDom = {
+  root: $('crosshair'),
+  t: $('crosshair')?.querySelector('.ch-t') || null,
+  b: $('crosshair')?.querySelector('.ch-b') || null,
+  l: $('crosshair')?.querySelector('.ch-l') || null,
+  r: $('crosshair')?.querySelector('.ch-r') || null,
+  lastGap: -1,
+};
+const _slotBtns = Array.from(document.querySelectorAll('[data-slot]'));
+const _havocPips = {};
+document.querySelectorAll('[data-sec]').forEach((el) => { _havocPips[el.dataset.sec] = el; });
+const _hudCache = {};
+function setCachedText(id, val) {
+  if (_hudCache[id] === val) return;
+  _hudCache[id] = val;
+  const el = $(id);
+  if (el) el.textContent = val;
+}
+function setCachedHtml(id, val) {
+  if (_hudCache[id] === val) return;
+  _hudCache[id] = val;
+  const el = $(id);
+  if (el) el.innerHTML = val;
 }
 
 function updateCamera(dt) {
@@ -2296,19 +2386,19 @@ function updateCamera(dt) {
     }
   }
 
-  // Live CS:GO Dynamic Crosshair Gap (contracts sharply on counter-strafe/crouch, blooms on run/jump/spray!)
+  // Live CS:GO Dynamic Crosshair Gap (cached DOM refs + dirty-threshold to prevent per-frame style thrash!)
   if (!showLegacyScope && !usePipNow && !player.vehicle) {
     const spd = Math.hypot(player.vel.x, player.vel.z);
     const dynSpread = weapons.getDynamicSpread(spd, player.grounded, player.crouch, player.ads);
     const gapPx = THREE.MathUtils.clamp(2.2 + dynSpread * 380, 2.0, 22.0);
-    const chT = chEl.querySelector('.ch-t');
-    const chB = chEl.querySelector('.ch-b');
-    const chL = chEl.querySelector('.ch-l');
-    const chR = chEl.querySelector('.ch-r');
-    if (chT) chT.style.transform = `translateY(${(-gapPx).toFixed(1)}px)`;
-    if (chB) chB.style.transform = `translateY(${gapPx.toFixed(1)}px)`;
-    if (chL) chL.style.transform = `translateX(${(-gapPx).toFixed(1)}px)`;
-    if (chR) chR.style.transform = `translateX(${gapPx.toFixed(1)}px)`;
+    if (Math.abs(gapPx - _crosshairDom.lastGap) > 0.08) {
+      _crosshairDom.lastGap = gapPx;
+      const g = gapPx.toFixed(1);
+      if (_crosshairDom.t) _crosshairDom.t.style.transform = `translateY(-${g}px)`;
+      if (_crosshairDom.b) _crosshairDom.b.style.transform = `translateY(${g}px)`;
+      if (_crosshairDom.l) _crosshairDom.l.style.transform = `translateX(-${g}px)`;
+      if (_crosshairDom.r) _crosshairDom.r.style.transform = `translateX(${g}px)`;
+    }
   }
 
   const orbitOverride = typeof player.qaOrbitYaw === 'number' && Math.abs(player.qaOrbitYaw) > 0.0001;
@@ -2401,66 +2491,79 @@ function updateBodyPartDoll() {
 
 function updateHUD(stats) {
   const area = campusAreaName(player.pos.x, player.pos.y, player.pos.z);
-  $('hudLocation').textContent = area;
-  $('radarLoc').textContent = area;
-  $('hudPerf').textContent = `${governor.fps} FPS · ${stats.calls} DC`;
+  setCachedText('hudLocation', area);
+  setCachedText('radarLoc', area);
+  setCachedText('hudPerf', `${governor.fps} FPS · ${stats.calls} DC`);
 
-  $('hpBar').style.width = `${Math.max(0, player.hp)}%`;
-  $('hpVal').textContent = String(Math.round(player.hp));
-  $('armorBar').style.width = `${Math.max(0, player.armor)}%`;
-  $('armorVal').textContent = String(Math.round(player.armor));
+  const hpPct = `${Math.max(0, Math.round(player.hp))}%`;
+  if (_hudCache.hpBarW !== hpPct) { _hudCache.hpBarW = hpPct; $('hpBar').style.width = hpPct; }
+  setCachedText('hpVal', String(Math.round(player.hp)));
+  const arPct = `${Math.max(0, Math.round(player.armor))}%`;
+  if (_hudCache.arBarW !== arPct) { _hudCache.arBarW = arPct; $('armorBar').style.width = arPct; }
+  setCachedText('armorVal', String(Math.round(player.armor)));
   updateBodyPartDoll();
 
-  $('hudStance').textContent = player.vehicle
+  const stanceStr = player.vehicle
     ? `驾驶 · ${player.vehicle.spec.name}`
     : `${player.downed ? '重伤' : player.swimming ? '游泳' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
+  setCachedText('hudStance', stanceStr);
 
   const th = weapons.activeThrowable;
-  $('hudThrow').textContent = `${th.name.slice(0, 2)}×${weapons.throwableCounts[th.id]} · 药×${weapons.medkits}`;
+  setCachedText('hudThrow', `${th.name.slice(0, 2)}×${weapons.throwableCounts[th.id]} · 药×${weapons.medkits}`);
 
   const op = DREAMCORE_OPERATORS[player.operatorId];
-  $('hudOperatorName').textContent = op.shortName;
-  $('hudSkillStatus').innerHTML = player.skillCd > 0
+  setCachedText('hudOperatorName', op.shortName);
+  const skillHtml = player.skillCd > 0
     ? `<span class="skill-cd">${player.skillCd.toFixed(0)}s 充能</span>`
     : `<span class="skill-key">X</span> ${op.skillName.slice(0, 4)}就绪`;
+  setCachedHtml('hudSkillStatus', skillHtml);
 
   if (player.vehicle) {
     const v = player.vehicle;
     const kmh = Math.round(v.speed * 3.6);
-    $('hudWeaponName').textContent = v.spec.name;
-    $('hudWeaponMeta').textContent = `海拔 ${Math.round(v.pos.y)}m · 装甲 ${Math.round(v.hp)}/${v.maxHp}`;
-    $('hudAmmo').innerHTML = `${kmh} <span>km/h</span>`;
+    setCachedText('hudWeaponName', v.spec.name);
+    setCachedText('hudWeaponMeta', `海拔 ${Math.round(v.pos.y)}m · 装甲 ${Math.round(v.hp)}/${v.maxHp}`);
+    setCachedHtml('hudAmmo', `${kmh} <span>km/h</span>`);
   } else {
     const def = weapons.activeDef;
     const st = weapons.activeState;
-    $('hudWeaponName').textContent = def.name;
-    $('hudWeaponMeta').textContent = `${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · Q切枪 · Shift静步 · F检视`;
-    $('hudAmmo').innerHTML = `${st.ammo} <span>/ ${st.reserve}</span>`;
-    document.querySelectorAll('[data-slot]').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.slot) === def.slot);
-    });
-    $('btnLaser').classList.toggle('active', weapons.laserEnabled);
+    setCachedText('hudWeaponName', def.name);
+    setCachedText('hudWeaponMeta', `${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · Q切枪 · Shift静步 · F检视`);
+    setCachedHtml('hudAmmo', `${st.ammo} <span>/ ${st.reserve}</span>`);
+    if (_hudCache.activeSlot !== def.slot) {
+      _hudCache.activeSlot = def.slot;
+      for (let i = 0; i < _slotBtns.length; i++) {
+        _slotBtns[i].classList.toggle('active', Number(_slotBtns[i].dataset.slot) === def.slot);
+      }
+    }
+    if (_hudCache.laserEnabled !== weapons.laserEnabled) {
+      _hudCache.laserEnabled = weapons.laserEnabled;
+      $('btnLaser').classList.toggle('active', weapons.laserEnabled);
+    }
   }
 
   // Mode header stats + Havoc Sector Bar + Hazard Extraction Banner
-  $('havocBar').hidden = director.mode !== 'havoc';
+  const isHavoc = director.mode === 'havoc';
+  if (_hudCache.isHavoc !== isHavoc) { _hudCache.isHavoc = isHavoc; $('havocBar').hidden = !isHavoc; }
   if (director.mode === 'hazard') {
-    const leftBoxes = director.lootBoxes.filter((b) => !b.opened).length;
-    $('hudModeStats').textContent = `烽火地带 · 资产 ₩${director.bagValue.toLocaleString()} · 物资箱 ${leftBoxes} · 淘汰 ${player.kills}`;
+    let leftBoxes = 0;
+    for (let i = 0; i < director.lootBoxes.length; i++) if (!director.lootBoxes[i].opened) leftBoxes++;
+    setCachedText('hudModeStats', `烽火地带 · 资产 ₩${director.bagValue.toLocaleString()} · 物资箱 ${leftBoxes} · 淘汰 ${player.kills}`);
     if (director.extractActiveZone && !director.hazardExtracted) {
       const rem = Math.max(0, 10 - director.extractProgress);
-      $('extractBanner').textContent = `绿烟撤离中（${director.extractActiveZone.label}）… ${rem.toFixed(1)}s`;
+      setCachedText('extractBanner', `绿烟撤离中（${director.extractActiveZone.label}）… ${rem.toFixed(1)}s`);
       $('extractBanner').hidden = false;
     } else {
       $('extractBanner').hidden = true;
     }
   } else if (director.mode === 'havoc') {
     $('extractBanner').hidden = true;
-    $('hudModeStats').textContent = `全面战场 1.4km · 淘汰 ${player.kills}`;
-    $('havocAlphaTkt').textContent = String(director.alphaTickets);
-    $('havocBravoTkt').textContent = String(director.bravoTickets);
-    for (const sec of director.sectors) {
-      const pip = document.querySelector(`[data-sec="${sec.code}"]`);
+    setCachedText('hudModeStats', `全面战场 1.4km · 淘汰 ${player.kills}`);
+    setCachedText('havocAlphaTkt', String(director.alphaTickets));
+    setCachedText('havocBravoTkt', String(director.bravoTickets));
+    for (let i = 0; i < director.sectors.length; i++) {
+      const sec = director.sectors[i];
+      const pip = _havocPips[sec.code];
       if (pip) {
         pip.classList.toggle('alpha', sec.owner === 'alpha');
         pip.classList.toggle('bravo', sec.owner === 'bravo');
@@ -2468,38 +2571,42 @@ function updateHUD(stats) {
     }
   } else if (director.mode === 'pubg') {
     $('extractBanner').hidden = true;
-    const alive = director.bots.filter((b) => b.alive).length + (player.alive ? 1 : 0);
-    $('hudModeStats').textContent = `PUBG 缩圈第${director.zonePhase}阶 · 存活 ${alive} · 淘汰 ${player.kills}`;
+    let alive = player.alive ? 1 : 0;
+    for (let i = 0; i < director.bots.length; i++) if (director.bots[i].alive) alive++;
+    setCachedText('hudModeStats', `PUBG 缩圈第${director.zonePhase}阶 · 存活 ${alive} · 淘汰 ${player.kills}`);
   } else if (director.mode === 'pve') {
     $('extractBanner').hidden = true;
-    const synths = director.bots.filter((b) => b.alive && b.team === 'synth').length + director.pveRemaining;
-    $('hudModeStats').textContent = `梦核狂潮 第${director.pveWave}波 · 残余 ${synths} · 淘汰 ${player.kills}`;
+    let synths = director.pveRemaining;
+    for (let i = 0; i < director.bots.length; i++) if (director.bots[i].alive && director.bots[i].team === 'synth') synths++;
+    setCachedText('hudModeStats', `梦核狂潮 第${director.pveWave}波 · 残余 ${synths} · 淘汰 ${player.kills}`);
   } else {
     $('extractBanner').hidden = true;
-    $('hudModeStats').textContent = `全图沙盒 · 淘汰 ${player.kills} · 穿环 ${director.ringsCleared}/${director.stuntRings.length}`;
+    setCachedText('hudModeStats', `全图沙盒 · 淘汰 ${player.kills} · 穿环 ${director.ringsCleared}/${director.stuntRings.length}`);
   }
-  $('hudWanted').textContent = director.wantedLevel > 0 ? '★'.repeat(director.wantedLevel) : '';
+  setCachedText('hudWanted', director.wantedLevel > 0 ? '★'.repeat(director.wantedLevel) : '');
 
   // Contextual Interact Prompt
   const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
   const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
   if (nearLoot && !activeLootBox && !uiPaused) {
-    $('interactPrompt').textContent = `按 F 搜索：${nearLoot.label}`;
+    setCachedText('interactPrompt', `按 F 搜索：${nearLoot.label}`);
     $('interactPrompt').hidden = false;
   } else if (nearVeh && !uiPaused) {
-    $('interactPrompt').textContent = `按 F 驾驶：${nearVeh.spec.name}`;
+    setCachedText('interactPrompt', `按 F 驾驶：${nearVeh.spec.name}`);
     $('interactPrompt').hidden = false;
   } else {
     $('interactPrompt').hidden = true;
   }
 
-  // Minimap radar shift
+  // Minimap radar shift (dirty-gated transform writes)
   const sx = player.pos.x + ORIGIN_X;
   const sy = player.pos.z + ORIGIN_Y;
   const ux = THREE.MathUtils.clamp(0.5 + (sx - 150) / 375, 0.05, 0.95);
   const uy = THREE.MathUtils.clamp(0.5 + (sy - 218) / 468.75, 0.05, 0.95);
-  $('radarImg').style.transform = `translate(${(-ux * 100).toFixed(2)}%, ${(-uy * 100).toFixed(2)}%)`;
-  $('radarPlayer').style.transform = `translate(-50%, -50%) rotate(${((-player.yaw * 180) / Math.PI).toFixed(1)}deg)`;
+  const radarTf = `translate(${(-ux * 100).toFixed(2)}%, ${(-uy * 100).toFixed(2)}%)`;
+  if (_hudCache.radarTf !== radarTf) { _hudCache.radarTf = radarTf; $('radarImg').style.transform = radarTf; }
+  const playerTf = `translate(-50%, -50%) rotate(${((-player.yaw * 180) / Math.PI).toFixed(1)}deg)`;
+  if (_hudCache.playerTf !== playerTf) { _hudCache.playerTf = playerTf; $('radarPlayer').style.transform = playerTf; }
 
   drawCompass();
   if (!$('mapModal').hidden) drawFullMapCanvas();
@@ -2619,7 +2726,7 @@ function animate(now) {
         }
       },
       onVictory: (msg) => showNotice(msg, 6500),
-    });
+    }, camera);
 
     net.update(dt, {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,
@@ -2642,7 +2749,7 @@ function animate(now) {
   }
 
   atmosphere.update(camera.position, dt, false);
-  world.update(camera, now, dt, governor);
+  world.update(camera, now, dt, governor, pipActiveThisFrame);
 
   if (postPipeline) {
     const preset = atmosphere.currentPreset;
@@ -2650,11 +2757,14 @@ function animate(now) {
     postPipeline.uniforms.uDreamcore.value = preset.dreamcore ?? 0.72;
     postPipeline.uniforms.uWetness.value = preset.wetness ?? 0.55;
     postPipeline.uniforms.uSonarRadius.value = player.sonarRadius;
+    postPipeline.uniforms.uPostQuality.value = governor.postQuality;
+    postPipeline.uniforms.uAdsPip.value = pipActiveThisFrame ? 1.0 : 0.0;
     postPipeline.uniforms.uTime.value = now * 0.001;
     atmosphere.updateSunScreenUniform(camera, postPipeline.uniforms.uSunScreenPos.value);
   }
 
   // True Picture-in-Picture Dual-Render Optical Scope Pass (renders crisp zoomed scene into eyepiece lens texture!)
+  let didPipRender = false;
   if (pipActiveThisFrame && weapons?.viewMesh?.userData?.pipSpec) {
     const pSpec = weapons.viewMesh.userData.pipSpec;
     const targetPipFov = weapons.activeId === 'awm' && player.awpZoomStage === 2 ? pSpec.fov2 : pSpec.fov1;
@@ -2671,14 +2781,21 @@ function animate(now) {
     renderer.render(scene, pipCam);
     renderer.setRenderTarget(null);
     weapons.viewModelPivot.visible = prevVis;
+    camera.updateMatrixWorld(true);
+    didPipRender = true;
   }
 
   let stats;
-  if (postPipeline && governor.usePost && camera.position.y < 1400) {
-    stats = postPipeline.render(scene, camera);
-  } else {
-    renderer.render(scene, camera);
-    stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+  if (didPipRender) scene.matrixWorldAutoUpdate = false;
+  try {
+    if (postPipeline && governor.usePost && camera.position.y < 1400) {
+      stats = postPipeline.render(scene, camera);
+    } else {
+      renderer.render(scene, camera);
+      stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    }
+  } finally {
+    if (didPipRender) scene.matrixWorldAutoUpdate = true;
   }
   lastWorldStats = stats;
   drawInkFxCanvas(dt);
@@ -2785,15 +2902,69 @@ async function boot() {
 
   teleportToStop(0);
 
-  // Delta UE5-Style Shader Pre-Warm (eliminates first-frame compile hitch!)
-  try { renderer.compile(scene, camera); } catch {}
+  // V3.5 360° Cardinal VRAM / Texture / PSO + VFXPool + PiP + Post-FBO Pre-Warm
+  // Forces ANGLE/D3D11 to upload VBOs/textures & compile all quadrant PSOs while #splash is still up!
+  try {
+    const savedYaw = player.yaw;
+    const warmMat = new THREE.Matrix4().makeTranslation(player.pos.x, player.pos.y - 40, player.pos.z);
+    const vfxPools = [vfx.tracers, vfx.sparks, vfx.shells, vfx.decals, vfx.voxels, vfx.papers];
+    for (const pool of vfxPools) {
+      if (!pool) continue;
+      pool.setMatrixAt(0, warmMat);
+      pool.instanceMatrix.needsUpdate = true;
+      pool.count = 1;
+    }
+
+    updateCamera(0.016);
+    camera.updateMatrixWorld(true);
+    world.update(camera, performance.now(), 0.016, governor, false);
+    renderer.compile(scene, camera);
+
+    const headings = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+    for (const h of headings) {
+      player.yaw = h;
+      updateCamera(0.016);
+      camera.fov = 115;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      if (postPipeline && governor.usePost) {
+        postPipeline.render(scene, camera);
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+
+    pipCam.position.copy(camera.position);
+    pipCam.quaternion.copy(camera.quaternion);
+    renderer.setRenderTarget(pipTarget);
+    renderer.render(scene, pipCam);
+    renderer.setRenderTarget(null);
+
+    for (const pool of vfxPools) {
+      if (pool) pool.count = 0;
+    }
+    player.yaw = savedYaw;
+    camera.fov = 74;
+    camera.updateProjectionMatrix();
+    updateCamera(0.016);
+    camera.updateMatrixWorld(true);
+    if (postPipeline && governor.usePost) {
+      postPipeline.render(scene, camera);
+      postPipeline.resetFboResizes();
+    }
+    governor.emaMs = 16.6;
+    governor.fps = 60;
+    governor.frames = 0;
+    lastFrameMs = performance.now();
+  } catch {}
 
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.4)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.5)
   window.__SDZGTA__ = {
-    version: '3.4.0',
+    version: '3.5.0',
+    resetPerfStats: () => { postPipeline?.resetFboResizes?.(); },
     setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
       if (open) openVoiceWheel(sectorIdx);
       else closeVoiceWheel(commit);
@@ -2826,7 +2997,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '3.4.0',
+      version: '3.5.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -2903,6 +3074,62 @@ async function boot() {
       player.ads = stage > 0;
       weapons.adsBlend = stage > 0 ? 1.0 : 0.0;
     },
+    testChordedAdsFire: (weaponId = 'qbz191', mode = 'hold') => {
+      if (player.vehicle) exitVehicle(false);
+      closeAllModals();
+      closeVoiceWheel(false);
+      setChatBarOpen(false);
+      weapons.equip(weaponId);
+      playerAvatar.setWeapon(weaponId);
+      weapons.fireCooldown = 0;
+      weapons.reloading = false;
+      weapons.boltActionTimer = 0;
+      if (weapons.activeState.ammo <= 0) weapons.activeState.ammo = weapons.activeDef.magSize;
+      player.ads = false;
+      player.awpZoomStage = 0;
+      mouseDownLeft = false;
+      mouseDownRight = false;
+
+      const ammoBefore = weapons.activeState.ammo;
+      // Step 1: Press RMB to enter ADS
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, bubbles: true, cancelable: true }));
+      const adsAfterRmb = player.ads;
+      if (mode === 'toggle' && weaponId !== 'awm') {
+        // Quick tap (<230ms) releases RMB while keeping ADS latched open
+        window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      }
+      weapons.adsBlend = player.ads ? 1.0 : 0.0;
+      updateCamera(0.016);
+      const pipActive = pipActiveThisFrame;
+
+      // Step 2: Press LMB while ADS is active (chorded buttons=3 in hold mode, or buttons=1 in toggle mode)
+      const chordButtons = mode === 'hold' ? 3 : 1;
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: chordButtons, bubbles: true, cancelable: true }));
+      const adsDuringShot = weaponId === 'awm' ? adsAfterRmb : player.ads;
+      const ammoAfter = weapons.activeState.ammo;
+      const shotsFired = ammoBefore - ammoAfter;
+
+      // Step 3: Cleanly release LMB & exit ADS
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: mode === 'hold' ? 2 : 0, bubbles: true }));
+      if (mode === 'hold') {
+        rmbDownAt = performance.now() - 360;
+        window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      } else if (weaponId !== 'awm' && player.ads) {
+        canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, bubbles: true, cancelable: true }));
+        window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      }
+      return {
+        weaponId,
+        mode,
+        adsAfterRmb,
+        adsDuringShot,
+        pipActive,
+        ammoBefore,
+        ammoAfter,
+        shotsFired,
+        adsClosedAfterCleanup: !player.ads,
+      };
+    },
     getPhysicsDiagnostics: () => ({
       ceilingAtPlayer: world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y),
       canStandUp: world.collider.canStandUp(player.pos.x, player.pos.y, player.pos.z),
@@ -2932,7 +3159,7 @@ async function boot() {
       player.grounded = true;
       player.parachute = false;
       $('noticeToast').hidden = true;
-      atmosphere.update(player.pos, 0, true);
+      atmosphere.update(player.pos, 0, false);
     },
     setWorldPose: (wx, wy, wz, yaw = 0, pitch = 0) => {
       if (player.vehicle) exitVehicle(false);
@@ -2943,7 +3170,7 @@ async function boot() {
       player.grounded = true;
       player.parachute = false;
       $('noticeToast').hidden = true;
-      atmosphere.update(player.pos, 0, true);
+      atmosphere.update(player.pos, 0, false);
     },
     setView: ({ firstPerson, _internalDebug3P, ads, weaponId, orbitYaw, camDist, crouch } = {}) => {
       if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
@@ -3039,7 +3266,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.4.0',
+      version: '3.5.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),
@@ -3054,6 +3281,8 @@ async function boot() {
       fps: governor.fps,
       emaMs: Number(governor.emaMs.toFixed(2)),
       dpr: governor.scale,
+      postQuality: governor.postQuality,
+      fboResizes: postPipeline ? postPipeline.getFboResizes() : 0,
       drawCalls: lastWorldStats.calls,
       triangles: lastWorldStats.triangles,
       interiorsLoaded: world.interiorsLoaded,

@@ -314,7 +314,7 @@ export class AtmosphereSystem {
 
     this.key = new THREE.DirectionalLight(0xffc17d, 3.35);
     this.key.castShadow = true;
-    const smSize = Math.min(renderer.capabilities.maxTextureSize, isMobile ? 2048 : 4096);
+    const smSize = Math.min(renderer.capabilities.maxTextureSize, isMobile ? 1024 : 2048);
     this.key.shadow.mapSize.set(smSize, smSize);
     this.key.shadow.normalBias = 0.048;
     this.key.shadow.bias = -0.00003;
@@ -445,23 +445,22 @@ export class AtmosphereSystem {
     }
 
     const nearMode = alt < 55 ? 'near' : 'far';
-    const sx = nearMode === 'near' ? Math.round(camPos.x / 10) * 10 : 0;
-    const sz = nearMode === 'near' ? Math.round(camPos.z / 10) * 10 : 5;
-    if (
-      forceShadow ||
-      this._lastMode !== nearMode ||
-      (nearMode === 'near' && (sx !== this._lastFocus.x || sz !== this._lastFocus.z))
-    ) {
+    const needsNearSnap =
+      nearMode === 'near' &&
+      Math.hypot(camPos.x - this._lastFocus.x, camPos.z - this._lastFocus.z) > 48;
+    if (forceShadow || this._lastMode !== nearMode || needsNearSnap) {
       this._lastMode = nearMode;
+      const sx = nearMode === 'near' ? Math.round(camPos.x / 8) * 8 : 0;
+      const sz = nearMode === 'near' ? Math.round(camPos.z / 8) * 8 : 5;
       this._lastFocus.set(sx, 6, sz);
-      const radius = nearMode === 'near' ? (this.isMobile ? 74 : 96) : 340;
-      this.key.position.copy(this._lastFocus).addScaledVector(p.sunDir, 620);
+      const radius = nearMode === 'near' ? (this.isMobile ? 84 : 118) : 340;
+      this.key.position.copy(this._lastFocus).addScaledVector(p.sunDir, 520);
       this.key.target.position.copy(this._lastFocus);
       Object.assign(this.key.shadow.camera, {
-        left: -radius, right: radius, top: radius, bottom: -radius, near: 5, far: 1350,
+        left: -radius, right: radius, top: radius, bottom: -radius, near: 5, far: 1050,
       });
-      this.key.shadow.normalBias = nearMode === 'near' ? 0.045 : 0.12;
-      this.key.shadow.bias = nearMode === 'near' ? -0.00003 : -0.00008;
+      this.key.shadow.normalBias = nearMode === 'near' ? 0.052 : 0.12;
+      this.key.shadow.bias = nearMode === 'near' ? -0.00004 : -0.00008;
       this.key.shadow.camera.updateProjectionMatrix();
       this.key.target.updateMatrixWorld();
       this.renderer.shadowMap.needsUpdate = true;

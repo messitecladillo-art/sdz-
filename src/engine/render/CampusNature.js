@@ -147,6 +147,8 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
     trees.name = 'detail' + name;
     trees.count = 0;
     trees.visible = false;
+    trees.frustumCulled = false;
+    trees.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 600);
     trees.receiveShadow = true;
     trees.castShadow = true;
     model.add(trees);
@@ -156,7 +158,7 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
   function update(cam, capacity) {
     pos.copy(cam.position);
     const cap = pos.y < 38 ? Math.min(maxNearTrees, capacity) : 0;
-    if (activeLimit === cap && pos.distanceToSquared(lastPos) < 16) return;
+    if (activeLimit === cap && pos.distanceToSquared(lastPos) < 81) return;
     lastPos.copy(pos);
     activeLimit = cap;
 
@@ -164,6 +166,7 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
     const maxDistSq = cap > 24 ? 48 * 48 : 34 * 34;
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i];
+      item.wasNear = item.near;
       item.d = (item.origin.x - pos.x) ** 2 + (item.origin.z - pos.z) ** 2;
       if (item.near) item.d *= 0.85;
       if (item.d < maxDistSq && cap > 0) shortlist.push(item);
@@ -184,11 +187,15 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
     for (const group of near.values()) {
       group.visible = group.count > 0;
       if (group.visible) {
-        group.computeBoundingSphere();
         group.instanceMatrix.needsUpdate = true;
       }
     }
     for (const [old, items] of originals) {
+      let changed = false;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].near !== items[i].wasNear) { changed = true; break; }
+      }
+      if (!changed) continue;
       old.count = 0;
       for (let i = 0; i < items.length; i++) {
         if (!items[i].near) old.setMatrixAt(old.count++, items[i].matrix);

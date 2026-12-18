@@ -43,6 +43,10 @@ export class WeaponSystem {
     this.adsBlend = 0;
     this.breathHold = false;
     this.rangefinderDist = 0;
+    this._rfAcc = 0.05;
+    this._rfLastDir = new THREE.Vector3();
+    this._wallCheckAcc = 0.04;
+    this._wallTargetPull = 0;
     this.recoilPitch = 0;
     this.recoilYaw = 0;
     this.spreadBloom = 0;
@@ -96,6 +100,7 @@ export class WeaponSystem {
       this.lastWeaponId = this.activeId;
     }
     this.activeId = weaponId;
+    this.fireCooldown = Math.min(this.fireCooldown, 0.14);
     this.reloading = false;
     this.reloadTimer = 0;
     this.reloadStage = 0;
@@ -103,6 +108,7 @@ export class WeaponSystem {
     this.inspectTimer = 0;
     this.drawTimer = this.drawDuration;
     this.sprayCount = 0;
+    this._rfAcc = 0.05;
     this.charmSwing = Math.min(0.45, this.charmSwing + 0.30);
     if (this.viewMesh) this.viewModelPivot.remove(this.viewMesh);
     this.viewMesh = buildWeaponMesh(weaponId, true, this.operatorId);
@@ -500,18 +506,25 @@ export class WeaponSystem {
       u.uTime.value = performance.now() * 0.001;
     }
 
-    // Real Raycast Rangefinder + Clamped Non-Clipping PEQ-15 Laser Beam & Target Dot!
-    if (this.collider && this.camera) {
+    // V3.5 Throttled Raycast Rangefinder + Clamped Non-Clipping PEQ-15 Laser Beam & Target Dot!
+    const laserVis = Boolean(ud?.laserPivot && ud.laserPivot.visible && ud.laserBeam && ud.laserDot);
+    if (this.collider && this.camera && (usePip || laserVis)) {
       this.camera.getWorldDirection(_dir);
-      const rfHit = this.collider.raycastWorld(this.camera.position, _dir, 240, _hit);
-      this.rangefinderDist = rfHit ? rfHit.distance : 0;
-      if (ud?.laserPivot && ud.laserPivot.visible && ud.laserBeam && ud.laserDot) {
-        const clampedLen = rfHit ? Math.max(0.35, Math.min(48, rfHit.distance - 0.12)) : 32;
-        ud.laserBeam.scale.z = clampedLen;
-        ud.laserDot.position.set(0, 0, -clampedLen);
-        ud.laserDot.visible = Boolean(rfHit && rfHit.distance < 48);
-        const dotScale = THREE.MathUtils.clamp(0.75 + clampedLen * 0.045, 0.75, 2.4);
-        ud.laserDot.scale.setScalar(dotScale);
+      this._rfAcc += dt;
+      if (this._rfAcc >= 0.05 || _dir.distanceToSquared(this._rfLastDir) > 0.000144) {
+        this._rfAcc = 0;
+        this._rfLastDir.copy(_dir);
+        const maxRange = usePip ? 240 : 52;
+        const rfHit = this.collider.raycastWorld(this.camera.position, _dir, maxRange, _hit);
+        this.rangefinderDist = rfHit ? rfHit.distance : 0;
+        if (laserVis) {
+          const clampedLen = rfHit ? Math.max(0.35, Math.min(48, rfHit.distance - 0.12)) : 32;
+          ud.laserBeam.scale.z = clampedLen;
+          ud.laserDot.position.set(0, 0, -clampedLen);
+          ud.laserDot.visible = Boolean(rfHit && rfHit.distance < 48);
+          const dotScale = THREE.MathUtils.clamp(0.75 + clampedLen * 0.045, 0.75, 2.4);
+          ud.laserDot.scale.setScalar(dotScale);
+        }
       }
     }
 
@@ -536,15 +549,20 @@ export class WeaponSystem {
       ty += Math.cos(bt * 1.15) * bAmp * 1.15;
     }
 
-    // Near-wall barrel tuck (prevents 1P barrel from clipping inside walls!)
+    // Near-wall barrel tuck (throttled 25Hz raycast prevents 1P barrel from clipping inside walls!)
     if (this.collider && this.camera && !isAds) {
-      this.camera.getWorldDirection(_dir);
-      const wallHit = this.collider.raycastWorld(this.camera.position, _dir, 0.85, _hit);
-      const targetPull = wallHit ? Math.max(0, 0.85 - wallHit.distance) * 0.42 : 0;
-      this.wallPull = THREE.MathUtils.lerp(this.wallPull, targetPull, Math.min(1, dt * 16));
+      this._wallCheckAcc += dt;
+      if (this._wallCheckAcc >= 0.04) {
+        this._wallCheckAcc = 0;
+        this.camera.getWorldDirection(_dir);
+        const wallHit = this.collider.raycastWorld(this.camera.position, _dir, 0.85, _hit);
+        this._wallTargetPull = wallHit ? Math.max(0, 0.85 - wallHit.distance) * 0.42 : 0;
+      }
+      this.wallPull = THREE.MathUtils.lerp(this.wallPull, this._wallTargetPull, Math.min(1, dt * 16));
       tz += this.wallPull * 0.65;
       rx += this.wallPull * 0.55;
     } else {
+      this._wallTargetPull = 0;
       this.wallPull = THREE.MathUtils.lerp(this.wallPull, 0, Math.min(1, dt * 16));
     }
 

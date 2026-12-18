@@ -62,6 +62,7 @@ export const InteriorTieredCulling = WorldPartitionHLOD;
 
 export function createDeltaPostPipeline(renderer, enableAO = true) {
   const dims = new THREE.Vector2();
+  let fboResizes = 0;
   const target = new THREE.WebGLRenderTarget(1, 1, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
@@ -79,6 +80,8 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
     focal: { value: new THREE.Vector2(1, 1) },
     logFar: { value: 1 },
     uAOStrength: { value: enableAO ? 1.0 : 0.0 },
+    uPostQuality: { value: enableAO ? 0.85 : 0.0 },
+    uAdsPip: { value: 0.0 },
     uBloomStrength: { value: 0.28 },
     uCASStrength: { value: 0.42 },
     uDreamcore: { value: 0.72 },
@@ -100,7 +103,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
     fragmentShader: `
       uniform sampler2D hdr, zMap;
       uniform vec2 size, focal;
-      uniform float logFar, uAOStrength, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uTime;
+      uniform float logFar, uAOStrength, uPostQuality, uAdsPip, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uTime;
       uniform vec3 uSunScreenPos;
       varying vec2 coord;
 
@@ -113,7 +116,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
         vec2 px = 1.0 / max(size, vec2(1.0));
         vec3 c = texture2D(hdr, coord).rgb;
 
-        // 1. AMD FidelityFX CAS (Contrast-Adaptive Sharpening — crisp UE5 TSR-like clarity!)
+        // 1. AMD FidelityFX CAS (Contrast-Adaptive Sharpening — stays 100% active during hipfire & PiP ADS!)
         if (uCASStrength > 0.01) {
           vec3 nN = texture2D(hdr, coord + vec2(0.0, px.y)).rgb;
           vec3 nS = texture2D(hdr, coord - vec2(0.0, px.y)).rgb;
@@ -126,68 +129,74 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           c = max(vec3(0.0), (c + (nN + nS + nE + nW) * w) / max(0.25, 1.0 + 4.0 * w));
         }
 
-        vec3 P = readPoint(coord);
-        float depth = -P.z;
+        // V3.5 Zero-Quality-Loss Bandwidth Guard:
+        // Skip peripheral GTAO/SSR/GodRays during PiP ADS (outer peripheral ring is masked behind scope housing!)
+        float aoWeight = uAOStrength * uPostQuality * (1.0 - step(0.5, uAdsPip));
+        vec3 P = vec3(0.0);
+        float depth = 9999.0;
+        if (aoWeight > 0.05 || uSonarRadius > 0.0) {
+          P = readPoint(coord);
+          depth = -P.z;
+        }
 
-        // 2. 6-Tap Golden-Angle GTAO + SSGI Color-Bounce + Wet/Glossy Floor SSR Approximation
-        if (uAOStrength > 0.01 && depth > 0.22 && depth < 78.0) {
-          vec3 a = readPoint(coord + vec2(px.x, 0.0)) - P;
-          vec3 b = P - readPoint(coord - vec2(px.x, 0.0));
-          vec3 d = readPoint(coord + vec2(0.0, px.y)) - P;
-          vec3 e = P - readPoint(coord - vec2(0.0, px.y));
-          vec3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(d.z) < abs(e.z) ? d : e));
+        // 2. Fast 3-Tap Normal + 4-Tap Golden-Angle GTAO + 2-Tap SSGI Color-Bounce + Wet Floor SSR
+        if (aoWeight > 0.05 && depth > 0.22 && depth < 72.0) {
+          vec3 dx = readPoint(coord + vec2(px.x, 0.0)) - P;
+          vec3 dy = readPoint(coord + vec2(0.0, px.y)) - P;
+          vec3 n = normalize(cross(dx, dy));
           if (dot(n, P) > 0.0) n = -n;
 
-          float radius = clamp(0.26 + depth * 0.024, 0.30, 1.55);
-          float range = clamp(size.y * focal.y * 0.5 * radius / max(0.1, depth), 4.0, 48.0);
+          float radius = clamp(0.26 + depth * 0.024, 0.30, 1.48);
+          float range = clamp(size.y * focal.y * 0.5 * radius / max(0.1, depth), 4.0, 40.0);
           float occlusion = 0.0;
           vec3 bounceGI = vec3(0.0);
           float seed = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec2 v = vec2(cos(6.283185 * seed), sin(6.283185 * seed));
-          for (int j = 0; j < 6; j++) {
-            float k = (float(j) + 0.55) / 6.0;
-            vec2 ofst = round(v * (1.2 + range * k * k));
+          for (int j = 0; j < 4; j++) {
+            float k = (float(j) + 0.55) / 4.0;
+            vec2 ofst = floor(v * (1.2 + range * k * k) + 0.5);
             vec2 suv = clamp(coord + ofst * px, vec2(0.002), vec2(0.998));
             vec3 delta = readPoint(suv) - P;
             float r2 = dot(delta, delta) + 0.00001;
             float facing = max(0.0, dot(delta, n) * inversesqrt(r2) - 0.075);
             float att = 1.0 - smoothstep(0.03, 1.0, r2 / (radius * radius));
             occlusion += facing * att;
-            if (j < 3) bounceGI += texture2D(hdr, suv).rgb * facing * att;
+            if (j < 2) bounceGI += texture2D(hdr, suv).rgb * facing * att;
             v = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * v;
           }
-          float fadeDist = 1.0 - smoothstep(40.0, 78.0, depth);
-          c *= 1.0 - clamp(occlusion * 0.255, 0.0, 0.46) * uAOStrength * fadeDist;
-          c += bounceGI * (0.054 * uAOStrength * fadeDist);
+          float fadeDist = 1.0 - smoothstep(38.0, 72.0, depth);
+          c *= 1.0 - clamp(occlusion * 0.365, 0.0, 0.45) * aoWeight * fadeDist;
+          c += bounceGI * (0.074 * aoWeight * fadeDist);
 
-          // Glossy wet asphalt / polished foyer & gym floor SSR approximation (strictly excludes green grass & dry earth!)
+          // Glossy wet asphalt / polished foyer & gym floor SSR approximation (fast cubic Fresnel)
           float greenEx = c.g - max(c.r, c.b);
           float isNotGrass = smoothstep(0.06, -0.01, greenEx);
-          if (uWetness > 0.12 && isNotGrass > 0.1 && n.y > 0.88 && coord.y < 0.54 && depth < 46.0) {
+          if (uWetness > 0.12 && isNotGrass > 0.1 && n.y > 0.88 && coord.y < 0.54 && depth < 42.0) {
             vec2 reflUV = vec2(coord.x, clamp(coord.y + (0.50 - coord.y) * 0.68, 0.02, 0.98));
             vec3 reflC = texture2D(hdr, reflUV).rgb;
-            float fresnel = pow(1.0 - clamp(abs(dot(normalize(-P), n)), 0.0, 1.0), 3.2);
-            float ssrW = clamp(uWetness * 0.15 * isNotGrass * (0.22 + 0.78 * fresnel) * (1.0 - smoothstep(14.0, 46.0, depth)), 0.0, 0.16);
+            float f = 1.0 - clamp(abs(dot(normalize(-P), n)), 0.0, 1.0);
+            float fresnel = f * f * f;
+            float ssrW = clamp(uWetness * 0.15 * isNotGrass * (0.22 + 0.78 * fresnel) * (1.0 - smoothstep(14.0, 42.0, depth)), 0.0, 0.16);
             c = mix(c, max(c, reflC * 0.86), ssrW);
           }
         }
 
-        // 3. Volumetric Sun Crepuscular God-Ray Scatter (UE5 Atmospheric Shafts with radial early-out)
+        // 3. Volumetric Sun Crepuscular God-Ray Scatter (4-step radial early-out, skipped when scoped in PiP)
         float sunDist = length(coord - uSunScreenPos.xy);
-        if (uSunScreenPos.z > 0.02 && sunDist < 0.78) {
-          vec2 deltaSun = (uSunScreenPos.xy - coord) * 0.16;
+        if (uPostQuality > 0.25 && uAdsPip < 0.5 && uSunScreenPos.z > 0.02 && sunDist < 0.72) {
+          vec2 deltaSun = (uSunScreenPos.xy - coord) * 0.19;
           vec2 sampleUV = coord;
           float rayAccum = 0.0;
-          float weight = 0.28;
-          for (int g = 0; g < 5; g++) {
+          float weight = 0.33;
+          for (int g = 0; g < 4; g++) {
             sampleUV += deltaSun;
             vec2 cuv = clamp(sampleUV, vec2(0.002), vec2(0.998));
             float sz = exp2(texture2D(zMap, cuv).r * logFar) - 1.0;
             float isSky = smoothstep(260.0, 1200.0, sz);
             rayAccum += isSky * weight;
-            weight *= 0.80;
+            weight *= 0.78;
           }
-          float radial = exp(-sunDist * 2.4) * smoothstep(0.78, 0.55, sunDist);
+          float radial = exp(-sunDist * 2.4) * smoothstep(0.72, 0.50, sunDist);
           vec3 rayCol = mix(vec3(1.0, 0.82, 0.58), vec3(1.0, 0.76, 0.48), uDreamcore);
           c += rayCol * (rayAccum * radial * uSunScreenPos.z * 0.34);
         }
@@ -244,10 +253,13 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
 
   return {
     uniforms,
+    getFboResizes: () => fboResizes,
+    resetFboResizes: () => { fboResizes = 0; },
     render(worldScene, worldCam) {
       renderer.getDrawingBufferSize(dims);
       if (target.width !== dims.x || target.height !== dims.y) {
         target.setSize(Math.max(1, dims.x), Math.max(1, dims.y));
+        fboResizes++;
       }
       uniforms.focal.value.set(worldCam.projectionMatrix.elements[0], worldCam.projectionMatrix.elements[5]);
       uniforms.logFar.value = Math.log2(worldCam.far + 1);
@@ -276,37 +288,49 @@ export class AdaptiveQualityGovernor {
     this.emaMs = 16.6;
     this.fps = 60;
     this.frames = 0;
-    this.scale = isMobile ? Math.min(window.devicePixelRatio || 1, 1.15) : Math.min(window.devicePixelRatio || 1, 1.25);
+    this.scale = this._autoTargetScale();
     this.usePost = !isMobile;
-    this.nearTrees = isMobile ? 18 : 38;
-    this.microRange = isMobile ? 46 : 60;
+    this.postQuality = isMobile ? 0.0 : 0.85;
+    this.nearTrees = isMobile ? 16 : 32;
+    this.microRange = isMobile ? 42 : 56;
     this.pondQuality = !isMobile;
     this._lastAdjust = 0;
+    this._lastScaleAdjust = -30000;
     this.applyScale();
+  }
+
+  _autoTargetScale() {
+    const dpr = window.devicePixelRatio || 1;
+    if (this.isMobile) return Math.min(dpr, 1.0);
+    return Math.min(dpr, window.innerWidth > 1600 ? 1.05 : 1.15);
   }
 
   setMode(mode) {
     this.mode = mode;
     const dpr = window.devicePixelRatio || 1;
     if (mode === 'ultra') {
-      this.scale = Math.min(dpr, this.isMobile ? 1.45 : 1.75);
+      this.scale = Math.min(dpr, this.isMobile ? 1.35 : 1.5);
       this.usePost = true;
-      this.nearTrees = this.isMobile ? 28 : 64;
+      this.postQuality = 1.0;
+      this.nearTrees = this.isMobile ? 26 : 56;
       this.microRange = 76;
       this.pondQuality = true;
     } else if (mode === 'perf') {
-      this.scale = this.isMobile ? 1.0 : 1.15;
+      this.scale = this.isMobile ? 0.92 : 1.0;
       this.usePost = false;
-      this.nearTrees = 16;
-      this.microRange = 38;
+      this.postQuality = 0.0;
+      this.nearTrees = 12;
+      this.microRange = 36;
       this.pondQuality = false;
     } else {
-      this.scale = Math.min(dpr, this.isMobile ? 1.25 : 1.5);
+      this.scale = this._autoTargetScale();
       this.usePost = !this.isMobile;
-      this.nearTrees = this.isMobile ? 20 : 42;
-      this.microRange = this.isMobile ? 46 : 60;
+      this.postQuality = this.isMobile ? 0.0 : 0.85;
+      this.nearTrees = this.isMobile ? 16 : 32;
+      this.microRange = this.isMobile ? 42 : 56;
       this.pondQuality = !this.isMobile;
     }
+    this._lastScaleAdjust = performance.now();
     this.applyScale();
   }
 
@@ -321,19 +345,42 @@ export class AdaptiveQualityGovernor {
       this.fps = Math.round(1000 / Math.max(4, this.emaMs));
     }
     this.frames++;
-    if (this.mode !== 'auto' || now - this._lastAdjust < 2200 || this.frames < 45) return;
+    if (this.mode !== 'auto' || now - this._lastAdjust < 2500 || this.frames < 60) return;
 
-    const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.35 : 1.55);
-    const minDpr = this.isMobile ? 0.92 : 1.10;
-    if (this.emaMs > 23.5 && this.scale > minDpr) {
-      this.scale = Math.max(minDpr, +(this.scale - 0.12).toFixed(2));
-      this.nearTrees = Math.max(12, this.nearTrees - 8);
-      this.applyScale();
-      this._lastAdjust = now;
-    } else if (this.emaMs < 13.5 && this.scale < maxDpr) {
-      this.scale = Math.min(maxDpr, +(this.scale + 0.08).toFixed(2));
-      this.applyScale();
-      this._lastAdjust = now;
+    // V3.5 Zero-FBO-Thrash Governor:
+    // Step 1: Adjust zero-allocation shader/LOD uniforms first (postQuality / nearTrees / microRange)
+    const maxDpr = this._autoTargetScale();
+    const minDpr = this.isMobile ? 0.88 : 1.0;
+
+    if (this.emaMs > 22.0) {
+      if (this.postQuality > 0.35 || this.nearTrees > 14 || this.microRange > 42) {
+        this.postQuality = Math.max(0.30, +(this.postQuality - 0.25).toFixed(2));
+        this.nearTrees = Math.max(14, this.nearTrees - 6);
+        this.microRange = Math.max(42, this.microRange - 6);
+        if (this.emaMs > 26.0) this.pondQuality = false;
+        this._lastAdjust = now;
+        return;
+      }
+      // Step 2: Only drop DPR scale once after sustained >24ms AND 15s hysteresis lock (never oscillate!)
+      if (this.emaMs > 24.0 && this.scale > minDpr && now - this._lastScaleAdjust > 15000) {
+        this.scale = Math.max(minDpr, +(this.scale - 0.10).toFixed(2));
+        this.applyScale();
+        this._lastAdjust = now;
+        this._lastScaleAdjust = now;
+      }
+    } else if (this.emaMs < 13.0) {
+      if (this.postQuality < (this.isMobile ? 0.0 : 0.85)) {
+        this.postQuality = Math.min(0.85, +(this.postQuality + 0.15).toFixed(2));
+        this.nearTrees = Math.min(this.isMobile ? 16 : 32, this.nearTrees + 4);
+        this.microRange = Math.min(this.isMobile ? 42 : 56, this.microRange + 4);
+        if (!this.isMobile) this.pondQuality = true;
+        this._lastAdjust = now;
+      } else if (this.emaMs < 10.0 && this.scale < maxDpr && now - this._lastScaleAdjust > 15000) {
+        this.scale = Math.min(maxDpr, +(this.scale + 0.05).toFixed(2));
+        this.applyScale();
+        this._lastAdjust = now;
+        this._lastScaleAdjust = now;
+      }
     }
   }
 }

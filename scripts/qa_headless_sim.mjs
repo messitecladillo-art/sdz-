@@ -502,6 +502,25 @@ async function run() {
     );
   });
 
+  // 7e. V3.5 Chorded ADS Firing & Zero-Stutter Performance Guards Static Verification
+  check('V3.5 Chorded ADS firing (mousedown/mouseup + hybrid hold/toggle) & zero-stutter CPU/GPU guards', () => {
+    const mainJs = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    const perfJs = fs.readFileSync(path.join(ROOT, 'src/engine/render/PerformanceOptimizer.js'), 'utf8');
+    const natureJs = fs.readFileSync(path.join(ROOT, 'src/engine/render/CampusNature.js'), 'utf8');
+    const avatarJs = fs.readFileSync(path.join(ROOT, 'src/game/entities/TacticalAvatar.js'), 'utf8');
+    const pondJs = fs.readFileSync(path.join(ROOT, 'src/engine/render/CampusPond.js'), 'utf8');
+    assert.ok(mainJs.includes("canvas.addEventListener('mousedown'"), 'main.js must bind mousedown for chorded RMB+LMB firing');
+    assert.ok(mainJs.includes("window.addEventListener('mouseup'"), 'main.js must bind mouseup for hybrid hold/toggle ADS');
+    assert.ok(!mainJs.includes("canvas.addEventListener('pointerdown'"), 'main.js must NOT use pointerdown (blocks chorded LMB while RMB held!)');
+    assert.ok(mainJs.includes('testChordedAdsFire'), 'main.js must expose deterministic testChordedAdsFire QA hook');
+    assert.ok(mainJs.includes('updateFirstPersonHidden'), 'main.js must use zero-overhead updateFirstPersonHidden when 1P avatar is hidden');
+    assert.ok(avatarJs.includes('updateFirstPersonHidden('), 'TacticalAvatar must implement updateFirstPersonHidden');
+    assert.ok(perfJs.includes('uAdsPip') && perfJs.includes('uPostQuality'), 'DeltaPostPipeline must support uAdsPip & uPostQuality bandwidth scaling');
+    assert.ok(perfJs.includes('getFboResizes') && perfJs.includes('_lastScaleAdjust'), 'AdaptiveQualityGovernor must prevent FBO resize thrashing');
+    assert.ok(!natureJs.includes('group.computeBoundingSphere()'), 'CampusNature must NOT call group.computeBoundingSphere() while walking');
+    assert.ok(pondJs.includes('skipForPip'), 'CampusPond must skip 3rd reflection pass during PiP ADS');
+  });
+
   // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test
   const srv = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
   const { port } = await srv.listen();
@@ -581,7 +600,7 @@ async function run() {
   }
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.4 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

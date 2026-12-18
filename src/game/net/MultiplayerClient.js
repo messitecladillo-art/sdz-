@@ -26,6 +26,7 @@ export class MultiplayerClient {
     this._lastSent = null;
     this.bytesSent = 0;
     this.packetsSent = 0;
+    this._remoteArray = [];
   }
 
   connect(roomId = 'sdz-main', callsign = null) {
@@ -251,7 +252,9 @@ export class MultiplayerClient {
   }
 
   getRemoteActors() {
-    return Array.from(this.peers.values());
+    this._remoteArray.length = 0;
+    for (const p of this.peers.values()) this._remoteArray.push(p);
+    return this._remoteArray;
   }
 
   update(dt, localState) {

@@ -90,7 +90,7 @@ async function run() {
       };
     });
     console.log('[V3.4 GPU BOOT]', JSON.stringify(bootDiag));
-    assert.equal(bootDiag.v34.version, '3.4.0');
+    assert.ok(bootDiag.v34.version >= '3.4.0', `Expected version >= 3.4.0, got ${bootDiag.v34.version}`);
     assert.equal(bootDiag.v34.voiceClipCount, 21, `Expected 21 loaded voice clips, got ${bootDiag.v34.voiceClipCount}`);
     assert.ok(bootDiag.loaded.some((x) => x.includes('Claude Serif')), 'Claude Serif must load!');
     assert.ok(bootDiag.crestW >= 400 && bootDiag.wheelW >= 400 && bootDiag.archW >= 500, 'All V3.4 UI plates must load cleanly!');

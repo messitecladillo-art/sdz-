@@ -4,6 +4,10 @@ import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
 
 const _toTarget = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
+const _aimTmp = new THREE.Vector3();
+const _frustum = new THREE.Frustum();
+const _projScreenMat = new THREE.Matrix4();
+const _botSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
 const _losHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 const BOT_WEAPONS = ['qbz191', 'akm', 'mp5k', 's12k', 'awm'];
@@ -69,6 +73,8 @@ export class BotAndHordeDirector {
     this.difficulty = 'standard';
     this.bots = [];
     this.nextBotId = 1;
+    this._combatActors = [];
+    this._animFrame = 0;
 
     // Acoustic Sound-Wave Compass events [{ x, z, kind: 'fire'|'step'|'extract', life }]
     this.soundEvents = [];
@@ -613,16 +619,29 @@ export class BotAndHordeDirector {
   }
 
   getCombatActors(localActor, remoteActors = []) {
-    const out = [];
+    const out = this._combatActors;
+    out.length = 0;
     if (localActor) out.push(localActor);
-    for (const r of remoteActors) out.push(r);
-    for (const b of this.bots) if (b.alive) out.push(b);
+    if (remoteActors) {
+      for (let i = 0; i < remoteActors.length; i++) out.push(remoteActors[i]);
+    }
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (b.alive) out.push(b);
+    }
     return out;
   }
 
-  update(dt, localPlayer, remotePlayers, callbacks) {
+  update(dt, localPlayer, remotePlayers, callbacks, camera = null) {
     const cfg = DIFFICULTY_CFG[this.difficulty];
     const allTargets = this.getCombatActors(localPlayer, remotePlayers);
+    this._animFrame = (this._animFrame + 1) & 0x7fffffff;
+    let hasFrustum = false;
+    if (camera) {
+      _projScreenMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _frustum.setFromProjectionMatrix(_projScreenMat);
+      hasFrustum = true;
+    }
 
     // Decay acoustic compass events
     for (let i = this.soundEvents.length - 1; i >= 0; i--) {
@@ -872,9 +891,9 @@ export class BotAndHordeDirector {
             b.fireCd -= dt;
             if (b.fireCd <= 0) {
               b.fireCd = 3.2;
-              _muzzle.copy(b.pos).add(new THREE.Vector3(0, 1.4, 0));
-              const dir = chase.pos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(_muzzle).normalize();
-              this.weaponSys.spawnExternalShot(b.id, b.team, 'mp5k', _muzzle, dir, localPlayer.pos);
+              _muzzle.set(b.pos.x, b.pos.y + 1.4, b.pos.z);
+              _aimTmp.set(chase.pos.x, chase.pos.y + 1.0, chase.pos.z).sub(_muzzle).normalize();
+              this.weaponSys.spawnExternalShot(b.id, b.team, 'mp5k', _muzzle, _aimTmp, localPlayer.pos);
               this.emitSound(_muzzle, 'fire');
             }
           }
@@ -901,15 +920,15 @@ export class BotAndHordeDirector {
         b.fireCd -= dt;
         if (b.fireCd <= 0 && dist < 68) {
           _muzzle.set(b.pos.x, b.pos.y + 1.42, b.pos.z);
-          const aim = enemy.pos.clone().add(new THREE.Vector3(0, 1.2, 0)).sub(_muzzle);
-          const d3 = aim.length();
-          aim.divideScalar(Math.max(0.01, d3));
-          const occl = this.collider.raycastWorld(_muzzle, aim, d3 - 0.6, _losHit);
+          _aimTmp.set(enemy.pos.x, enemy.pos.y + 1.2, enemy.pos.z).sub(_muzzle);
+          const d3 = _aimTmp.length();
+          _aimTmp.divideScalar(Math.max(0.01, d3));
+          const occl = this.collider.raycastWorld(_muzzle, _aimTmp, d3 - 0.6, _losHit);
           if (!occl) {
-            aim.x += (Math.random() - 0.5) * cfg.acc;
-            aim.y += (Math.random() - 0.5) * cfg.acc;
-            aim.z += (Math.random() - 0.5) * cfg.acc;
-            this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, aim, localPlayer.pos);
+            _aimTmp.x += (Math.random() - 0.5) * cfg.acc;
+            _aimTmp.y += (Math.random() - 0.5) * cfg.acc;
+            _aimTmp.z += (Math.random() - 0.5) * cfg.acc;
+            this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, _aimTmp, localPlayer.pos);
             b.avatar?.triggerFireKick?.();
             this.emitSound(_muzzle, 'fire');
           }
@@ -987,9 +1006,17 @@ export class BotAndHordeDirector {
       b.avatar.root.position.copy(b.pos);
       b.avatar.root.rotation.y = b.yaw;
       const distSq = localPlayer ? b.pos.distanceToSquared(localPlayer.pos) : 0;
-      const botVisible = !localPlayer || b.role === 'juggernaut' || distSq < 210 * 210;
+      const inRange = !localPlayer || b.role === 'juggernaut' || distSq < 165 * 165;
+      let inView = true;
+      if (inRange && hasFrustum && distSq >= 144) {
+        _botSphere.center.set(b.pos.x, b.pos.y + 0.95, b.pos.z);
+        _botSphere.radius = b.role === 'juggernaut' ? 2.6 : 1.85;
+        inView = _frustum.intersectsSphere(_botSphere);
+      }
+      const botVisible = inRange && (distSq < 144 || inView);
       b.avatar.root.visible = botVisible;
       if (botVisible) {
+        b.avatar.setShadowCasting(distSq < 45 * 45);
         // Periodic nearby Xiaoyizi Bot funny Xiong-Da banter with live 3D Talk morph lip-sync!
         if (localPlayer && distSq < 26 * 26 && (b.operatorId === 'xiaoyizi_human' || b.operatorId === 'xiaoyizi_frog')) {
           b.banterCd = (b.banterCd ?? (4 + Math.random() * 7)) - dt;
@@ -999,16 +1026,27 @@ export class BotAndHordeDirector {
             callbacks?.onBotVoice?.(b, Math.sqrt(distSq));
           }
         }
-        b.avatar.updateAnimation(dt, {
-          speed: res.inWater ? Math.hypot(moveX, moveZ) * 0.62 : Math.hypot(moveX, moveZ),
-          crouch: b.crouch,
-          airborne: !b.grounded && !res.swimming,
-          pitch: b.pitch,
-          collider: this.collider,
-          nearCamera: distSq < 38 * 38,
-          impactVy: botImpactVy,
-          voiceLevel: botVoiceLevel,
-        });
+        // V3.5 Frustum + Distance Tiered 44-Bone Animation LOD (zero off-screen bone/IK waste!)
+        let animStepDt = 0;
+        if (distSq < 34 * 34) {
+          animStepDt = dt; // 60Hz full animation for close combatants
+        } else if (distSq < 95 * 95) {
+          if (((i + this._animFrame) & 1) === 0) animStepDt = dt * 2; // 30Hz staggered mid-range
+        } else if (((i + this._animFrame) & 3) === 0) {
+          animStepDt = dt * 4; // 15Hz far-range (still animates cleanly in 9.5x sniper PiP!)
+        }
+        if (animStepDt > 0) {
+          b.avatar.updateAnimation(animStepDt, {
+            speed: res.inWater ? Math.hypot(moveX, moveZ) * 0.62 : Math.hypot(moveX, moveZ),
+            crouch: b.crouch,
+            airborne: !b.grounded && !res.swimming,
+            pitch: b.pitch,
+            collider: this.collider,
+            nearCamera: distSq < 22 * 22,
+            impactVy: botImpactVy,
+            voiceLevel: botVoiceLevel,
+          });
+        }
       }
     }
   }

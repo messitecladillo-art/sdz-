@@ -15,8 +15,8 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
   const matrix = new THREE.Matrix4();
   const dir = new THREE.Vector3();
   const up = new THREE.Vector3();
-  const rw = isMobile ? 512 : 1024;
-  const rh = isMobile ? 288 : 576;
+  const rw = isMobile ? 256 : 512;
+  const rh = isMobile ? 144 : 288;
   const target = new THREE.WebGLRenderTarget(rw, rh, {
     depthBuffer: true,
     minFilter: THREE.LinearFilter,
@@ -41,6 +41,7 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
   const refPoint = new THREE.Vector3();
   const look = new THREE.Quaternion();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WATER_Y);
+  const mirrorPlane = new THREE.Plane();
   const clip = new THREE.Vector4();
   const q = new THREE.Vector4();
   const frustum = new THREE.Frustum();
@@ -113,8 +114,12 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
     rippleCursor = (rippleCursor + 1) & 3;
   }
 
-  function update(renderer, scene, cam, now, enabled, force, quality) {
-    if (!enabled || cam.position.y < WATER_Y + 0.18 || cam.position.y > 160 || bounds.distanceToPoint(cam.position) > (quality ? 95 : 55)) {
+  function update(renderer, scene, cam, now, enabled, force, quality, skipForPip = false) {
+    if (skipForPip) {
+      // Reuse previous pond reflection texture during PiP ADS (eliminates 3rd full-scene pass!)
+      return hasImage;
+    }
+    if (!enabled || cam.position.y < WATER_Y + 0.18 || cam.position.y > 160 || bounds.distanceToPoint(cam.position) > (quality ? 68 : 42)) {
       visible.value = 0;
       hasImage = false;
       return false;
@@ -127,10 +132,10 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
       return false;
     }
     visible.value = 1;
-    const interval = quality ? 42 : 95;
+    const interval = quality ? 80 : 140;
     if (hasImage && !force) {
       if (now - last < interval) return true;
-      if (refPoint.distanceToSquared(cam.position) < 0.0005 && look.angleTo(cam.quaternion) < 0.001 && oldFov === cam.fov) return true;
+      if (refPoint.distanceToSquared(cam.position) < 0.002 && look.angleTo(cam.quaternion) < 0.002 && oldFov === cam.fov) return true;
     }
     hasImage = true;
     last = now;
@@ -146,14 +151,14 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
     up.y *= -1;
     mirror.up.copy(up).negate();
     mirror.lookAt(dir.add(mirror.position));
-    mirror.far = cam.far;
+    mirror.far = Math.min(cam.far, 300);
     mirror.near = cam.near;
     mirror.updateMatrixWorld();
     mirror.projectionMatrix.copy(cam.projectionMatrix);
     matrix.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
 
-    const p = plane.clone().applyMatrix4(mirror.matrixWorldInverse);
-    clip.set(p.normal.x, p.normal.y, p.normal.z, p.constant);
+    mirrorPlane.copy(plane).applyMatrix4(mirror.matrixWorldInverse);
+    clip.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
     const a = mirror.projectionMatrix.elements;
     q.set((Math.sign(clip.x) + a[8]) / a[0], (Math.sign(clip.y) + a[9]) / a[5], -1, (1 + a[10]) / a[14]);
     clip.multiplyScalar(2 / clip.dot(q));

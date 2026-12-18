@@ -15,6 +15,13 @@ const _vRayDir = new THREE.Vector3();
 const _vUp = new THREE.Vector3(0, 1, 0);
 const _vFwd = new THREE.Vector3();
 const _vRight = new THREE.Vector3();
+const _gripWorldR = new THREE.Vector3();
+const _foreWorldL = new THREE.Vector3();
+const _poleR = new THREE.Vector3();
+const _poleL = new THREE.Vector3();
+const _SIDES = ['L', 'R'];
+const _R_FINGERS = ['Middle', 'Ring', 'Pinky'];
+const _L_FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'];
 const _qParent = new THREE.Quaternion();
 const _qParentInv = new THREE.Quaternion();
 const _qWorld = new THREE.Quaternion();
@@ -275,13 +282,19 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
 
   // Seated Driver mode: curl fingers onto steering wheel / flight stick
   if (mode === 'seated') {
-    for (const side of ['L', 'R']) {
-      setPoseRel(`Thumb1_${side}`, 0.45, 0, 0);
-      setPoseRel(`Thumb2_${side}`, 0.55, 0, 0);
-      for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) {
-        setPoseRel(`${fn}1_${side}`, 1.15, 0, 0);
-        setPoseRel(`${fn}2_${side}`, 1.25, 0, 0);
+    const fingerKey = 'seated';
+    if (avatar._fingersAnimatedByMixer || avatar._fingerModeApplied !== fingerKey) {
+      for (let si = 0; si < _SIDES.length; si++) {
+        const side = _SIDES[si];
+        setPoseRel(`Thumb1_${side}`, 0.45, 0, 0);
+        setPoseRel(`Thumb2_${side}`, 0.55, 0, 0);
+        for (let fi = 0; fi < _L_FINGERS.length; fi++) {
+          const fn = _L_FINGERS[fi];
+          setPoseRel(`${fn}1_${side}`, 1.15, 0, 0);
+          setPoseRel(`${fn}2_${side}`, 1.25, 0, 0);
+        }
       }
+      avatar._fingerModeApplied = fingerKey;
     }
     return diag;
   }
@@ -350,26 +363,26 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
   if (Math.abs(armRKick) > 0.003) targetR.addScaledVector(_vFwd, -armRKick * 0.14);
   if (Math.abs(armLKick) > 0.003) targetL.addScaledVector(_vFwd, -armLKick * 0.14);
 
-  // Save targets since solveTwoBoneIK uses _vA/_vB internally!
-  const gripWorldR = targetR.clone();
-  const foreWorldL = targetL.clone();
+  // Save targets into module-level scratch vectors (zero GC; solveTwoBoneIK reuses _vA/_vB!)
+  _gripWorldR.copy(targetR);
+  _foreWorldL.copy(targetL);
 
-  // Anatomical Elbow Pole Vectors in world space:
+  // Anatomical Elbow Pole Vectors in world space (zero allocations):
   // Right trigger elbow drops DOWN & slightly OUTWARD/BACK by ribs; Left support elbow drops DOWN & OUTWARD-LEFT!
-  const poleR = new THREE.Vector3()
+  _poleR.set(0, 0, 0)
     .addScaledVector(_vUp, -0.78)
     .addScaledVector(_vRight, 0.48)
     .addScaledVector(_vFwd, -0.35)
     .normalize();
-  const poleL = new THREE.Vector3()
+  _poleL.set(0, 0, 0)
     .addScaledVector(_vUp, -0.82)
     .addScaledVector(_vRight, -0.44)
     .addScaledVector(_vFwd, -0.18)
     .normalize();
 
   // 4. Solve Exact 2-Bone Arm IK (ForeArm -> ForeArmTwist -> Hand treated as true forearm length!)
-  const resR = solveTwoBoneIK(b.UpperArm_R, b.ForeArm_R, b.Hand_R, gripWorldR, poleR, 0.12, 2.52);
-  const resL = solveTwoBoneIK(b.UpperArm_L, b.ForeArm_L, b.Hand_L, foreWorldL, poleL, 0.12, 2.52);
+  const resR = solveTwoBoneIK(b.UpperArm_R, b.ForeArm_R, b.Hand_R, _gripWorldR, _poleR, 0.12, 2.52);
+  const resL = solveTwoBoneIK(b.UpperArm_L, b.ForeArm_L, b.Hand_L, _foreWorldL, _poleL, 0.12, 2.52);
   diag.errR = resR.residual;
   diag.errL = resL.residual;
 
@@ -386,23 +399,31 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     setPoseRel('Hand_L', 0.22, 0.45, 0.14);
   }
 
-  // 6. Articulated 20-Bone Phalangeal Grip Pose (Index finger curved on trigger; fingers tightly wrap grip & handguard!)
-  // Right Trigger Hand
-  setPoseRel('Thumb1_R', 0.55, 0.15, -0.25);
-  setPoseRel('Thumb2_R', 0.72, 0.0, 0.0);
-  setPoseRel('Index1_R', 0.52 + fireKick * 0.25, 0.0, 0.0);  // curved cleanly on trigger!
-  setPoseRel('Index2_R', 0.85 + fireKick * 0.20, 0.0, 0.0);
-  for (const fn of ['Middle', 'Ring', 'Pinky']) {
-    setPoseRel(`${fn}1_R`, 1.28, 0.0, 0.0);
-    setPoseRel(`${fn}2_R`, 1.38, 0.0, 0.0);
+  // 6. Articulated 20-Bone Phalangeal Grip Pose (cached per mode+weaponId when NLA clips don't key fingers!)
+  const fingerKey = `rifle|${weaponId}|${sockInfo.verticalFore ? 1 : 0}`;
+  const needFullFingers = avatar._fingersAnimatedByMixer || avatar._fingerModeApplied !== fingerKey;
+  if (needFullFingers) {
+    setPoseRel('Thumb1_R', 0.55, 0.15, -0.25);
+    setPoseRel('Thumb2_R', 0.72, 0.0, 0.0);
+    for (let fi = 0; fi < _R_FINGERS.length; fi++) {
+      const fn = _R_FINGERS[fi];
+      setPoseRel(`${fn}1_R`, 1.28, 0.0, 0.0);
+      setPoseRel(`${fn}2_R`, 1.38, 0.0, 0.0);
+    }
+    setPoseRel('Thumb1_L', sockInfo.verticalFore ? 0.58 : 0.48, -0.12, 0.22);
+    setPoseRel('Thumb2_L', 0.65, 0.0, 0.0);
+    const lCurl = sockInfo.verticalFore ? 1.32 : 1.08;
+    for (let fi = 0; fi < _L_FINGERS.length; fi++) {
+      const fn = _L_FINGERS[fi];
+      setPoseRel(`${fn}1_L`, lCurl, 0.0, 0.0);
+      setPoseRel(`${fn}2_L`, lCurl * 1.12, 0.0, 0.0);
+    }
+    avatar._fingerModeApplied = fingerKey;
   }
-  // Left Support Hand
-  setPoseRel('Thumb1_L', sockInfo.verticalFore ? 0.58 : 0.48, -0.12, 0.22);
-  setPoseRel('Thumb2_L', 0.65, 0.0, 0.0);
-  const lCurl = sockInfo.verticalFore ? 1.32 : 1.08;
-  for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) {
-    setPoseRel(`${fn}1_L`, lCurl, 0.0, 0.0);
-    setPoseRel(`${fn}2_L`, lCurl * 1.12, 0.0, 0.0);
+  if (needFullFingers || fireKick > 0.01 || (avatar._lastFingerKick || 0) > 0.01) {
+    setPoseRel('Index1_R', 0.52 + fireKick * 0.25, 0.0, 0.0);
+    setPoseRel('Index2_R', 0.85 + fireKick * 0.20, 0.0, 0.0);
+    avatar._lastFingerKick = fireKick;
   }
 
   return diag;

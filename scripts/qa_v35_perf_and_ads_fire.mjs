@@ -1,0 +1,247 @@
+/**
+ * SDZGTA V3.5 Real-GPU RTX 4060 Verification Suite:
+ *  1. Proves chorded ADS firing ("开镜后开枪") works in BOTH Hold-RMB + LMB and Tap-Toggle-RMB + LMB
+ *     via real synthetic MouseEvent dispatch on QBZ-191, AKM, S12K, MP5K, and AWM.
+ *  2. Captures docs/qa_screenshots/v35_ads_pip_firing_muzzle.png showing live 3D PiP optical scope firing.
+ *  3. Benchmarks 180 consecutive frames across Hipfire Pan, Walking Past Detail Trees, and 3D PiP ADS Firing
+ *     with 14 active bots, asserting 0 FBO resize thrashing, 0 console/page errors, high FPS, and low p99 frame time.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { createSdzgtaServer } from '../server/index.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const OUT_DIR = path.join(ROOT, 'docs/qa_screenshots');
+const CHROME_PATH = [
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+].find((p) => fs.existsSync(p));
+fs.mkdirSync(OUT_DIR, { recursive: true });
+
+async function settleFrames(page, n = 12) {
+  await page.evaluate(
+    (count) =>
+      new Promise((resolve) => {
+        let i = 0;
+        const step = () => (++i >= count ? resolve() : requestAnimationFrame(step));
+        requestAnimationFrame(step);
+      }),
+    n
+  );
+}
+
+function summarize(samples) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  const sum = sorted.reduce((a, b) => a + b, 0);
+  const avgMs = sum / Math.max(1, sorted.length);
+  const p50Ms = sorted[Math.floor(sorted.length * 0.50)] || 0;
+  const p95Ms = sorted[Math.floor(sorted.length * 0.95)] || 0;
+  const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] || 0;
+  const maxMs = sorted[sorted.length - 1] || 0;
+  return {
+    frames: sorted.length,
+    avgMs: +avgMs.toFixed(2),
+    avgFps: +(1000 / Math.max(1, avgMs)).toFixed(1),
+    p50Ms: +p50Ms.toFixed(2),
+    p95Ms: +p95Ms.toFixed(2),
+    p99Ms: +p99Ms.toFixed(2),
+    maxMs: +maxMs.toFixed(2),
+  };
+}
+
+async function run() {
+  const srv = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
+  const { port } = await srv.listen();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const errors = [];
+
+  const browser = await chromium.launch({
+    executablePath: CHROME_PATH,
+    headless: true,
+    args: [
+      '--use-gl=angle',
+      '--use-angle=d3d11',
+      '--enable-webgl',
+      '--ignore-gpu-blocklist',
+      '--autoplay-policy=no-user-gesture-required',
+      '--no-sandbox',
+    ],
+  });
+
+  try {
+    const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const page = await context.newPage();
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(String(e)));
+
+    await page.goto(`${baseUrl}/?room=qa-v35&bots=14&mode=hazard&op=xiaoyizi_frog`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__SDZGTA__?.ready === true, null, { timeout: 60000 });
+    await settleFrames(page, 20);
+
+    const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
+    console.log('[V3.5 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '3.5.0');
+    assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
+    assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
+
+    // =========================================================================
+    // 1. Chorded Hold-RMB & Tap-Toggle-RMB ADS Firing Suite (All 5 Weapons)
+    // =========================================================================
+    const adsResults = await page.evaluate(() => {
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.08, 0.0);
+      return [
+        window.__SDZGTA__.testChordedAdsFire('qbz191', 'hold'),
+        window.__SDZGTA__.testChordedAdsFire('qbz191', 'toggle'),
+        window.__SDZGTA__.testChordedAdsFire('akm', 'hold'),
+        window.__SDZGTA__.testChordedAdsFire('s12k', 'hold'),
+        window.__SDZGTA__.testChordedAdsFire('mp5k', 'hold'),
+        window.__SDZGTA__.testChordedAdsFire('awm', 'hold'),
+      ];
+    });
+    console.log('[V3.5 ADS FIRE MATRIX]', JSON.stringify(adsResults, null, 2));
+    for (const r of adsResults) {
+      assert.equal(r.adsAfterRmb, true, `${r.weaponId} (${r.mode}): RMB must enter ADS`);
+      assert.equal(r.adsDuringShot, true, `${r.weaponId} (${r.mode}): ADS must remain active during shot`);
+      assert.ok(r.shotsFired >= 1, `${r.weaponId} (${r.mode}): LMB while ADS MUST fire (got shotsFired=${r.shotsFired})`);
+      assert.equal(r.adsClosedAfterCleanup, true, `${r.weaponId} (${r.mode}): releasing/toggling RMB must exit ADS`);
+    }
+    assert.equal(adsResults[0].pipActive, true, 'QBZ-191 must activate true 3D PiP optical scope on RTX 4060');
+    assert.equal(adsResults[5].pipActive, true, 'AWM must activate true 3D PiP optical scope on RTX 4060');
+
+    // =========================================================================
+    // 2. Capture Live 3D PiP Scope Firing Screenshot (QBZ-191 aiming at Bot)
+    // =========================================================================
+    const shotInfo = await page.evaluate(async () => {
+      window.__SDZGTA__.setWeather(0);
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.05, 0.02);
+      window.__SDZGTA__.placeBotInFront(11.5, false, 'qbz191', 'student');
+      window.__SDZGTA__.setPipScope('qbz191', 1);
+      const canvas = document.getElementById('view');
+      // Hold RMB + wait draw settle (~180ms) + fire chorded LMB via real MouseEvent!
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, bubbles: true, cancelable: true }));
+      const before = window.__SDZGTA__.getMetrics().ammo;
+      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: 3, bubbles: true, cancelable: true }));
+      const after = window.__SDZGTA__.getMetrics().ammo;
+      return { before, after, pipActive: window.__SDZGTA__.getMetrics().pipActive };
+    });
+    await settleFrames(page, 2);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v35_ads_pip_firing_muzzle.png') });
+    console.log('[V3.5 ADS PIP FIRING SHOT]', JSON.stringify(shotInfo));
+    assert.ok(shotInfo.after < shotInfo.before, 'Live chorded PiP shot must consume ammo');
+    assert.equal(shotInfo.pipActive, true, 'PiP scope must stay active during live firing screenshot');
+
+    // Release buttons cleanly before perf benchmark
+    await page.evaluate(() => {
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 2, bubbles: true }));
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      window.__SDZGTA__.resetPerfStats();
+    });
+    await settleFrames(page, 20);
+
+    // =========================================================================
+    // 3. 180-Frame Real-GPU Frame-Time & 1%-Low Stutter Telemetry Benchmark
+    // =========================================================================
+    const perfData = await page.evaluate(async () => {
+      const measurePhase = (frameCount, onFrame) =>
+        new Promise((resolve) => {
+          const deltas = [];
+          let last = performance.now();
+          let i = 0;
+          const step = (now) => {
+            const dtMs = now - last;
+            last = now;
+            if (i > 0) deltas.push(dtMs);
+            onFrame?.(i);
+            i++;
+            if (i > frameCount) resolve(deltas);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        });
+
+      const canvas = document.getElementById('view');
+      window.__SDZGTA__.resetPerfStats();
+
+      // Phase A: Hipfire standing + smooth camera pan (60 frames; settle 8 frames after post-screenshot pose reset)
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.0, 0.0);
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      await measurePhase(8);
+      const hipfireSamples = await measurePhase(60, (i) => {
+        window.__SDZGTA__.setPose(120.88, 391.2, 0.08, i * 0.018, 0.01);
+      });
+
+      // Phase B: Real KeyW walking locomotion across campus & CampusNature detail trees (60 frames)
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.04, 0.0);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+      const walkSamples = await measurePhase(60);
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
+
+      // Phase C: Active 3D PiP Optical Scope ADS + aim pan + chorded firing burst (60 frames)
+      window.__SDZGTA__.setPose(120.88, 384.0, 0.08, 0.04, 0.0);
+      window.__SDZGTA__.setPipScope('qbz191', 1);
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, bubbles: true, cancelable: true }));
+      const pipSamples = await measurePhase(60, (i) => {
+        if (i === 10 || i === 25 || i === 40) {
+          canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: 3, bubbles: true, cancelable: true }));
+          window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 2, bubbles: true }));
+        }
+      });
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+
+      return {
+        hipfireSamples,
+        walkSamples,
+        pipSamples,
+        endMetrics: window.__SDZGTA__.getMetrics(),
+      };
+    });
+
+    const report = {
+      version: '3.5.0',
+      gpuRenderer: perfData.endMetrics.gpuRenderer,
+      dpr: perfData.endMetrics.dpr,
+      postQuality: perfData.endMetrics.postQuality,
+      drawCalls: perfData.endMetrics.drawCalls,
+      triangles: perfData.endMetrics.triangles,
+      fboResizes: perfData.endMetrics.fboResizes,
+      hipfirePan: summarize(perfData.hipfireSamples),
+      walkAcrossTrees: summarize(perfData.walkSamples),
+      pipAdsFiring: summarize(perfData.pipSamples),
+      overall180: summarize([
+        ...perfData.hipfireSamples,
+        ...perfData.walkSamples,
+        ...perfData.pipSamples,
+      ]),
+      adsFireMatrix: adsResults,
+      errors,
+    };
+
+    fs.writeFileSync(path.join(ROOT, 'docs/qa_v35_perf_report.json'), JSON.stringify(report, null, 2));
+    console.log('[V3.5 GPU PERF REPORT]', JSON.stringify(report, null, 2));
+
+    assert.equal(report.fboResizes, 0, `Expected 0 mid-gameplay FBO resizes, got ${report.fboResizes}`);
+    assert.equal(errors.length, 0, `Unexpected browser errors: ${errors.join(' | ')}`);
+    assert.ok(report.overall180.avgFps >= 55, `Expected avgFps >= 55 on RTX 4060, got ${report.overall180.avgFps}`);
+    assert.ok(report.overall180.p50Ms <= 18, `Expected p50 frame time <= 18ms, got ${report.overall180.p50Ms}ms`);
+    assert.ok(report.overall180.p95Ms <= 32, `Expected p95 frame time <= 32ms, got ${report.overall180.p95Ms}ms`);
+    assert.ok(report.walkAcrossTrees.avgFps >= 60, `Expected walkAcrossTrees avgFps >= 60, got ${report.walkAcrossTrees.avgFps}`);
+    assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
+    assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
+
+    console.log('[SDZGTA V3.5 GPU QA] ALL ADS FIRING & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+  } finally {
+    await browser.close();
+    await srv.close();
+  }
+}
+
+run().catch((err) => {
+  console.error('[SDZGTA V3.5 GPU QA] FAILED:', err);
+  process.exit(1);
+});

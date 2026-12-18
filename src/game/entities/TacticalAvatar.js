@@ -318,10 +318,15 @@ export class TacticalAvatar {
     this._blinkLevel = 0;
     this._talkLevel = 0;
     this._facialPreview = null;
+    this._fingerModeApplied = null;
+    this._fingersAnimatedByMixer = false;
+    this._lastFingerKick = 0;
+    this._castingShadow = true;
     this.skinnedHeadSocket = null;
     this.skinnedWeaponMount = null;
     this.skinnedWeaponMesh = null;
     this._actionWeights = { Idle: 1, Walk: 0, Run: 0, CrouchIdle: 0, CrouchWalk: 0, Jump: 0 };
+    this._targetWeights = { Idle: 0, Walk: 0, Run: 0, CrouchIdle: 0, CrouchWalk: 0, Jump: 0 };
 
     const tex = getDreamcoreTextures();
     const pal = this._palette();
@@ -666,6 +671,7 @@ export class TacticalAvatar {
 
     this.isSkinned = true;
     this._mountedAssetKey = assetKey;
+    this._castingShadow = true;
     this.procRoot.visible = false;
 
     this.skinnedWrap = new THREE.Group();
@@ -721,6 +727,10 @@ export class TacticalAvatar {
 
     // Bind 6 Blender NLA Skeletal Animations into THREE.AnimationMixer
     this.mixer = new THREE.AnimationMixer(cloned);
+    this._fingerModeApplied = null;
+    this._fingersAnimatedByMixer = asset.animations.some((clip) =>
+      clip.tracks.some((tr) => /Thumb|Index|Middle|Ring|Pinky/.test(tr.name))
+    );
     for (const clip of asset.animations) {
       const act = this.mixer.clipAction(clip);
       act.enabled = true;
@@ -1200,11 +1210,23 @@ export class TacticalAvatar {
     if (this.sonarRing) this.sonarRing.visible = !!flag;
   }
 
+  setShadowCasting(flag) {
+    const next = !!flag;
+    if (this._castingShadow === next) return;
+    this._castingShadow = next;
+    this.root.traverse((obj) => {
+      if (obj.isMesh && obj !== this.shadowDisc && obj !== this.sonarRing) {
+        obj.castShadow = next;
+      }
+    });
+  }
+
   setWeapon(weaponId) {
     if (this.weaponId === weaponId) return;
     if (this.weaponMesh) this.weaponMount.remove(this.weaponMesh);
     if (this.skinnedWeaponMesh && this.skinnedWeaponMount) this.skinnedWeaponMount.remove(this.skinnedWeaponMesh);
     this.weaponId = weaponId;
+    this._fingerModeApplied = null;
     this.weaponMesh = buildWeaponMesh(weaponId, false);
     this.weaponMount.add(this.weaponMesh);
     if (this.skinnedWeaponMount) {
@@ -1319,6 +1341,28 @@ export class TacticalAvatar {
     };
   }
 
+  /**
+   * V3.5 Zero-Overhead First-Person Hidden Update:
+   * When local playerAvatar.root.visible === false in unified 1P, skip 44-bone NLA mixer +
+   * Foot/Hand IK + 6x updateMatrixWorld(true) while keeping landing impulse & voice telemetry live!
+   */
+  updateFirstPersonHidden(dt, state = {}) {
+    this.timeAcc += dt;
+    this.impulseSim.update(dt, state.accelFwd || 0, state.accelLat || 0);
+    this.fireKick = THREE.MathUtils.lerp(this.fireKick, 0, Math.min(1, dt * 16));
+    this.flinchPitch = THREE.MathUtils.lerp(this.flinchPitch, 0, Math.min(1, dt * 11));
+    this.flinchRoll = THREE.MathUtils.lerp(this.flinchRoll, 0, Math.min(1, dt * 11));
+    const airborne = !!state.airborne && !state.parachute && !state.seated;
+    if (this._wasAirborne && !airborne && !state.seated) {
+      this.landCompress = 0.11;
+      this.impulseSim.applyLandingImpact(state.impactVy || 4.8);
+    }
+    this._wasAirborne = airborne;
+    this.landCompress = THREE.MathUtils.lerp(this.landCompress, 0, Math.min(1, dt * 12));
+    const targetTalk = THREE.MathUtils.clamp(state.voiceLevel || 0, 0, 1);
+    this._talkLevel = THREE.MathUtils.lerp(this._talkLevel, targetTalk, Math.min(1, dt * 24));
+  }
+
   updateAnimation(dt, state) {
     const speed = state.speed || 0;
     const crouch = !!state.crouch;
@@ -1367,7 +1411,13 @@ export class TacticalAvatar {
     // 44-Bone Anatomical Blender SkinnedMesh + NLA Mixer + 2-Bone Foot/Hand IK + Physical Impulses!
     // =========================================================================
     if (this.isSkinned && this.mixer) {
-      const targetWeights = { Idle: 0, Walk: 0, Run: 0, CrouchIdle: 0, CrouchWalk: 0, Jump: 0 };
+      const targetWeights = this._targetWeights;
+      targetWeights.Idle = 0;
+      targetWeights.Walk = 0;
+      targetWeights.Run = 0;
+      targetWeights.CrouchIdle = 0;
+      targetWeights.CrouchWalk = 0;
+      targetWeights.Jump = 0;
       if (this.impulseSim.collapsing) {
         targetWeights.CrouchIdle = 1;
       } else if (airborne || parachute) {
@@ -1386,7 +1436,9 @@ export class TacticalAvatar {
       }
 
       const fade = Math.min(1, dt * 10);
-      for (const name of Object.keys(targetWeights)) {
+      const clipNames = ['Idle', 'Walk', 'Run', 'CrouchIdle', 'CrouchWalk', 'Jump'];
+      for (let ci = 0; ci < clipNames.length; ci++) {
+        const name = clipNames[ci];
         this._actionWeights[name] = THREE.MathUtils.lerp(this._actionWeights[name] || 0, targetWeights[name], fade);
         const act = this.actions[name];
         if (act) {

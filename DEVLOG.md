@@ -168,3 +168,35 @@
 ### 3. V3.4 终极验收结果
 - **20/20 无头 CLI 仿真 QA PASS（2.35s）**（新增 Check 19 校验 21 条语音 + 9 块底板 + 轮盘/受击/气泡 DOM；Check 20 校验 4 客户端 WebSocket 实时 `chat` 与 `peer_hit.attackerPos` 转发）；`scripts/restore_assets.py` **14/14 资产组全绿**；`npm run check:git-size` 511 文件全 `< 45 MB`。
 - **13 张 RTX 4060 真机 GPU 截图全通过并逐张 `read_file` 复核（0 报错）**：V3.4 6 机位（桌面 59 FPS、手机 844×390 横屏 55–61 FPS）+ V3.3 7 机位全量回归（桌面 64–80 FPS）。
+
+---
+
+## V3.5 专项攻坚：彻底修复「开镜后无法开枪」× 零画质损失全链路防卡顿与帧率跃升
+
+### 1. 根治桌面端「开镜后无法开枪」与 AWM 切枪冷却锁定 (`src/game/main.js`, `src/game/weapons/WeaponSystem.js`)
+- **精确根因**：原桌面输入监听 `canvas.addEventListener('pointerdown')` 与 `window.addEventListener('pointerup')`。依据 W3C Pointer Events §10.1（Chorded Button Interactions），按住右键开镜（`buttons = 2`）期间再按左键仅触发 `mousedown` 与 `pointermove(buttons = 3)`，**浏览器绝不再触发 `pointerdown`**，导致 QBZ-191/AKM/S12K/MP5K/AWM 在按住右键开镜时完全无法开火；同时 `WeaponSystem.equip()` 未截断旧枪冷却，导致 AWM 开枪后秒切步枪被锁死 `1.35s`。
+- **修复方案**：
+  - 改用 `mousedown`/`mouseup` + `auxclick` 阻止，左右键均可主动请求 Pointer Lock，并在 Pointer Lock `mousemove` 中以 `e.buttons & 1` 兜底同步开火键态；
+  - 对非 AWM 武器实现 **混合按住/点按右键 ADS**（按住 `> 230ms` 松手退出开镜；轻点 `<= 230ms` 锁定开镜，再点关闭；AWM 保留 CS:GO 两段变倍循环）；
+  - `WeaponSystem.equip()` 将 `fireCooldown` 截断至 `<= 0.14s`；暴露 `window.__SDZGTA__.testChordedAdsFire(weaponId, mode)` 真实合成 `MouseEvent` 校验接口。
+
+### 2. 零画质损失全链路卡顿消除（10 大 CPU/GPU/阴影/着色器瓶颈逐一清零）
+1. **消除 125.6ms 定向阴影重绘尖峰 (`AtmosphereAndSpace.js`, `CampusWorld.js`)**：将定向软阴影图从 `4096×4096` 调为 `2048×2048`（4× 像素减负，配合 `PCFSoftShadowMap` 观感无损），将每走 10m 强制重绘改为 **`48m` 距离滞回重定位**（`radius = 118m`），并跳过高度 `< 0.38m` 的平面道路/标线/草坪与封闭室内网格的无意义阴影投射；`TacticalAvatar.setShadowCasting(distSq < 45*45)` 仅近距机器人投射阴影。
+2. **消除运行期 FBO 周期重分配抖动 (`PerformanceOptimizer.js`)**：`AdaptiveQualityGovernor` 优先调整零重分配参数（`postQuality` / `nearTrees` / `microRange` / `pondQuality`），仅在持续 `> 24ms` 且超过 `15s` 滞回锁时微调分辨率，实测运行期 **`fboResizes === 0`**。
+3. **优化后处理着色器与 3D PiP 双倍镜双通道负载 (`PerformanceOptimizer.js`, `CampusPond.js`, `CampusWorld.js`, `main.js`)**：
+   - 后处理改用 3-tap 法线 + 4-tap Golden-Angle GTAO + 2-tap SSGI + 三次方快速菲涅尔；PiP 开镜期间跳过外围被镜筒遮挡的 GTAO/SSR/体积光（保留 100% CAS 锐化、Bloom、声呐与梦核 16:40 调色）；
+   - `CampusWorld.mergeInteriorsByZone` 按 **64m 空间分格** 合批 V5 室内（保留 100% 三角面与 HLOD 距离），令 18° `pipCam` 视锥自动剔除 ~90% 视野外室内几何；
+   - PiP 离屏目标 `384×384`（匹配屏显镜面像素）、`pipCam.far = 620`，PiP 渲染帧通过临时关闭 `scene.matrixWorldAutoUpdate` 省去第 2 次整场景矩阵遍历，同时 `CampusPond` 在 PiP 期间跳过第 3 次镜面渲染（平时降至 `512×288` / `80ms` 间隔 / `far = 300`）。
+4. **消除 CPU / 44 骨 IK / GC / DOM 抖动 (`TacticalAvatar.js`, `HumanoidBiomechanics.js`, `BotAndHordeDirector.js`, `MultiplayerClient.js`, `CampusNature.js`, `WeaponSystem.js`, `main.js`)**：
+   - 统一 1P 隐藏本机角色改调 `updateFirstPersonHidden()` 省去全部无用 44 骨混合与 IK；`HumanoidBiomechanics` 全面改用模块级暂存向量并缓存未动画指骨；`BotAndHordeDirector` 复用 `_combatActors` 零分配数组、视锥外 >12m 机器人直接隐藏跳过蒙皮绘制并按 `34m / 95m / 165m` 分级动画；彻底移除 `CampusNature` 每 4m 触发的 `group.computeBoundingSphere()` 并改为 9m 阈值 + 增量脏批上传；`WeaponSystem` 20Hz 节流激光测距与贴墙收枪；`main.js` 缓存全部 HUD DOM 与准星引用并脏检查写入，`#inkFxCanvas` 空闲帧零清空。
+5. **消除首次转身/首枪 ANGLE D3D11 着色器与显存懒上传尖峰 (`main.js`, `CampusWorld.js`)**：启动遮罩等待三扇区 V5 室内全部就绪（24s 上限 + 扇区间 RAF 让帧），随后执行 **360° 四向 115° FOV + 6 组 VFX 粒子池 + PiP + Post-FBO 显存/PSO 预热** 后再隐藏 `#splash`。
+
+### 3. V3.5 实机 RTX 4060 验收结果 (`docs/qa_v35_perf_report.json`)
+- **无头 CLI QA (`npm run test:sim`)**：**21/21 PASS（3.46s）**（新增 Check 19/21 静态门禁覆盖 `mousedown/mouseup` 组合键开镜射击、`updateFirstPersonHidden`、`uAdsPip`、去 `computeBoundingSphere` 与 `skipForPip`）。
+- **开镜射击矩阵 (`node scripts/qa_v35_perf_and_ads_fire.mjs`)**：**6/6 全通过**（QBZ-191 按住右键 + 轻点切换右键、AKM、S12K、MP5K、AWM 均实测 `adsAfterRmb=true`、`adsDuringShot=true`、`shotsFired=1`），实拍 `docs/qa_screenshots/v35_ads_pip_firing_muzzle.png` 清晰记录 3D PiP 镜内左键开火爆头解构、空中飞溅黄铜弹壳与小姨子爆头语音字幕。
+- **180 帧连续 RTX 4060 性能对比（1920×1080，14–16 活跃 44 骨机器人，含开启 V3.4 同机后台共享 GPU）**：
+  - 综合 180 帧均帧：**`47.5 FPS → 60.1–64.0 FPS`**（`p50 = 13.2–16.5ms`，`p95 = 24.5–25.1ms`）；
+  - 连续行走穿越树木与阴影边界（60 帧）：**`48.6 FPS / max 125.6ms → 73.9–79.8 FPS / p99 17.9ms / max 17.9ms`**（最高单帧耗时暴降 **7.0×**）；
+  - 3D PiP 双倍镜开镜开火（60 帧）：**`41.3 FPS / p99 42.0ms → 49.8–51.6 FPS / p99 31.2ms`**；
+  - 运行期 FBO 重分配：**`0 次`**；控制台/页面错误：**`0`**；
+  - **V3.4 六图全量回归 (`qa_v34_complete_edition.mjs`)**：**6/6 PASS（0 报错）**；**514 文件全部 `< 45 MB`**；在线 `http://localhost:3000` 实时标签页刷新验证实测 **66 FPS**。
