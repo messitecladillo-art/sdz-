@@ -19,6 +19,26 @@ export class ProceduralAudio {
     this.acousticZone = 'outdoor';
     this.shellBounceCount = 0;
     this.reloadStageCount = 0;
+
+    // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
+    this.voiceManifest = null;
+    this.voiceClipsById = new Map();
+    this.voiceClipsByCat = new Map();
+    this.voiceRawBytes = new Map();
+    this.voiceBuffers = new Map();
+    this.voiceGain = null;
+    this.voiceAnalyser = null;
+    this.voiceTimeDomain = null;
+    this._activeVoiceSource = null;
+    this._voiceCooldowns = new Map();
+    this._voiceGlobalCooldownUntil = 0;
+    this._simVoiceTimer = 0;
+    this._simVoiceDur = 0;
+    this._simVoicePhase = 0;
+    this._voiceAmpSmooth = 0;
+    this.voicePlayCount = 0;
+    this.lastVoiceClip = null;
+    this._vehAudio = null;
   }
 
   _buildImpulseResponse(durationSec, decayPow, earlyTaps, lpCutoff = 4800) {
@@ -83,8 +103,285 @@ export class ProceduralAudio {
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+      // Real-time voice bus with AnalyserNode for 3D Talk morph lip-sync
+      this.voiceGain = this.ctx.createGain();
+      this.voiceGain.gain.value = 1.15;
+      this.voiceAnalyser = this.ctx.createAnalyser();
+      this.voiceAnalyser.fftSize = 256;
+      this.voiceAnalyser.smoothingTimeConstant = 0.42;
+      this.voiceTimeDomain = new Uint8Array(this.voiceAnalyser.fftSize);
+      this.voiceGain.connect(this.voiceAnalyser);
+      this.voiceAnalyser.connect(this.dryGain);
+      const voiceWet = this.ctx.createGain();
+      voiceWet.gain.value = 0.16;
+      this.voiceGain.connect(voiceWet);
+      voiceWet.connect(this.reverbSend);
+
+      // Decode any already-prefetched MP3 buffers asynchronously
+      this._decodePendingVoices();
     }
     if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  async preloadVoices(basePath = '/assets/voices') {
+    if (typeof fetch === 'undefined') return null;
+    if (this.voiceManifest) return this.voiceManifest;
+    try {
+      const resp = await fetch(`${basePath}/manifest.json`, { cache: 'no-cache' });
+      if (!resp.ok) return null;
+      const manifest = await resp.json();
+      this.voiceManifest = manifest;
+      this.voiceClipsById.clear();
+      this.voiceClipsByCat.clear();
+      for (const clip of manifest.clips || []) {
+        this.voiceClipsById.set(clip.id, clip);
+        if (!this.voiceClipsByCat.has(clip.category)) this.voiceClipsByCat.set(clip.category, []);
+        this.voiceClipsByCat.get(clip.category).push(clip);
+      }
+      // Prefetch lightweight MP3 clips (~220KB total) so voice callouts trigger with zero delay
+      await Promise.all(
+        (manifest.clips || []).map(async (clip) => {
+          try {
+            const url = clip.file.startsWith('/') ? clip.file : `/${clip.file}`;
+            const r = await fetch(url);
+            if (!r.ok) return;
+            const ab = await r.arrayBuffer();
+            this.voiceRawBytes.set(clip.id, ab);
+          } catch {}
+        })
+      );
+      if (this.ctx) this._decodePendingVoices();
+      return manifest;
+    } catch {
+      return null;
+    }
+  }
+
+  _decodePendingVoices() {
+    if (!this.ctx) return;
+    for (const [id, raw] of this.voiceRawBytes) {
+      if (this.voiceBuffers.has(id) || !raw) continue;
+      const copy = raw.slice(0);
+      this.ctx.decodeAudioData(copy).then((buf) => {
+        this.voiceBuffers.set(id, buf);
+      }).catch(() => {});
+    }
+  }
+
+  _pickVoiceClip(categoryOrId) {
+    if (!categoryOrId) return null;
+    if (this.voiceClipsById.has(categoryOrId)) return this.voiceClipsById.get(categoryOrId);
+    const list = this.voiceClipsByCat.get(categoryOrId);
+    if (!list || list.length === 0) return null;
+    if (list.length === 1) return list[0];
+    const filtered = list.filter((c) => c.id !== this.lastVoiceClip?.id);
+    const pool = filtered.length > 0 ? filtered : list;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  playVoice(categoryOrId, opts = {}) {
+    const clip = this._pickVoiceClip(categoryOrId);
+    if (!clip) return null;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const force = !!opts.force;
+    const distance = Math.max(0, Number(opts.distance) || 0);
+    const cooldownMs = opts.cooldownMs ?? 1200;
+
+    if (!force) {
+      if (now < this._voiceGlobalCooldownUntil) return null;
+      const catUntil = this._voiceCooldowns.get(clip.category) || 0;
+      if (now < catUntil) return null;
+    }
+
+    this._voiceCooldowns.set(clip.category, now + cooldownMs);
+    this._voiceGlobalCooldownUntil = now + 380;
+    this.voicePlayCount++;
+    this.lastVoiceClip = clip;
+
+    // Start deterministic syllable-cadence lip-sync timer as fallback / envelope partner
+    const dur = Math.max(1.2, Number(clip.durationSec) || 2.4);
+    if (distance < 6 || !opts.remote) {
+      this._simVoiceDur = dur;
+      this._simVoiceTimer = dur;
+      this._simVoicePhase = 0;
+    }
+
+    opts.onSubtitle?.(clip, opts.speakerName || '小姨子');
+
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.voiceGain) {
+      return clip;
+    }
+
+    const playDecoded = (audioBuf) => {
+      if (!audioBuf || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      if (distance < 2.0 && !opts.remote && this._activeVoiceSource) {
+        try { this._activeVoiceSource.stop(); } catch {}
+        this._activeVoiceSource = null;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = audioBuf;
+      const g = this.ctx.createGain();
+      const atten = Math.max(0.12, 1 / (1 + distance * 0.045));
+      g.gain.value = atten;
+      src.connect(g);
+      if (distance < 6.0 && !opts.remote) {
+        g.connect(this.voiceGain);
+        this._activeVoiceSource = src;
+        src.onended = () => {
+          if (this._activeVoiceSource === src) this._activeVoiceSource = null;
+        };
+      } else {
+        this._route(g, Math.min(0.65, 0.24 + distance * 0.01));
+      }
+      src.start();
+    };
+
+    const cached = this.voiceBuffers.get(clip.id);
+    if (cached) {
+      playDecoded(cached);
+    } else {
+      const raw = this.voiceRawBytes.get(clip.id);
+      if (raw) {
+        this.ctx.decodeAudioData(raw.slice(0)).then((buf) => {
+          this.voiceBuffers.set(clip.id, buf);
+          playDecoded(buf);
+        }).catch(() => {});
+      } else if (typeof fetch !== 'undefined') {
+        const url = clip.file.startsWith('/') ? clip.file : `/${clip.file}`;
+        fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => {
+          if (!ab || !this.ctx) return;
+          this.voiceRawBytes.set(clip.id, ab);
+          return this.ctx.decodeAudioData(ab.slice(0)).then((buf) => {
+            this.voiceBuffers.set(clip.id, buf);
+            playDecoded(buf);
+          });
+        }).catch(() => {});
+      }
+    }
+    return clip;
+  }
+
+  getVoiceAmplitude(dt = 0.016) {
+    let liveAmp = 0;
+    if (this.ctx && this.ctx.state === 'running' && this.voiceAnalyser && this.voiceTimeDomain && !this.muted) {
+      this.voiceAnalyser.getByteTimeDomainData(this.voiceTimeDomain);
+      let sumSq = 0;
+      for (let i = 0; i < this.voiceTimeDomain.length; i++) {
+        const v = (this.voiceTimeDomain[i] - 128) / 128;
+        sumSq += v * v;
+      }
+      const rms = Math.sqrt(sumSq / this.voiceTimeDomain.length);
+      liveAmp = Math.min(1.0, Math.max(0.0, (rms - 0.012) * 5.2));
+    }
+
+    let simAmp = 0;
+    if (this._simVoiceTimer > 0) {
+      this._simVoiceTimer = Math.max(0, this._simVoiceTimer - dt);
+      this._simVoicePhase += dt;
+      const envFade = Math.min(1, this._simVoiceTimer / 0.22);
+      const syll = 0.42 + 0.44 * Math.abs(Math.sin(this._simVoicePhase * 13.8)) * (0.62 + 0.38 * Math.cos(this._simVoicePhase * 5.4));
+      simAmp = syll * envFade;
+    }
+
+    const target = liveAmp > 0.03 ? Math.max(liveAmp, simAmp * 0.25) : simAmp;
+    this._voiceAmpSmooth += (target - this._voiceAmpSmooth) * Math.min(1, dt * 22);
+    if (this._voiceAmpSmooth < 0.004) this._voiceAmpSmooth = 0;
+    return this._voiceAmpSmooth;
+  }
+
+  _ensureVehicleAudio() {
+    if (this._vehAudio || !this.ctx || !this.noiseBuf) return;
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.value = 50;
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.value = 100;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 280;
+    lp.Q.value = 1.4;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0.0001;
+
+    osc1.connect(lp);
+    osc2.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.dryGain || this.masterGain);
+
+    const noiseSrc = this.ctx.createBufferSource();
+    noiseSrc.buffer = this.noiseBuf;
+    noiseSrc.loop = true;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 800;
+    bp.Q.value = 1.1;
+    const noiseGain = this.ctx.createGain();
+    noiseGain.gain.value = 0.0001;
+    noiseSrc.connect(bp).connect(noiseGain).connect(this.dryGain || this.masterGain);
+
+    osc1.start();
+    osc2.start();
+    noiseSrc.start();
+    this._vehAudio = { osc1, osc2, lp, gain, noiseSrc, bp, noiseGain, active: false };
+  }
+
+  updateVehicleAudio(dt, vehicle, isDriving) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!isDriving || !vehicle || this.muted) {
+      if (this._vehAudio && this._vehAudio.active) {
+        const t = this.ctx.currentTime;
+        this._vehAudio.gain.gain.setTargetAtTime(0.0001, t, 0.08);
+        this._vehAudio.noiseGain.gain.setTargetAtTime(0.0001, t, 0.08);
+        this._vehAudio.active = false;
+      }
+      return;
+    }
+
+    this._ensureVehicleAudio();
+    const va = this._vehAudio;
+    if (!va) return;
+    va.active = true;
+    const t = this.ctx.currentTime;
+    const spd = Math.abs(vehicle.speed || 0);
+    const domain = vehicle.domain || 'ground';
+
+    if (domain === 'air') {
+      const f1 = 21 + Math.min(28, spd * 0.6);
+      const f2 = 138 + spd * 3.4;
+      va.osc1.frequency.setTargetAtTime(f1, t, 0.06);
+      va.osc2.frequency.setTargetAtTime(f2, t, 0.06);
+      va.lp.frequency.setTargetAtTime(360 + spd * 18, t, 0.08);
+      va.gain.gain.setTargetAtTime(0.11 + Math.min(0.06, spd * 0.002), t, 0.08);
+      va.bp.frequency.setTargetAtTime(420 + spd * 22, t, 0.08);
+      va.noiseGain.gain.setTargetAtTime(0.06 + Math.min(0.06, spd * 0.002), t, 0.08);
+    } else if (domain === 'water') {
+      va.osc1.frequency.setTargetAtTime(56 + spd * 5.0, t, 0.06);
+      va.osc2.frequency.setTargetAtTime(112 + spd * 9.5, t, 0.06);
+      va.lp.frequency.setTargetAtTime(320 + spd * 26, t, 0.08);
+      va.gain.gain.setTargetAtTime(0.08 + Math.min(0.06, spd * 0.003), t, 0.08);
+      va.bp.frequency.setTargetAtTime(920 + spd * 42, t, 0.08);
+      va.noiseGain.gain.setTargetAtTime(0.02 + Math.min(0.10, spd * 0.006), t, 0.08);
+    } else if (domain === 'space') {
+      va.osc1.frequency.setTargetAtTime(108 + spd * 4.8, t, 0.06);
+      va.osc2.frequency.setTargetAtTime(216 + spd * 9.6, t, 0.06);
+      va.lp.frequency.setTargetAtTime(680 + spd * 38, t, 0.08);
+      va.gain.gain.setTargetAtTime(0.09 + Math.min(0.07, spd * 0.0018), t, 0.08);
+      va.bp.frequency.setTargetAtTime(1580 + spd * 46, t, 0.08);
+      va.noiseGain.gain.setTargetAtTime(0.03 + Math.min(0.07, spd * 0.0018), t, 0.08);
+    } else {
+      // Ground SUV / Car engine rumble + tire wind
+      const rpmPitch = 44 + spd * 4.6;
+      va.osc1.frequency.setTargetAtTime(rpmPitch, t, 0.05);
+      va.osc2.frequency.setTargetAtTime(rpmPitch * 2.02, t, 0.05);
+      va.lp.frequency.setTargetAtTime(210 + spd * 28, t, 0.06);
+      va.gain.gain.setTargetAtTime(0.075 + Math.min(0.075, spd * 0.004), t, 0.07);
+      va.bp.frequency.setTargetAtTime(620 + spd * 32, t, 0.08);
+      va.noiseGain.gain.setTargetAtTime(Math.min(0.06, spd * 0.0028), t, 0.08);
+    }
   }
 
   setAcousticZone(zone = 'outdoor') {
@@ -421,6 +718,12 @@ export class ProceduralAudio {
       irReady: Object.keys(this.irBuffers),
       shellBounceCount: this.shellBounceCount,
       reloadStageCount: this.reloadStageCount,
+      voiceCount: this.voiceClipsById.size,
+      voiceBuffersDecoded: this.voiceBuffers.size,
+      voicePlayCount: this.voicePlayCount,
+      lastVoiceId: this.lastVoiceClip?.id || null,
+      voiceAmp: +this._voiceAmpSmooth.toFixed(3),
+      vehicleAudioActive: Boolean(this._vehAudio?.active),
     };
   }
 }

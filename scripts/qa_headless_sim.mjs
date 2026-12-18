@@ -378,6 +378,72 @@ async function run() {
     assert.ok(realVfx.decalItems.length >= 1, 'Expected persistent bullet decal recorded in VFXPool');
   });
 
+  // 7d. V3.2 17-Clip Xiong-Da Voice Pack + Blink/Talk Native Morph Targets in Xiaoyizi GLBs
+  check('V3.2 17 Xiong-Da voice clips + manifest.json + Blink/Talk glTF morph targets on Xiaoyizi Human & Frog', () => {
+    const manifestPath = path.join(ROOT, 'public/assets/voices/manifest.json');
+    assert.ok(fs.existsSync(manifestPath), 'Missing public/assets/voices/manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    assert.equal(manifest.clips.length, 17, `Expected 17 voice clips, got ${manifest.clips.length}`);
+    for (const c of manifest.clips) {
+      const fp = path.join(ROOT, 'public', c.file);
+      assert.ok(fs.existsSync(fp), `Missing voice MP3: ${c.file}`);
+      const st = fs.statSync(fp);
+      assert.ok(st.size > 15000, `Voice MP3 ${c.id} unexpectedly small (${st.size}B)`);
+      assert.ok(c.durationSec > 1.5 && c.text.length >= 6, `Invalid clip metadata for ${c.id}`);
+    }
+
+    for (const fname of ['sdz_xiaoyizi_human.glb', 'sdz_xiaoyizi_frog.glb']) {
+      const buf = fs.readFileSync(path.join(ROOT, 'public/assets', fname));
+      const jsonLen = buf.readUInt32LE(12);
+      const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+      const morphNames = new Set();
+      let targetCount = 0;
+      for (const m of gltf.meshes || []) {
+        for (const tn of m.extras?.targetNames || []) morphNames.add(tn);
+        for (const prim of m.primitives || []) targetCount += (prim.targets || []).length;
+      }
+      assert.ok(morphNames.has('Blink') && morphNames.has('Talk'), `${fname} must export Blink & Talk morph targets, got ${[...morphNames]}`);
+      assert.ok(targetCount >= 2, `${fname} must have >=2 primitive morph targets`);
+    }
+  });
+
+  // 7e. V3.2 Realistic Vehicle Physics (Ledge Gravity, Slope Pitch, Wall Slide, Aircraft 3D Collision, Armor Raycast, Grenade Arc)
+  check('V3.2 vehicle physics (ledge gravity, wall slide, heli building collision, bullet-vehicle armor, grenade bounce arc)', () => {
+    const suv = vehicles.spawn('suv', siteToWorld(120.88, 392.0, 2.2), 0);
+    // Drop from 2.2m ledge -> real gravity must bring SUV smoothly onto ground (ZERO floating!)
+    const startY = suv.pos.y;
+    for (let i = 0; i < 60; i++) vehicles.update(0.03, null, null, null);
+    assert.ok(suv.pos.y < startY - 1.2 && suv.grounded, `SUV must fall under gravity to ground (start=${startY}, end=${suv.pos.y})`);
+
+    // Bullet-to-vehicle hull armor raycast must intercept shots & damage SUV hull!
+    const hpBefore = suv.hp;
+    const hitRes = vehicles.raycastVehicles(
+      new THREE.Vector3(suv.pos.x, suv.pos.y + 1.0, suv.pos.z + 6.0),
+      new THREE.Vector3(0, 0, -1),
+      15
+    );
+    assert.ok(hitRes && hitRes.vehicle.id === suv.id, 'raycastVehicles must hit parked SUV hull');
+    weapons.equip('qbz191');
+    weapons.fireCooldown = 0;
+    weapons.fire(new THREE.Vector3(suv.pos.x, suv.pos.y + 1.0, suv.pos.z + 6.0), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+    for (let i = 0; i < 6; i++) weapons.update(0.016, [], null, null, vehicles, null);
+    assert.ok(suv.hp < hpBefore && vehicles.vehicleBulletHits >= 1, `Bullets must damage vehicle hull (${hpBefore} -> ${suv.hp})`);
+
+    // Aircraft 3D building collision rejection: place heli right outside Chengda building wall at y=3.5m and fly straight into it!
+    const heli = vehicles.spawn('heli', siteToWorld(125.0, 152.0, 3.5), 0);
+    heli.pos.copy(siteToWorld(125.0, 152.0, 3.5));
+    const colBefore = vehicles.airCollisionCount;
+    for (let i = 0; i < 45; i++) {
+      vehicles.update(0.03, heli, { forward: 1, backward: 0, left: 0, right: 0, up: 0, down: 0, yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: true });
+    }
+    assert.ok(vehicles.airCollisionCount > colBefore, 'Low-altitude helicopter must collide with campus building instead of flying through it!');
+
+    // Real-physics 32-step grenade bounce trajectory preview
+    const pred = weapons.predictGrenadeTrajectory(siteToWorld(120.88, 392.0, 1.65), new THREE.Vector3(0, 0.12, -1).normalize(), 32, 0.055);
+    assert.equal(pred.points.length, 33, 'Grenade arc prediction must produce 33 points');
+    assert.ok(pred.landingPoint && Number.isFinite(pred.landingPoint.y), 'Grenade prediction must yield valid landingPoint');
+  });
+
   // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test
   const srv = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
   const { port } = await srv.listen();
@@ -389,6 +455,10 @@ async function run() {
     const assetHead = await fetch(`http://127.0.0.1:${port}/dist/sdzgta.bundle.js`, { headers: { 'Accept-Encoding': 'gzip' } });
     assert.equal(assetHead.status, 200);
     assert.equal(assetHead.headers.get('content-encoding'), 'gzip');
+
+    const mp3Head = await fetch(`http://127.0.0.1:${port}/assets/voices/taunt_1.mp3`);
+    assert.equal(mp3Head.status, 200);
+    assert.equal(mp3Head.headers.get('content-type'), 'audio/mpeg');
 
     const clients = [];
     const receivedByClient0 = [];
@@ -407,6 +477,7 @@ async function run() {
     clients[1].send(JSON.stringify({ type: 'state', x: 10, y: 1, z: 20, yaw: 1.2, weaponId: 'awm', operatorId: 'crt' }));
     clients[1].send(JSON.stringify({ type: 'fire', weaponId: 'awm', origin: { x: 10, y: 2, z: 20 }, dir: { x: 0, y: 0, z: -1 } }));
     clients[1].send(JSON.stringify({ type: 'ping', pos: { x: 12, y: 1, z: 25 }, label: '体育馆' }));
+    clients[1].send(JSON.stringify({ type: 'voice', clipId: 'taunt_1' }));
 
     await new Promise((r) => setTimeout(r, 250));
     const types = new Set(receivedByClient0.map((m) => m.type || m.t));
@@ -415,6 +486,7 @@ async function run() {
     assert.ok(types.has('peer_state'), 'Client 0 must receive backward-compatible peer_state');
     assert.ok(types.has('peer_fire'), 'Client 0 must receive peer_fire');
     assert.ok(types.has('tactical_ping'), 'Client 0 must receive tactical_ping');
+    assert.ok(types.has('peer_voice'), 'Client 0 must receive peer_voice');
 
     const roomsRes = await fetch(`http://127.0.0.1:${port}/api/rooms`).then((r) => r.json());
     assert.equal(roomsRes.rooms[0].players, 4);
@@ -427,7 +499,7 @@ async function run() {
   }
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V2.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.2 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

@@ -92,6 +92,7 @@ export class MultiplayerClient {
         targetPos: new THREE.Vector3(state.x || 0, state.y || 0, state.z || 0),
         alive: state.alive !== false,
         crouch: !!state.crouch,
+        _talkTimer: 0,
         avatar,
       };
       avatar.root.position.copy(entry.pos);
@@ -151,6 +152,10 @@ export class MultiplayerClient {
     } else if (msg.type === 'tactical_ping') {
       this._spawnPingBeacon(msg.pos, msg.name);
       this.callbacks.onNotice?.(`${msg.name} 标记了战术位置`);
+    } else if (msg.type === 'peer_voice') {
+      const peer = this.peers.get(msg.id);
+      if (peer) peer._talkTimer = 2.6;
+      this.callbacks.onRemoteVoice?.(msg);
     } else if (msg.type === 'echo_ack') {
       this.latencyMs = Math.max(1, Math.round(performance.now() - msg.t));
     }
@@ -221,6 +226,11 @@ export class MultiplayerClient {
     this.ws.send(JSON.stringify({ type: 'ping', pos: { x: q2(pos.x), y: q2(pos.y), z: q2(pos.z) } }));
   }
 
+  sendVoice(clipId) {
+    if (!this.connected || this.ws?.readyState !== 1 || !clipId) return;
+    this.ws.send(JSON.stringify({ type: 'voice', clipId }));
+  }
+
   getRemoteActors() {
     return Array.from(this.peers.values());
   }
@@ -246,6 +256,10 @@ export class MultiplayerClient {
       p.pos.lerp(p.targetPos, alpha);
       p.avatar.root.position.copy(p.pos);
       p.avatar.root.rotation.y = p.state.yaw || 0;
+      p._talkTimer = Math.max(0, (p._talkTimer || 0) - dt);
+      const voiceLevel = p._talkTimer > 0
+        ? Math.min(1, 0.36 + 0.56 * Math.abs(Math.sin(p._talkTimer * 14.2)))
+        : 0;
       p.avatar.updateAnimation(dt, {
         speed: p.state.speed || 0,
         crouch: !!p.state.crouch,
@@ -253,6 +267,7 @@ export class MultiplayerClient {
         pitch: p.state.pitch || 0,
         parachute: !!p.state.parachute,
         seated: !!p.state.vehicleId,
+        voiceLevel,
       });
     }
 

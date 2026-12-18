@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23121820' stroke='%23f2c47e' stroke-width='2'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='15' font-family='monospace' font-weight='bold' fill='%237ce2ec'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V3.0 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V3.2 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     :root {
       --bg: #0e1318;
@@ -470,6 +470,70 @@
       box-shadow: 0 0 24px rgba(115, 230, 179, 0.32);
     }
 
+    /* V3.2 16:40 Liminal Radio Voice Subtitle Banner + Live Waveform */
+    @keyframes voiceBarPulse {
+      0%, 100% { transform: scaleY(0.28); }
+      50% { transform: scaleY(1.0); }
+    }
+    #voiceSubtitle {
+      position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%);
+      max-width: min(640px, 86vw);
+      display: flex; align-items: center; gap: 11px;
+      padding: 8px 15px; z-index: 36; pointer-events: none;
+      background: var(--dc-scan), linear-gradient(155deg, rgba(16, 23, 28, 0.92), rgba(10, 15, 20, 0.88));
+      border: 1px solid var(--amber); border-left: 3.5px solid var(--green);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.58), 0 0 16px rgba(115, 230, 179, 0.16);
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    }
+    .voice-bars {
+      display: inline-flex; align-items: flex-end; gap: 2.5px; height: 18px; flex-shrink: 0;
+    }
+    .voice-bars i {
+      display: block; width: 3px; height: 16px; background: var(--green);
+      transform-origin: bottom; animation: voiceBarPulse 0.42s ease-in-out infinite;
+    }
+    .voice-bars i:nth-child(2) { animation-delay: 0.11s; background: var(--accent); }
+    .voice-bars i:nth-child(3) { animation-delay: 0.22s; background: var(--amber); }
+    .voice-bars i:nth-child(4) { animation-delay: 0.31s; background: var(--green); }
+    .voice-speaker {
+      font-family: var(--mono); font-size: 11px; font-weight: 800; color: var(--amber);
+      letter-spacing: 0.6px; white-space: nowrap;
+      padding-right: 9px; border-right: 1px solid var(--dc-hairline);
+    }
+    .voice-text {
+      font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: 0.4px; line-height: 1.4;
+    }
+
+    /* V3.2 Non-Pausing Tab Tactical CRT Scoreboard */
+    #scoreboardModal {
+      position: fixed; inset: 0; z-index: 52; pointer-events: none;
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+      background: rgba(8, 12, 16, 0.34);
+    }
+    .sb-panel {
+      width: min(760px, 92vw); max-height: 76vh; overflow: hidden;
+      background: var(--dc-scan), rgba(12, 17, 23, 0.92);
+      border: 1px solid var(--dc-border); border-top: 2px solid var(--amber);
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.68), 0 0 24px rgba(124, 226, 236, 0.14);
+      padding: 13px 16px;
+    }
+    .sb-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      border-bottom: 1px solid var(--dc-hairline); padding-bottom: 8px; margin-bottom: 8px;
+    }
+    .sb-title { font-family: var(--serif); font-size: 15.5px; font-weight: 700; color: var(--amber); letter-spacing: 1px; }
+    .sb-meta { font-family: var(--mono); font-size: 11px; color: var(--accent); }
+    .sb-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    .sb-table th {
+      text-align: left; color: var(--muted); font-weight: 700; padding: 5px 8px;
+      border-bottom: 1px solid rgba(242, 196, 126, 0.25); font-size: 10.5px; letter-spacing: 0.6px;
+    }
+    .sb-table td { padding: 5px 8px; border-bottom: 1px solid rgba(243, 238, 226, 0.07); color: var(--text); }
+    .sb-row-self td { background: rgba(124, 226, 236, 0.14); color: #fff; font-weight: 700; }
+    .sb-team-alpha { color: var(--accent); font-weight: 700; }
+    .sb-team-bravo { color: var(--danger); font-weight: 700; }
+    .sb-team-synth { color: var(--amber); font-weight: 700; }
+
     /* Hazard Operations Grid Loot Inspection Drawer */
     #lootDrawer {
       position: fixed; right: max(14px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%);
@@ -613,11 +677,11 @@
 
   <!-- Splash Screen -->
   <div id="splash">
-    <div class="splash-badge">TAPE-013 // SDZGTA V3.1 · 16:40 阈限梦核档案</div>
+    <div class="splash-badge">TAPE-013 // SDZGTA V3.2 · 16:40 阈限梦核档案</div>
     <h1 class="splash-title">省丹中 · SDZGTA</h1>
     <div class="splash-sub">
-      统一第一视角 · 真画中画 PiP 双倍镜 · 1:1 Blender 实枪与分步战术换弹 · 44 骨解剖人物（含小姨子人/奶蛙双形态）<br/>
-      全图 23 模块省丹中 + 1.4km 丹阳外环与练湖 · 零穿模现实物理交互 · 空间声学混响 · 零真人伤害
+      统一第一视角 · 小姨子熊大风搞笑语音包与 3D 唇形眨眼联动 · 载具 1P 座舱与四轮地形物理<br/>
+      真画中画 PiP 双倍镜 · 1:1 Blender 实枪 · 全图 23 模块省丹中 + 1.4km 丹阳外环 · 零真人伤害
     </div>
     <div class="progress-wrap"><div class="progress-fill" id="splashBar"></div></div>
     <div id="splashMsg">正在加载 1:1 枪械库、44 骨骼解剖角色与省丹中全图数字孪生…</div>
@@ -701,7 +765,28 @@
   </div>
 
   <div id="pipRangeBadge" hidden>OPTIC 3.2× · RNG --.-M · SHIFT 屏息</div>
+  <div id="voiceSubtitle" hidden>
+    <span class="voice-bars"><i></i><i></i><i></i><i></i></span>
+    <span class="voice-speaker" id="voiceSpeaker">小姨子 · CH-013</span>
+    <span class="voice-text" id="voiceText">俺叫小姨子，今天咱俩一块儿守省丹中！</span>
+  </div>
   <div id="interactPrompt" hidden>按 F 交互</div>
+
+  <!-- V3.2 Non-Pausing Tab Tactical CRT Scoreboard -->
+  <div id="scoreboardModal" hidden>
+    <div class="sb-panel">
+      <div class="sb-head">
+        <div class="sb-title">TAPE-013 // 省丹中演训战绩总览（按住 Tab 查看）</div>
+        <div class="sb-meta" id="sbMeta">模式：烽火地带 · 房间 sdz-main</div>
+      </div>
+      <table class="sb-table">
+        <thead>
+          <tr><th>干员代号</th><th>身份形态</th><th>阵营</th><th>当前武器</th><th>状态 / HP</th><th>淘汰</th></tr>
+        </thead>
+        <tbody id="sbBody"></tbody>
+      </table>
+    </div>
+  </div>
 
   <!-- Hazard Operations Grid Loot Inspection Drawer -->
   <div id="lootDrawer" hidden>
@@ -773,6 +858,7 @@
       <button type="button" class="slot-chip" data-slot="5">05 MP5K</button>
       <button type="button" class="slot-chip" id="btnInspect">检视 F</button>
       <button type="button" class="slot-chip" id="btnLaser">激光 U</button>
+      <button type="button" class="slot-chip" id="btnVoice" title="播放小姨子熊大风搞笑语音 (V)">语音 V</button>
     </div>
   </div>
 
@@ -824,7 +910,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:780px;">
       <div class="modal-head">
-        <h2>SDZGTA V3.1 · 16:40 梦核演训档案与终端设置</h2>
+        <h2>SDZGTA V3.2 · 16:40 梦核演训档案与终端设置</h2>
         <button type="button" class="hud-btn" id="closeLobbyBtn">返回战斗 Esc</button>
       </div>
       <div class="grid-2">
@@ -872,7 +958,7 @@
         </div>
       </div>
       <div style="margin-top:11px;padding-top:9px;border-top:1px solid var(--dc-hairline);font-family:var(--mono);font-size:10.5px;color:var(--muted);line-height:1.65;">
-        <strong>统一 1P 键位速查：</strong>WASD 移动 · Shift 静步架枪 · Ctrl 按住下蹲急停 · Q 快速切枪 / 滚轮切枪 · F 交互或 1:1 枪械检视 · I 检视 · U 激光 · X 干员技能 · O 切身份 · M 1.4km 舆图 · J 四域载具 · L 五档天气
+        <strong>统一 1P 键位速查：</strong>WASD 移动 · Shift 静步架枪 · Ctrl 下蹲急停 · Q 快速切枪 · V 小姨子搞笑语音 · 长按 G 手雷弹道预瞄 · Tab 战绩面板 · F 交互/检视 · U 激光 · X 干员技能/奶蛙变身 · O 切身份 · M 1.4km 舆图 · J 四域载具 · L 天气
       </div>
     </div>
   </div>

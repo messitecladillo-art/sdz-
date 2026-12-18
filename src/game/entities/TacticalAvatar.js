@@ -312,6 +312,12 @@ export class TacticalAvatar {
     this._footIk = null;
     this._ikDiag = { errR: 0, errL: 0, wallTuck: 0 };
     this._skinnedMats = [];
+    this._morphMeshes = [];
+    this._blinkTimer = 1.6 + Math.random() * 2.6;
+    this._blinkPhase = -1;
+    this._blinkLevel = 0;
+    this._talkLevel = 0;
+    this._facialPreview = null;
     this.skinnedHeadSocket = null;
     this.skinnedWeaponMount = null;
     this.skinnedWeaponMesh = null;
@@ -655,6 +661,7 @@ export class TacticalAvatar {
       this.bones = {};
       this._restQuat = {};
       this._skinnedMats = [];
+      this._morphMeshes = [];
     }
 
     this.isSkinned = true;
@@ -675,6 +682,7 @@ export class TacticalAvatar {
     const teamTint = this.team === 'synth' ? new THREE.Color(0x525a68) : (!isXiaoyizi && this.team === 'bravo') ? new THREE.Color(0xb8a38a) : null;
     this._boneCount = 0;
     this._skinnedMats = [];
+    this._morphMeshes = [];
     cloned.traverse((obj) => {
       if (obj.isBone) {
         this._boneCount++;
@@ -689,6 +697,13 @@ export class TacticalAvatar {
         obj.castShadow = true;
         obj.receiveShadow = true;
         obj.frustumCulled = false;
+        if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
+          const blinkIdx = obj.morphTargetDictionary.Blink ?? -1;
+          const talkIdx = obj.morphTargetDictionary.Talk ?? -1;
+          if (blinkIdx >= 0 || talkIdx >= 0) {
+            this._morphMeshes.push({ mesh: obj, blinkIdx, talkIdx });
+          }
+        }
         if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           const clonedMats = mats.map((m) => {
@@ -1238,6 +1253,51 @@ export class TacticalAvatar {
     }
   }
 
+  setFacialPreview(opts = null) {
+    if (!opts) {
+      this._facialPreview = null;
+      return;
+    }
+    this._facialPreview = {
+      talk: opts.talk != null ? THREE.MathUtils.clamp(Number(opts.talk), 0, 1) : null,
+      blink: opts.blink != null ? THREE.MathUtils.clamp(Number(opts.blink), 0, 1) : null,
+    };
+    this._applyFacialMorphs(0.016, this._facialPreview.talk ?? 0);
+  }
+
+  _applyFacialMorphs(dt, voiceLevel = 0) {
+    if (!this._morphMeshes || this._morphMeshes.length === 0) return;
+    let autoBlink = 0;
+    if (this._blinkPhase >= 0) {
+      this._blinkPhase += dt;
+      if (this._blinkPhase >= 0.16) {
+        this._blinkPhase = -1;
+        this._blinkTimer = 2.4 + Math.random() * 2.4;
+      } else {
+        autoBlink = Math.sin((this._blinkPhase / 0.16) * Math.PI);
+      }
+    } else {
+      this._blinkTimer -= dt;
+      if (this._blinkTimer <= 0) this._blinkPhase = 0;
+    }
+
+    const preview = this._facialPreview;
+    const targetBlink = preview && preview.blink !== null ? preview.blink : autoBlink;
+    const targetTalk = preview && preview.talk !== null ? preview.talk : THREE.MathUtils.clamp(voiceLevel || 0, 0, 1);
+
+    this._blinkLevel = targetBlink;
+    this._talkLevel = preview && preview.talk !== null
+      ? targetTalk
+      : THREE.MathUtils.lerp(this._talkLevel, targetTalk, Math.min(1, dt * 24));
+
+    for (const entry of this._morphMeshes) {
+      const inf = entry.mesh.morphTargetInfluences;
+      if (!inf) continue;
+      if (entry.blinkIdx >= 0) inf[entry.blinkIdx] = this._blinkLevel;
+      if (entry.talkIdx >= 0) inf[entry.talkIdx] = this._talkLevel;
+    }
+  }
+
   getRigDiagnostics() {
     return {
       isSkinned: this.isSkinned,
@@ -1251,6 +1311,11 @@ export class TacticalAvatar {
       spineImpulsePitch: +(this.impulseSim.spinePitch.pos || 0).toFixed(4),
       spineImpulseYaw: +(this.impulseSim.spineYaw.pos || 0).toFixed(4),
       collapsing: this.impulseSim.collapsing,
+      morphCount: this._morphMeshes.length,
+      hasBlinkMorph: this._morphMeshes.some((m) => m.blinkIdx >= 0),
+      hasTalkMorph: this._morphMeshes.some((m) => m.talkIdx >= 0),
+      talkLevel: +this._talkLevel.toFixed(3),
+      blinkLevel: +this._blinkLevel.toFixed(3),
     };
   }
 
@@ -1409,6 +1474,9 @@ export class TacticalAvatar {
         dt,
         armMode
       );
+
+      // 3. Autonomous Blinking + Real-Time WebAudio Voice Lip-Sync Facial Morphs (Blink / Talk)
+      this._applyFacialMorphs(dt, state.voiceLevel || 0);
       return;
     }
 

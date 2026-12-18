@@ -393,6 +393,50 @@ export class WeaponSystem {
     return item;
   }
 
+  /**
+   * 32 步真实物理弹道手雷落点与反弹轨迹预测（与 throwGrenade / update 物理完全同源）
+   */
+  predictGrenadeTrajectory(origin, dir, steps = 32, stepDt = 0.055) {
+    const pts = [origin.clone()];
+    const pos = origin.clone();
+    const vel = dir.clone().normalize().multiplyScalar(21.5);
+    vel.y += 5.2;
+    const tmpStep = new THREE.Vector3();
+    const tmpDir = new THREE.Vector3();
+    const hitOut = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+    let landingPoint = null;
+    let landingNormal = new THREE.Vector3(0, 1, 0);
+    let bounceCount = 0;
+
+    for (let s = 0; s < steps; s++) {
+      vel.y -= 9.81 * stepDt;
+      tmpStep.copy(vel).multiplyScalar(stepDt);
+      const len = tmpStep.length();
+      if (len > 1e-4 && this.collider) {
+        tmpDir.copy(tmpStep).divideScalar(len);
+        const hit = this.collider.raycastWorld(pos, tmpDir, len + 0.08, hitOut);
+        if (hit) {
+          pos.copy(hit.point).addScaledVector(hit.normal, 0.08);
+          if (!landingPoint) {
+            landingPoint = hit.point.clone();
+            landingNormal.copy(hit.normal);
+          }
+          bounceCount++;
+          const vn = vel.dot(hit.normal);
+          vel.addScaledVector(hit.normal, -1.55 * vn);
+          vel.multiplyScalar(0.68);
+        } else {
+          pos.add(tmpStep);
+        }
+      } else {
+        pos.add(tmpStep);
+      }
+      pts.push(pos.clone());
+    }
+    if (!landingPoint) landingPoint = pos.clone();
+    return { points: pts, landingPoint, landingNormal, bounceCount };
+  }
+
   updateViewModel(dt, isFirstPerson, isAds, isMoving, speed, isHidden, opts = {}) {
     const def = this.activeDef;
     const ud = this.viewMesh?.userData;
@@ -718,7 +762,7 @@ export class WeaponSystem {
     this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * (isAds ? 0.25 : 1.1), lerpPos);
   }
 
-  update(dt, actors, onActorHit, onExplosion) {
+  update(dt, actors, onActorHit, onExplosion, vehicleSys = null, onVehicleHit = null) {
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if (this.sprayResetTimer > 0) {
       this.sprayResetTimer = Math.max(0, this.sprayResetTimer - dt);
@@ -756,6 +800,13 @@ export class WeaponSystem {
 
       const worldHit = this.collider.raycastWorld(_orig, _dir, stepDist, _hit);
       let maxT = worldHit ? worldHit.distance : stepDist;
+
+      // Bullet-to-Vehicle Hull Armor Raycast (blocks bullets passing through vehicles & sparks off metal!)
+      let vehicleHit = null;
+      if (vehicleSys?.raycastVehicles) {
+        vehicleHit = vehicleSys.raycastVehicles(_orig, _dir, maxT);
+        if (vehicleHit) maxT = vehicleHit.distance;
+      }
 
       let hitActor = null;
       let hitZone = 'torso';
@@ -799,6 +850,14 @@ export class WeaponSystem {
             point: hitPt,
           });
         }
+        this.projectiles.splice(i, 1);
+      } else if (vehicleHit) {
+        const v = vehicleHit.vehicle;
+        v.hp = Math.max(0, v.hp - p.damage * 0.75);
+        vehicleSys.vehicleBulletHits = (vehicleSys.vehicleBulletHits || 0) + 1;
+        this.vfx?.spawnTracer(_orig, vehicleHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
+        this.vfx?.spawnImpact(vehicleHit.point, vehicleHit.normal, 'metal', 1.15);
+        if (onVehicleHit) onVehicleHit({ vehicle: v, attackerId: p.ownerId, point: vehicleHit.point, damage: p.damage * 0.75 });
         this.projectiles.splice(i, 1);
       } else if (worldHit) {
         const decalScale = p.weaponId === 'awm' ? 1.45 : p.weaponId === 's12k' ? 0.72 : 1.0;

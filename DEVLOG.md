@@ -109,3 +109,22 @@
 - **5 把真枪分步战术换弹 & 拉栓**：直接驱动 `sdz_weapons.glb` 独立拆件 `<id>_Mag`、`<id>_Bolt` 与 1P 左右独立手臂组，实现拔匣→插新匣拍实→**MP5K 经典左手 H&K Slap 拍拉柄** / **AWM 60° 旋转拉栓并延时抛出 `.300 Win Mag` 弹壳**。
 - **物理弹壳弹跳池 & 墙面弹孔贴花 & Convolver 混响**：`VFXPool` 新增单 Draw-Call 96 枚 3D 圆柱黄铜/赤红 12ga 弹壳地面碰撞弹跳池（触地联动材质多谐波叮当声）与 128 槽持久墙面弹孔贴花池；`ProceduralAudio` 程序化合成室外/走廊/体育馆大厅 3 套真实脉冲响应 `ConvolverNode` 空间混响与 6 阶段机械换弹组音。
 - **V3.1 最终验收**：`npm run test:sim` **15/15 PASS（2.02s）**、`scripts/restore_assets.py` 全 11 项资产校验通过、`npm run check:git-size` 438 文件全部 `< 45 MB`、RTX 4060 实机 `node scripts/qa_v31_xiaoyizi_physics.mjs` **7/7 张 1080p 高清截图与现实物理断言全通过（0 报错、桌面 53–83 FPS）**。
+
+---
+
+## V3.2 深度打磨：小姨子「熊大风」搞笑语音包 × 3D `Blink/Talk` 唇形眨眼 × 载具现实物理与 1P 动态座舱 × `Tab` 战绩表 & 手雷弹道预瞄
+
+### 1. 小姨子 17 条「熊大风」搞笑语音包 & 联机语音同步 (`scripts/build_xiaoyizi_voices.py`, `ProceduralAudio.js`, `server/index.mjs`, `MultiplayerClient.js`)
+- 离线调用 `edge_tts`（`zh-CN-YunjianNeural`，`rate=-10%`，`pitch=-14Hz`）叠加 `ffmpeg` 声道共振峰下移与胸腔共鸣均衡滤镜（`asetrate=24000*0.885, aresample=24000, atempo=1.08, equalizer 200Hz/640Hz, loudnorm`），在零外部付费 API 依赖下生成 17 条单声道 24kHz MP3 语音与 `public/assets/voices/manifest.json`（总计 **717.7 KB**）。
+- `ProceduralAudio` 新增 `preloadVoices`、防刷屏冷却 `playVoice`、基于 `AnalyserNode` 的实时 RMS 振幅提取 `getVoiceAmplitude` 与四域载具连续引擎声学 `updateVehicleAudio`；`server/index.mjs` 新增 `.mp3/.wav/.ogg` MIME 与 WebSocket `voice` → `peer_voice` 广播，局域网/在线队友说话同步触发 3D 唇形与字幕条。
+- 界面新增 16:40 无线电声波字幕条 `#voiceSubtitle` 与 `语音 V` 按钮（桌面 + 手机触屏），支持 `V` 键手动喊话及切形态/奶蛙变身/击杀/爆头/受击/换弹/上车/附近小姨子 Bot 吐槽自动触发。
+
+### 2. 原生 Blender 3D 表情形态键 `Blink` & `Talk` (`scripts/build_blender_xiaoyizi.py`, `TacticalAvatar.js`)
+- 在 `build_blender_xiaoyizi.py` 蒙皮与细分完成后按材质槽精准注入 `Basis`、`Blink`、`Talk` 原生 glTF Morph Targets：奶蛙形态精确分离 `Mat_XYZ_FrogLowerLip` 实现下唇/粉舌/深红口腔/金色下颌无缝张合与双翠绿大眼眨眼（`sdz_xiaoyizi_frog.glb`，2.21 MB）；人形态精准控制上下眼睑与下颌开合（`sdz_xiaoyizi_human.glb`，2.13 MB）。
+- `TacticalAvatar` 经 `SkeletonUtils.clone` 完整保留并收集所有 `morphTargetDictionary`/`morphTargetInfluences`，驱动 2.4–4.8s 随机自然眨眼与实时 WebAudio 语音唇形同步。
+
+### 3. 载具×地图×人物现实物理全加固 × 1P 动态驾驶舱 × `Tab` 战绩与长按 `G` 手雷预瞄 (`VehicleSystem.js`, `WeaponSystem.js`, `main.js`, `public/index.html`)
+- 根治 6 项载具物理缺陷：地面车 4 轮射线采样坡度俯仰/滚转贴合 + 真实离地重力；擦墙切向轴向滑行 + 金属火花；`<48m` 低空飞行器 3D 建筑射线/阻挡碰撞反弹（杜绝直升机穿楼）；下车左/右/后/前/车顶 5 候选位墙体射线防卡墙；载具高速撞击 Bot 弹性推离与击飞解构；`raycastVehicles` 接入弹道系统拦截射向车身的子弹并溅射金属火花。
+- 构建 1P 动态座舱 `CockpitViewRig`：地面/水面配备低矮引擎盖、16:40 CRT 时速/RPM 仪表盘、三辐转向盘与动态连杆双臂（自动匹配校服袖/小姨子墨绿卫衣与奶蛙金黄手，并通过实时 `setFromUnitVectors` 锁死手腕至驾驶员肘部，经实机视觉复查彻底消除转向穿镜）；空/天配备翡翠绿全息俯仰水平仪 HUD、动态周期变距杆与总距油门杆。
+- 新增按住 `Tab` 非暂停 16:40 CRT 实时战绩总览表与长按 `G` 32 步同源物理手雷发光珠串弹道 + 落点双环预瞄（松手按相同初速与反弹参数投出）。
+- **V3.2 最终验收**：`npm run test:sim` **17/17 PASS**、`scripts/restore_assets.py` 全 12 组资产校验通过、`npm run check:git-size` 全部 `< 45 MB`、RTX 4060 实机 `node scripts/qa_v32_voice_vehicle_physics.mjs` **6/6 张 1080p 高清截图视觉复查通过（0 报错、桌面 59–83 FPS）**。

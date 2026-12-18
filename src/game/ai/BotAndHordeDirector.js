@@ -808,6 +808,11 @@ export class BotAndHordeDirector {
         continue;
       }
 
+      if (b.talkTimer > 0) b.talkTimer = Math.max(0, b.talkTimer - dt);
+      const botVoiceLevel = b.talkTimer > 0
+        ? Math.min(1, 0.40 + 0.54 * Math.abs(Math.sin(b.talkTimer * 14.5)))
+        : 0;
+
       if (b.qaHold) {
         b.avatar.root.position.copy(b.pos);
         b.avatar.root.rotation.y = b.yaw;
@@ -818,6 +823,7 @@ export class BotAndHordeDirector {
           pitch: b.pitch,
           collider: this.collider,
           nearCamera: true,
+          voiceLevel: botVoiceLevel,
         });
         continue;
       }
@@ -984,6 +990,15 @@ export class BotAndHordeDirector {
       const botVisible = !localPlayer || b.role === 'juggernaut' || distSq < 210 * 210;
       b.avatar.root.visible = botVisible;
       if (botVisible) {
+        // Periodic nearby Xiaoyizi Bot funny Xiong-Da banter with live 3D Talk morph lip-sync!
+        if (localPlayer && distSq < 26 * 26 && (b.operatorId === 'xiaoyizi_human' || b.operatorId === 'xiaoyizi_frog')) {
+          b.banterCd = (b.banterCd ?? (4 + Math.random() * 7)) - dt;
+          if (b.banterCd <= 0) {
+            b.banterCd = 11 + Math.random() * 9;
+            b.talkTimer = 2.8;
+            callbacks?.onBotVoice?.(b, Math.sqrt(distSq));
+          }
+        }
         b.avatar.updateAnimation(dt, {
           speed: res.inWater ? Math.hypot(moveX, moveZ) * 0.62 : Math.hypot(moveX, moveZ),
           crouch: b.crouch,
@@ -992,6 +1007,7 @@ export class BotAndHordeDirector {
           collider: this.collider,
           nearCamera: distSq < 38 * 38,
           impactVy: botImpactVy,
+          voiceLevel: botVoiceLevel,
         });
       }
     }

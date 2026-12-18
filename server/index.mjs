@@ -22,6 +22,9 @@ const MIME = {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
   '.webmanifest': 'application/manifest+json',
 };
 
@@ -95,7 +98,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     const ext = path.extname(filePath).toLowerCase();
     const stat = fs.statSync(filePath);
     const mime = MIME[ext] || 'application/octet-stream';
-    const isImmutable = ext === '.glb' || ext === '.bin' || ext === '.jpg' || ext === '.png';
+    const isImmutable = ext === '.glb' || ext === '.bin' || ext === '.jpg' || ext === '.png' || ext === '.mp3';
     const headers = {
       'Content-Type': mime,
       'Cache-Control': isImmutable ? 'public, max-age=604800' : 'no-cache',
@@ -243,6 +246,14 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         }, clientId);
       } else if (msg.type === 'ping') {
         broadcast(roomId, { type: 'tactical_ping', id: clientId, name: entry.state.name, pos: msg.pos, label: msg.label || '战术标记' });
+      } else if (msg.type === 'voice') {
+        broadcast(roomId, {
+          type: 'peer_voice',
+          id: clientId,
+          name: entry.state.name,
+          clipId: String(msg.clipId || '').slice(0, 40),
+          pos: { x: entry.state.x, y: entry.state.y, z: entry.state.z },
+        }, clientId);
       } else if (msg.type === 'chat') {
         broadcast(roomId, { type: 'chat', id: clientId, name: entry.state.name, text: String(msg.text || '').slice(0, 120) });
       } else if (msg.type === 'echo') {

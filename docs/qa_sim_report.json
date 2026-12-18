@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 15,
+  "passed": 17,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
@@ -59,9 +59,17 @@
       "ok": true
     },
     {
+      "name": "V3.2 17 Xiong-Da voice clips + manifest.json + Blink/Talk glTF morph targets on Xiaoyizi Human & Frog",
+      "ok": true
+    },
+    {
+      "name": "V3.2 vehicle physics (ledge gravity, wall slide, heli building collision, bullet-vehicle armor, grenade bounce arc)",
+      "ok": true
+    },
+    {
       "name": "4-client WebSocket relay + compact delta state (-69% WS bandwidth: 204B -> 63B) + Gzip verified",
       "ok": true
     }
   ],
-  "elapsedSec": 2.08
+  "elapsedSec": 3.96
 }

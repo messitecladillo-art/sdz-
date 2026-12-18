@@ -3,6 +3,7 @@ SDZGTA V2.0 一键资产校验与还原脚本 (npm run setup:assets)
 确保克隆仓库后 public/assets/ 下具备全部省丹中真实三维模型与全图23模块3分块V5资产，并校验 SHA256 与 Git <45MB 安全规范。
 """
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -107,7 +108,26 @@ def main():
         x_mb = x_glb.stat().st_size / (1024 * 1024)
         print(f"[OK] {x_glb.relative_to(ROOT)} ({x_mb:.2f} MB) sha256={sha256_file(x_glb)[:12]}...")
 
-    print("[SDZGTA V3.1] All full-campus, 44-bone characters (incl. Xiaoyizi Human & Frog) & 1:1 weapon 3D assets verified and ready!")
+    voices_dir = PUB_ASSETS / "voices"
+    voices_manifest = voices_dir / "manifest.json"
+    if not voices_manifest.exists():
+        print(f"[BUILD] Generating Xiaoyizi 17-clip Xiong-Da voice pack...")
+        subprocess.check_call([sys.executable, str(ROOT / "scripts" / "build_xiaoyizi_voices.py")])
+    manifest_data = json.loads(voices_manifest.read_text(encoding="utf-8"))
+    clips = manifest_data.get("clips", [])
+    if len(clips) < 17:
+        print(f"[ERROR] Voice manifest expected >=17 clips, got {len(clips)}")
+        sys.exit(1)
+    total_voice_kb = 0.0
+    for c in clips:
+        mp3_path = ROOT / "public" / c["file"]
+        if not mp3_path.exists() or mp3_path.stat().st_size < 512:
+            print(f"[ERROR] Missing or invalid voice clip: {mp3_path}")
+            sys.exit(1)
+        total_voice_kb += mp3_path.stat().st_size / 1024.0
+    print(f"[OK] public/assets/voices/ ({len(clips)} MP3 clips + manifest.json, {total_voice_kb:.1f} KB)")
+
+    print("[SDZGTA V3.2] All full-campus, 44-bone characters (incl. Xiaoyizi Human & Frog w/ Blink/Talk), 17 voice clips & 1:1 weapon 3D assets verified and ready!")
 
 
 if __name__ == "__main__":

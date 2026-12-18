@@ -158,6 +158,179 @@ let selectedMode = params.get('mode') || 'hazard';
 let noticeTimeout = 0;
 let activeLootBox = null;
 let mapZoomMode = 'full'; // 'full' (1.4km) | 'campus'
+let voiceSubTimeout = 0;
+let lastVoiceSubtitle = '';
+let lastVehicleExitSide = 'none';
+let scoreboardHeld = false;
+let scoreboardPinned = false;
+let grenadeAiming = false;
+let grenadePreviewPinned = false;
+
+// V3.2 Real-Physics 32-Step Grenade Bounce Trajectory Arc (Glowing 3D Bead Nodes + Landing Ring!)
+const _arcPositions = new Float32Array(33 * 3);
+const _arcGeo = new THREE.BufferGeometry();
+_arcGeo.setAttribute('position', new THREE.BufferAttribute(_arcPositions, 3));
+const grenadeArcLine = new THREE.Line(
+  _arcGeo,
+  new THREE.LineBasicMaterial({ color: 0x7ce2ec, transparent: true, opacity: 0.95, depthTest: true })
+);
+grenadeArcLine.frustumCulled = false;
+grenadeArcLine.visible = false;
+scene.add(grenadeArcLine);
+
+const _arcBeadCount = 32;
+const grenadeArcBeads = new THREE.InstancedMesh(
+  new THREE.SphereGeometry(0.055, 8, 6),
+  new THREE.MeshBasicMaterial({ color: 0x7ce2ec, transparent: true, opacity: 0.92 }),
+  _arcBeadCount
+);
+grenadeArcBeads.frustumCulled = false;
+grenadeArcBeads.visible = false;
+scene.add(grenadeArcBeads);
+const _arcMat4 = new THREE.Matrix4();
+const _arcScale = new THREE.Vector3();
+const _arcQuat = new THREE.Quaternion();
+const _arcRight = new THREE.Vector3();
+const _arcUp = new THREE.Vector3();
+
+const grenadeLandingRing = new THREE.Group();
+const _ringOuter = new THREE.Mesh(
+  new THREE.RingGeometry(0.55, 0.72, 32),
+  new THREE.MeshBasicMaterial({ color: 0xf2c47e, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false })
+);
+const _ringInner = new THREE.Mesh(
+  new THREE.RingGeometry(0.26, 0.34, 24),
+  new THREE.MeshBasicMaterial({ color: 0x7ce2ec, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
+);
+const _ringCore = new THREE.Mesh(
+  new THREE.CircleGeometry(0.14, 16),
+  new THREE.MeshBasicMaterial({ color: 0xef6d54, transparent: true, opacity: 0.90, side: THREE.DoubleSide, depthWrite: false })
+);
+grenadeLandingRing.add(_ringOuter, _ringInner, _ringCore);
+grenadeLandingRing.visible = false;
+scene.add(grenadeLandingRing);
+const _zAxis = new THREE.Vector3(0, 0, 1);
+
+function showVoiceSubtitle(clip, speaker = '小姨子 · CH-013') {
+  if (!clip?.text) return;
+  const el = $('voiceSubtitle');
+  if (!el) return;
+  $('voiceSpeaker').textContent = speaker;
+  $('voiceText').textContent = clip.text;
+  lastVoiceSubtitle = clip.text;
+  el.hidden = false;
+  clearTimeout(voiceSubTimeout);
+  const ms = Math.max(2600, Math.round(((clip.durationSec || 2.8) + 0.9) * 1000));
+  voiceSubTimeout = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+function getLocalSpeakerLabel() {
+  if (player.operatorId === 'xiaoyizi_frog') return '小姨子 · 奶蛙 CH-013';
+  if (player.operatorId === 'xiaoyizi_human') return '小姨子 · 人形 CH-013';
+  return `${DREAMCORE_OPERATORS[player.operatorId]?.shortName || '特勤干员'} · CH-013`;
+}
+
+function triggerLocalVoice(categoryOrId, opts = {}) {
+  const speaker = opts.speakerName || getLocalSpeakerLabel();
+  const clip = audio.playVoice(categoryOrId, {
+    ...opts,
+    speakerName: speaker,
+    onSubtitle: showVoiceSubtitle,
+  });
+  if (clip && !opts.localOnly) {
+    net?.sendVoice?.(clip.id);
+  }
+  return clip;
+}
+
+function renderScoreboard() {
+  const el = $('scoreboardModal');
+  if (!el) return;
+  const open = scoreboardHeld || scoreboardPinned;
+  el.hidden = !open;
+  if (!open || !director) return;
+
+  const modeMap = { hazard: '烽火地带', havoc: '全面战场', sandbox: '全图沙盒', pubg: '战术竞技', pve: '梦核狂潮' };
+  const peersCount = net ? net.peers.size + 1 : 1;
+  const pingStr = net?.connected ? `${net.latencyMs || 12}ms` : '本地';
+  $('sbMeta').textContent = `模式：${modeMap[director.mode] || director.mode} · 房间 ${net?.roomId || 'sdz-main'} · 在线 ${peersCount}人 · 延迟 ${pingStr}`;
+
+  const rows = [];
+  rows.push({
+    self: true,
+    name: `${player.name} (你)`,
+    op: DREAMCORE_OPERATORS[player.operatorId]?.shortName || player.operatorId,
+    team: player.team,
+    weapon: weapons?.activeDef?.name?.split(' · ')[0] || 'QBZ-191',
+    status: player.alive ? `HP ${Math.round(player.hp)} / 甲 ${Math.round(player.armor)}` : '解构重组中',
+    kills: player.kills,
+  });
+  if (net) {
+    for (const p of net.peers.values()) {
+      rows.push({
+        self: false,
+        name: `${p.name} [联机]`,
+        op: DREAMCORE_OPERATORS[p.state.operatorId]?.shortName || p.state.operatorId || '干员',
+        team: p.team || 'alpha',
+        weapon: String(p.state.weaponId || 'qbz191').toUpperCase(),
+        status: p.alive ? '联机在线' : '解构中',
+        kills: p.kills || 0,
+      });
+    }
+  }
+  const topBots = director.bots.slice(0, 12);
+  for (const b of topBots) {
+    rows.push({
+      self: false,
+      name: b.name,
+      op: DREAMCORE_OPERATORS[b.operatorId]?.shortName || b.role || '演训AI',
+      team: b.team,
+      weapon: b.team === 'synth' ? '近战/脉冲' : String(b.weaponId || 'qbz191').toUpperCase(),
+      status: b.alive ? `HP ${Math.round(b.hp)}` : '已数字解构',
+      kills: b.kills || 0,
+    });
+  }
+
+  const tbody = $('sbBody');
+  tbody.innerHTML = rows.map((r) => {
+    const teamCls = r.team === 'alpha' ? 'sb-team-alpha' : r.team === 'bravo' ? 'sb-team-bravo' : 'sb-team-synth';
+    const teamTxt = r.team === 'alpha' ? 'ALPHA' : r.team === 'bravo' ? 'BRAVO' : r.team.toUpperCase();
+    return `<tr class="${r.self ? 'sb-row-self' : ''}"><td>${r.name}</td><td>${r.op}</td><td class="${teamCls}">${teamTxt}</td><td>${r.weapon}</td><td>${r.status}</td><td>${r.kills}</td></tr>`;
+  }).join('');
+}
+
+function updateGrenadeArcPreview() {
+  const show = (grenadeAiming || grenadePreviewPinned) && !player.vehicle && !uiPaused && Boolean(weapons);
+  grenadeArcLine.visible = show;
+  grenadeArcBeads.visible = show;
+  grenadeLandingRing.visible = show;
+  if (!show) return;
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  _arcRight.crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+  _arcUp.crossVectors(_arcRight, dir).normalize();
+  // Launch trajectory from right throwing hand so the full parabolic bounce arc curves clearly into center sightline!
+  const orig = camera.position.clone()
+    .addScaledVector(dir, 0.65)
+    .addScaledVector(_arcRight, 0.24)
+    .addScaledVector(_arcUp, -0.14);
+  const pred = weapons.predictGrenadeTrajectory(orig, dir, 32, 0.055);
+  const posAttr = _arcGeo.attributes.position;
+  for (let i = 0; i < 33; i++) {
+    const pt = pred.points[Math.min(i, pred.points.length - 1)];
+    posAttr.setXYZ(i, pt.x, pt.y, pt.z);
+    if (i > 0 && i <= _arcBeadCount) {
+      const s = 0.65 + (i / _arcBeadCount) * 1.15;
+      _arcScale.set(s, s, s);
+      _arcMat4.compose(pt, _arcQuat, _arcScale);
+      grenadeArcBeads.setMatrixAt(i - 1, _arcMat4);
+    }
+  }
+  posAttr.needsUpdate = true;
+  grenadeArcBeads.instanceMatrix.needsUpdate = true;
+  grenadeLandingRing.position.copy(pred.landingPoint).addScaledVector(pred.landingNormal, 0.05);
+  grenadeLandingRing.quaternion.setFromUnitVectors(_zAxis, pred.landingNormal);
+}
 
 function showNotice(text, ms = 2600) {
   const el = $('noticeToast');
@@ -193,10 +366,13 @@ function setOperator(opId) {
   playerAvatar.setShieldVisible(false);
   playerAvatar.setOperator(opId);
   weapons?.setOperator(opId);
+  if (player.vehicle) vehicles?.setCockpitMode(player.vehicle, opId);
   $('optOperator').value = opId;
   const op = DREAMCORE_OPERATORS[opId];
   $('hudOperatorName').textContent = op.shortName;
   showNotice(`切换梦核干员：${op.name}（X 技能：${op.skillName}）`);
+  if (opId === 'xiaoyizi_human') triggerLocalVoice('select_human', { force: true });
+  else if (opId === 'xiaoyizi_frog') triggerLocalVoice('select_frog', { force: true });
   return true;
 }
 
@@ -262,6 +438,7 @@ function triggerOperatorSkill() {
       triggerTacticalSlide(13.5);
     }
     showNotice(toFrog ? '【奶蛙变身】小姨子已切换为「奶蛙形态」· 爆发高弹腾跃 + 护甲回复！' : '【人形态归位】小姨子已恢复「人形态」· 突进滑步 + 护甲回复！', 2600);
+    triggerLocalVoice(toFrog ? 'morph_frog' : 'morph_human', { force: true });
   }
   return true;
 }
@@ -325,13 +502,16 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
       if (touchHud.joy.sprint) triggerTacticalSlide(12.5);
       else player.crouch = !player.crouch;
     }
-    else if (action === 'reload') weapons?.startReload();
+    else if (action === 'reload') {
+      if (weapons?.startReload() && player.operatorId.startsWith('xiaoyizi')) triggerLocalVoice('reload', { cooldownMs: 6500 });
+    }
     else if (action === 'grenade') triggerThrowGrenade();
     else if (action === 'heal') triggerUseMedkit();
     else if (action === 'leanLeft') player.lean = player.lean === -1 ? 0 : -1;
     else if (action === 'leanRight') player.lean = player.lean === 1 ? 0 : 1;
     else if (action === 'view') player.firstPerson = !player.firstPerson;
     else if (action === 'interact') triggerInteract();
+    else if (action === 'voice') triggerLocalVoice('taunt', { force: true });
     else if (action === 'skill') triggerOperatorSkill();
     else if (action === 'inspect') triggerWeaponInspect();
     else if (action === 'vehMenu') toggleModal('vehModal');
@@ -423,12 +603,15 @@ function triggerThrowGrenade() {
 function enterVehicle(v) {
   if (!v) return;
   closeLootDrawer();
+  grenadeAiming = false;
   player.vehicle = v;
   player.ads = false;
   player.parachute = false;
   v.driverId = player.id;
   touchHud.setVehicleDomain(v.domain);
+  vehicles?.setCockpitMode(v, player.operatorId);
   showNotice(`已驾驶：${v.spec.name}`);
+  if (player.operatorId.startsWith('xiaoyizi')) triggerLocalVoice('drive', { cooldownMs: 5000 });
 }
 
 function exitVehicle(autoParachute = true) {
@@ -437,15 +620,48 @@ function exitVehicle(autoParachute = true) {
   v.driverId = null;
   player.vehicle = null;
   touchHud.setVehicleDomain(null);
-  const sideX = Math.cos(v.yaw) * 2.8;
-  const sideZ = -Math.sin(v.yaw) * 2.8;
-  player.pos.set(v.pos.x + sideX, v.pos.y + 0.5, v.pos.z + sideZ);
+  vehicles?.setCockpitMode(null);
+  audio.updateVehicleAudio(0.016, null, false);
+
+  // Realistic Multi-Side Wall-Checked Vehicle Exit (Left -> Right -> Rear -> Front -> Roof Fallback, ZERO wall-clipping!)
+  const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+  const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
+  const candidates = [
+    { side: 'left',  x: v.pos.x - rx * 2.55, y: v.pos.y + 0.35, z: v.pos.z - rz * 2.55 },
+    { side: 'right', x: v.pos.x + rx * 2.55, y: v.pos.y + 0.35, z: v.pos.z + rz * 2.55 },
+    { side: 'rear',  x: v.pos.x - fx * 3.45, y: v.pos.y + 0.35, z: v.pos.z - fz * 3.45 },
+    { side: 'front', x: v.pos.x + fx * 3.45, y: v.pos.y + 0.35, z: v.pos.z + fz * 3.45 },
+  ];
+  const centerOrig = new THREE.Vector3(v.pos.x, v.pos.y + 1.05, v.pos.z);
+  const rayDir = new THREE.Vector3();
+  const rayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+  let chosen = null;
+
+  for (const c of candidates) {
+    if (world.collider.blocked(c.x, c.y, c.z, 1.68, 0.42)) continue;
+    rayDir.set(c.x - centerOrig.x, 0, c.z - centerOrig.z);
+    const dist = rayDir.length();
+    if (dist > 0.1) {
+      rayDir.divideScalar(dist);
+      const wallBetween = world.collider.raycastWorld(centerOrig, rayDir, dist, rayHit);
+      if (wallBetween) continue;
+    }
+    chosen = c;
+    break;
+  }
+  if (!chosen) {
+    chosen = { side: 'roof', x: v.pos.x, y: v.pos.y + 2.35, z: v.pos.z };
+  }
+  lastVehicleExitSide = chosen.side;
+  player.pos.set(chosen.x, chosen.y, chosen.z);
   player.vel.set(0, 0, 0);
   const groundY = world.collider.floorAt(player.pos.x, player.pos.z, player.pos.y + 1.5, -2.0) ?? 0;
   if (autoParachute && player.pos.y - groundY > 12) {
     player.parachute = true;
     player.grounded = false;
     showNotice('高空离机 · 自动展开 HALO 战术降落伞！');
+  } else if (chosen.side === 'roof') {
+    player.grounded = false;
   } else {
     player.pos.y = Math.max(groundY + 0.05, v.pos.y);
     player.grounded = true;
@@ -581,6 +797,9 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPa
   if (player.armor > 0) player.armor = Math.max(0, player.armor - Math.round(dealt * 0.5));
   player.hp -= dealt;
   player.damageFlash = 1.0;
+  if (player.hp > 0 && player.operatorId.startsWith('xiaoyizi')) {
+    triggerLocalVoice('hurt', { cooldownMs: 5500 });
+  }
   const part = bodyPart || (zone === 'head' ? 'head' : zone === 'limb' ? 'legL' : 'chest');
   playerAvatar.applyHitImpulse(part, hitDir, player.yaw, zone === 'head' ? 1.45 : 0.95);
   // Subtle physical 1P camera kinetic hit-punch!
@@ -881,6 +1100,10 @@ $('btnLobby').onclick = () => toggleModal('lobbyModal');
 $('closeLobbyBtn').onclick = closeAllModals;
 $('btnOperator').onclick = () => cycleOperator();
 $('btnInspect').onclick = () => triggerWeaponInspect();
+$('btnVoice').onclick = () => {
+  audio.unlock();
+  triggerLocalVoice('taunt', { force: true });
+};
 $('btnLaser').onclick = () => {
   const on = weapons?.toggleLaser();
   $('btnLaser').classList.toggle('active', !!on);
@@ -954,8 +1177,17 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   audio.unlock();
   if (e.code === 'Escape') {
+    grenadeAiming = false;
     if (activeLootBox) { closeLootDrawer(); return; }
     toggleModal('lobbyModal');
+    return;
+  }
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    if (!uiPaused && !scoreboardHeld) {
+      scoreboardHeld = true;
+      renderScoreboard();
+    }
     return;
   }
   if (e.code === 'KeyM' && !e.repeat) { toggleModal('mapModal'); return; }
@@ -996,9 +1228,21 @@ window.addEventListener('keydown', (e) => {
     }
   }
   else if (e.code === 'KeyZ') player.lean = player.lean === -1 ? 1 : player.lean === 1 ? 0 : -1;
-  else if (e.code === 'KeyR') { player.awpZoomStage = 0; player.ads = false; weapons?.startReload(); }
+  else if (e.code === 'KeyR') {
+    player.awpZoomStage = 0; player.ads = false;
+    if (weapons?.startReload() && player.operatorId.startsWith('xiaoyizi')) {
+      triggerLocalVoice('reload', { cooldownMs: 6500 });
+    }
+  }
+  else if (e.code === 'KeyV') triggerLocalVoice('taunt', { force: true });
   else if (e.code === 'KeyB') { const auto = weapons?.toggleFireMode(); showNotice(auto ? '开火模式：全自动' : '开火模式：单发点射'); }
-  else if (e.code === 'KeyG') triggerThrowGrenade();
+  else if (e.code === 'KeyG') {
+    if (!player.vehicle && weapons && (weapons.throwableCounts[weapons.activeThrowable.id] || 0) > 0) {
+      grenadeAiming = true;
+    } else {
+      triggerThrowGrenade();
+    }
+  }
   else if (e.code === 'KeyT') { const th = weapons?.cycleThrowable(); if (th) showNotice(`切换投掷物：${th.name}`); }
   else if (e.code === 'KeyH') triggerUseMedkit();
   else if (e.code === 'KeyF') {
@@ -1026,8 +1270,24 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if (e.code === 'ControlLeft' || e.code === 'ControlRight') player.ctrlCrouch = false;
+  if (e.code === 'Tab') {
+    scoreboardHeld = false;
+    renderScoreboard();
+  }
+  if (e.code === 'KeyG' && grenadeAiming) {
+    grenadeAiming = false;
+    triggerThrowGrenade();
+  }
 });
-window.addEventListener('blur', () => { keys.clear(); player.ctrlCrouch = false; mouseDownLeft = false; mouseDownRight = false; });
+window.addEventListener('blur', () => {
+  keys.clear();
+  player.ctrlCrouch = false;
+  mouseDownLeft = false;
+  mouseDownRight = false;
+  scoreboardHeld = false;
+  grenadeAiming = false;
+  renderScoreboard();
+});
 
 canvas.addEventListener('wheel', (e) => {
   if (uiPaused || touchHud.enabled || player.vehicle || !weapons) return;
@@ -1131,6 +1391,23 @@ function updatePlayerLocomotion(dt) {
     }
   }
 
+  const allCombatActors = director ? director.getCombatActors(player, net.getRemoteActors()) : null;
+  const onVehicleHitActor = (veh, actor, dmg, pushDir) => {
+    if (actor.id === 'local') {
+      applyPlayerDamage(dmg, veh.spec.name, veh.pos, 'torso', 'chest', pushDir);
+    } else if (actor.avatar && actor.id.startsWith('bot_')) {
+      director.damageBot(actor, dmg, 'torso', veh.driverId || 'vehicle', (bot, killerId) => {
+        if (killerId === 'local') {
+          player.kills++;
+          director.triggerWanted(1, player.pos);
+          audio.playHitConfirm(false, true);
+          if (player.operatorId.startsWith('xiaoyizi')) triggerLocalVoice('kill', { cooldownMs: 2500 });
+        }
+        addKillfeed(`${killerId === 'local' ? player.name : veh.spec.name} [载具撞击解构] ${bot.name}`);
+      }, pushDir, 'chest');
+    }
+  };
+
   if (player.vehicle) {
     const v = player.vehicle;
     const tb = touchHud.vehicleBtns;
@@ -1148,17 +1425,21 @@ function updatePlayerLocomotion(dt) {
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || !!tb.boost,
       handbrake: keys.has('Space') && v.domain === 'ground',
     };
-    vehicles.update(dt, v, input, camera.position);
+    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor);
+    vehicles.updateCockpit(dt, v, input.left - input.right, input.forward - input.backward, player.operatorId);
+    audio.updateVehicleAudio(dt, v, true);
     player.pos.copy(v.pos);
     player.yaw = v.yaw;
-    playerAvatar.root.visible = v.domain === 'water' || v.type === 'heli';
+    playerAvatar.root.visible = false; // Unified 1P animated cockpit rig renders hands & wheel/stick!
     playerAvatar.root.position.set(v.pos.x, v.pos.y + 0.5, v.pos.z);
     playerAvatar.root.rotation.y = v.yaw;
-    playerAvatar.updateAnimation(dt, { seated: true });
+    playerAvatar.updateAnimation(dt, { seated: true, voiceLevel: audio.getVoiceAmplitude(dt) });
     return;
   }
 
-  vehicles.update(dt, null, null, camera.position);
+  vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor);
+  vehicles.updateCockpit(dt, null);
+  audio.updateVehicleAudio(dt, null, false);
 
   // Realistic crouch stand-up headroom guard (NEVER clip head upward into desks, stairs or low ceilings!)
   const wantsCrouch = player.ctrlCrouch || player.toggleCrouch || player.slideTimer > 0;
@@ -1362,6 +1643,7 @@ function updatePlayerLocomotion(dt) {
     accelFwd,
     accelLat,
     impactVy: landedImpactVy,
+    voiceLevel: audio.getVoiceAmplitude(dt),
   });
 }
 
@@ -1613,6 +1895,7 @@ function updateHUD(stats) {
 
   drawCompass();
   if (!$('mapModal').hidden) drawFullMapCanvas();
+  if (scoreboardHeld || scoreboardPinned) renderScoreboard();
 }
 
 function animate(now) {
@@ -1627,6 +1910,7 @@ function animate(now) {
     }
     updatePlayerLocomotion(dt);
     updateCamera(dt);
+    updateGrenadeArcPreview();
 
     const actors = director.getCombatActors(player, net.getRemoteActors());
     const spd = Math.hypot(player.vel.x, player.vel.z);
@@ -1654,6 +1938,9 @@ function animate(now) {
               player.kills++;
               director.triggerWanted(1, player.pos);
               audio.playHitConfirm(head, true);
+              if (player.operatorId.startsWith('xiaoyizi')) {
+                triggerLocalVoice(head ? 'headshot' : 'kill', { cooldownMs: 2500 });
+              }
             }
             addKillfeed(`${killerId === 'local' ? player.name : killerId} ${head ? '[爆头解构]' : '[梦核解构]'} ${bot.name}`);
           }, ev.dir, ev.bodyPart);
@@ -1682,6 +1969,13 @@ function animate(now) {
             }
           }
         }
+      },
+      vehicles,
+      (vEv) => {
+        if (vEv.attackerId === 'local') {
+          triggerHitMarker(false);
+          audio.playHitConfirm(false, false);
+        }
       }
     );
 
@@ -1697,6 +1991,15 @@ function animate(now) {
         showNotice(`${mate} 已完成战术数字复苏救援！`);
       },
       onBotEliminated: (bot, killer) => addKillfeed(`${killer} [梦核解构] ${bot.name}`),
+      onBotVoice: (bot, dist) => {
+        audio.playVoice('taunt', {
+          distance: dist,
+          remote: true,
+          cooldownMs: 7500,
+          speakerName: `${bot.name} · 无线电`,
+          onSubtitle: showVoiceSubtitle,
+        });
+      },
       onVictory: (msg) => showNotice(msg, 6500),
     });
 
@@ -1783,12 +2086,14 @@ async function boot() {
     }),
     preloadCharacterModels('/assets'),
     preloadWeaponModels('/assets'),
+    audio.preloadVoices('/assets/voices'),
   ]);
   playerAvatar.upgradeToSkinnedIfReady();
   playerAvatar.setWeapon('qbz191');
 
   weapons = new WeaponSystem(scene, camera, world.collider, vfx, audio, world.pond);
   vehicles = new VehicleSystem(scene, world.collider, world.pond, vfx);
+  vehicles.attachCockpitToCamera(camera);
   vehicles.spawnDefaults();
 
   director = new BotAndHordeDirector(scene, world.collider, weapons, vfx, audio);
@@ -1813,6 +2118,16 @@ async function boot() {
       director.emitSound(orig, 'fire');
     },
     onLocalHit: (m) => applyPlayerDamage(m.damage, m.attackerName || '联机干员', player.pos, m.zone),
+    onRemoteVoice: (m) => {
+      const dist = m.pos ? player.pos.distanceTo(new THREE.Vector3(m.pos.x, m.pos.y, m.pos.z)) : 12;
+      audio.playVoice(m.clipId || 'taunt', {
+        distance: dist,
+        remote: true,
+        force: true,
+        speakerName: `${m.name || '联机队友'} · CH-013`,
+        onSubtitle: showVoiceSubtitle,
+      });
+    },
     onNotice: showNotice,
   });
   const room = params.get('room') || 'sdz-main';
@@ -1827,15 +2142,50 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.1)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.2)
   window.__SDZGTA__ = {
-    version: '3.1.0',
+    version: '3.2.0',
     gpuRenderer,
     isSoftwareGpu,
     isMobile,
     ready: true,
     waitInteriors: () => world.interiorsReady,
     getLoadedCharacterKeys: () => getLoadedCharacterKeys(),
+    triggerVoice: (categoryOrId = 'taunt', opts = { force: true }) => {
+      audio.unlock();
+      const clip = triggerLocalVoice(categoryOrId, { force: true, ...opts });
+      // Also animate nearest held Xiaoyizi bot mouth in sync during close-up QA inspection!
+      const nearBot = director.bots.find((b) => b.alive && b.qaHold) || director.bots.find((b) => b.alive && b.pos.distanceTo(player.pos) < 8);
+      if (nearBot && clip) nearBot.talkTimer = Math.max(2.4, clip.durationSec || 2.8);
+      return clip;
+    },
+    setBotFacial: (opts = null) => {
+      const bot = director.bots.find((b) => b.alive && b.qaHold) || director.bots.find((b) => b.alive && b.pos.distanceTo(player.pos) < 8) || director.bots[0];
+      if (!bot) return null;
+      bot.avatar.setFacialPreview(opts);
+      bot.avatar.updateAnimation(0.016, { speed: 0, crouch: bot.crouch, pitch: 0, collider: world.collider, nearCamera: true, voiceLevel: opts?.talk ?? 0 });
+      return bot.avatar.getRigDiagnostics();
+    },
+    setScoreboard: (flag) => {
+      scoreboardPinned = !!flag;
+      renderScoreboard();
+      return scoreboardPinned;
+    },
+    setGrenadePreview: (flag) => {
+      grenadePreviewPinned = !!flag;
+      updateGrenadeArcPreview();
+      return grenadePreviewPinned;
+    },
+    getVoiceDiagnostics: () => {
+      const nearBot = director.bots.find((b) => b.alive && b.qaHold) || director.bots.find((b) => b.alive && b.pos.distanceTo(player.pos) < 12) || director.bots[0];
+      return {
+        ...audio.getAcousticDiagnostics(),
+        subtitleVisible: !$('voiceSubtitle').hidden,
+        subtitleText: lastVoiceSubtitle,
+        playerMorphs: playerAvatar.getRigDiagnostics(),
+        nearestBotMorphs: nearBot ? nearBot.avatar.getRigDiagnostics() : null,
+      };
+    },
     setReloadPreview: (prog) => {
       weapons.setReloadPreviewProgress(prog);
       weapons.updateViewModel(0.016, true, false, false, 0, false, { usePip: false });
@@ -1861,6 +2211,13 @@ async function boot() {
       decalsCount: vfx.decalItems.length,
       rangefinderDist: +(weapons.rangefinderDist || 0).toFixed(2),
       pipActive: pipActiveThisFrame,
+      wallSlideCount: vehicles.wallSlideCount,
+      airCollisionCount: vehicles.airCollisionCount,
+      knockbackCount: vehicles.knockbackCount,
+      vehicleBulletHits: vehicles.vehicleBulletHits,
+      lastVehicleExitSide,
+      cockpitMode: vehicles.cockpit?.activeMode || null,
+      cockpitVisible: Boolean(vehicles.cockpit?.root?.visible),
     }),
     teleportStop: (idOrIdx) => teleportToStop(idOrIdx),
     setPose: (sx, sy, sz, yaw = 0, pitch = 0) => {
@@ -1979,12 +2336,14 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.1.0',
+      version: '3.2.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),
+      voicesLoaded: audio.voiceClipsById.size,
       pipActive: pipActiveThisFrame,
       acousticZone: audio.acousticZone,
+      cockpitMode: vehicles.cockpit?.activeMode || null,
       playerSkinned: !!playerAvatar?.isSkinned,
       rigBones: playerAvatar?._boneCount || 0,
       botsSkinned: director.bots.filter((b) => b.avatar?.isSkinned).length,

@@ -1,0 +1,126 @@
+{
+  "version": "3.2.0",
+  "voiceStyle": "xiaoyizi_xiongda_funny",
+  "baseVoice": "zh-CN-YunjianNeural",
+  "clips": [
+    {
+      "id": "select_human_1",
+      "category": "select_human",
+      "file": "assets/voices/select_human_1.mp3",
+      "text": "俺叫小姨子，今天咱俩一块儿守省丹中，可别拖俺后腿嗷！",
+      "durationSec": 6.656
+    },
+    {
+      "id": "select_frog_1",
+      "category": "select_frog",
+      "file": "assets/voices/select_frog_1.mp3",
+      "text": "呱！小姨子奶蛙形态上线咯，别看俺脖子长，压枪稳着呢！",
+      "durationSec": 7.763
+    },
+    {
+      "id": "morph_frog_1",
+      "category": "morph_frog",
+      "file": "assets/voices/morph_frog_1.mp3",
+      "text": "呱！憋不住咯，俺这就变身金色大奶蛙，看谁还敢欺负俺！",
+      "durationSec": 7.461
+    },
+    {
+      "id": "morph_frog_2",
+      "category": "morph_frog",
+      "file": "assets/voices/morph_frog_2.mp3",
+      "text": "大变活蛙咯！这绿色连帽卫衣配俺这金脖子，帅不帅你就说吧！",
+      "durationSec": 7.637
+    },
+    {
+      "id": "morph_human_1",
+      "category": "morph_human",
+      "file": "assets/voices/morph_human_1.mp3",
+      "text": "呼，变回人形啦，眼镜扶正，咱还是省丹中那个斯文靓仔！",
+      "durationSec": 7.259
+    },
+    {
+      "id": "taunt_1",
+      "category": "taunt",
+      "file": "assets/voices/taunt_1.mp3",
+      "text": "喂，对面那个穿校服滴，放学别走，操场升旗台单挑啊！",
+      "durationSec": 6.958
+    },
+    {
+      "id": "taunt_2",
+      "category": "taunt",
+      "file": "assets/voices/taunt_2.mp3",
+      "text": "咋回事儿啊，都四点四十了还不放学，这操场咋越走越像做梦呢？",
+      "durationSec": 7.561
+    },
+    {
+      "id": "taunt_3",
+      "category": "taunt",
+      "file": "assets/voices/taunt_3.mp3",
+      "text": "别躲在树后头猫着啦，俺戴着大眼镜一眼就把你瞅见咯！",
+      "durationSec": 7.21
+    },
+    {
+      "id": "taunt_4",
+      "category": "taunt",
+      "file": "assets/voices/taunt_4.mp3",
+      "text": "嘿嘿，小姨子今天手感热得发烫，谁来都是给俺送演训分！",
+      "durationSec": 7.109
+    },
+    {
+      "id": "taunt_5",
+      "category": "taunt",
+      "file": "assets/voices/taunt_5.mp3",
+      "text": "俺跟你说嗷，真打起来俺可不是吃素滴，奶蛙跳起来连直升机都拦不住！",
+      "durationSec": 7.962
+    },
+    {
+      "id": "kill_1",
+      "category": "kill",
+      "file": "assets/voices/kill_1.mp3",
+      "text": "漂亮！拿下！这波操作够俺在小卖部吹三天咯！",
+      "durationSec": 7.41
+    },
+    {
+      "id": "kill_2",
+      "category": "kill",
+      "file": "assets/voices/kill_2.mp3",
+      "text": "哎呀妈呀，不好意思嗷，手一滑就把你数字解构咯！",
+      "durationSec": 5.853
+    },
+    {
+      "id": "headshot_1",
+      "category": "headshot",
+      "file": "assets/voices/headshot_1.mp3",
+      "text": "嗷呜，正中眉心！俺这枪法，教官看了都得给俺鼓掌！",
+      "durationSec": 7.586
+    },
+    {
+      "id": "hurt_1",
+      "category": "hurt",
+      "file": "assets/voices/hurt_1.mp3",
+      "text": "哎呦喂！谁拿滋水枪偷袭俺后背呢，不讲武德嗷！",
+      "durationSec": 6.909
+    },
+    {
+      "id": "hurt_2",
+      "category": "hurt",
+      "file": "assets/voices/hurt_2.mp3",
+      "text": "疼疼疼！别打俺眼镜框，刚配的新镜片儿可贵着呢！",
+      "durationSec": 6.833
+    },
+    {
+      "id": "reload_1",
+      "category": "reload",
+      "file": "assets/voices/reload_1.mp3",
+      "text": "等会儿等会儿别开枪，俺换个弹匣先，马上回来收拾你！",
+      "durationSec": 5.953
+    },
+    {
+      "id": "drive_1",
+      "category": "drive",
+      "file": "assets/voices/drive_1.mp3",
+      "text": "坐稳扶好咯！小姨子老司机发车，省丹中秋名山走起！",
+      "durationSec": 7.083
+    }
+  ]
+}

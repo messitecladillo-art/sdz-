@@ -554,7 +554,7 @@ def build_human_head(face_mat, skin_plain_mat, hair_mat, metal_mat, lens_mat):
     return objs
 
 
-def build_frog_head(frog_skin_mat, frog_eye_mat, mouth_in_mat, tongue_mat, teeth_mat, hair_mat, metal_mat, lens_mat):
+def build_frog_head(frog_skin_mat, frog_lower_lip_mat, frog_eye_mat, mouth_in_mat, tongue_mat, teeth_mat, hair_mat, metal_mat, lens_mat):
     """
     小姨子 · 奶蛙形态 (V2 灵魂精修定版)：
     - 鲜亮金黄-暖橘渐变一体式无下巴圆锥粗脖奶蛙头
@@ -746,7 +746,7 @@ def build_frog_head(frog_skin_mat, frog_eye_mat, mouth_in_mat, tongue_mat, teeth
             (0.036, -0.087, 1.572),
         ],
         [(0.0045, 0.0035), (0.0068, 0.0048), (0.0072, 0.0052), (0.0068, 0.0048), (0.0045, 0.0035)],
-        frog_skin_mat,
+        frog_lower_lip_mat,
         radial=10,
         subsurf=1,
         tag="head_rigid",
@@ -863,6 +863,95 @@ def build_hoodie_body_and_limbs(hoodie_mat, sleeve_mat, pants_mat, tee_mat, skin
     return objs, finger_rig_data
 
 
+def add_facial_shape_keys(mesh_obj, is_frog=False):
+    """
+    为小姨子（人形态 / 奶蛙形态）注入原生 glTF Morph Targets:
+    - Basis: 原始绑定形态
+    - Blink: 自然眨眼（奶蛙翠绿大眼垂直闭合 / 人形态上眼睑自然下压）
+    - Talk:  实时嘴型联动（奶蛙下唇+小粉舌+深红口腔下延+金下颌跟随 / 人形态下唇与下颌开合）
+    必须在 build_armature_and_skin 合并网面并应用 Subsurf 之后调用。
+    """
+    mesh = mesh_obj.data
+    mat_names = [m.name if m else "" for m in mesh.materials]
+    vert_mats = [set() for _ in range(len(mesh.vertices))]
+    for poly in mesh.polygons:
+        mname = mat_names[poly.material_index] if poly.material_index < len(mat_names) else ""
+        for vi in poly.vertices:
+            vert_mats[vi].add(mname)
+
+    mesh_obj.shape_key_add(name="Basis", from_mix=False)
+    sk_blink = mesh_obj.shape_key_add(name="Blink", from_mix=False)
+    sk_talk = mesh_obj.shape_key_add(name="Talk", from_mix=False)
+    sk_blink.value = 0.0
+    sk_talk.value = 0.0
+
+    blink_moved = 0
+    talk_moved = 0
+
+    for i, v in enumerate(mesh.vertices):
+        x, y, z = v.co.x, v.co.y, v.co.z
+        mats = vert_mats[i]
+
+        if is_frog:
+            # --- Frog Blink: squash both protruding emerald eyes smoothly into a cheerful squint ---
+            if "Mat_XYZ_FrogEye" in mats:
+                new_z = 1.632 + (z - 1.632) * 0.12
+                sk_blink.data[i].co = (x, y + 0.0025, new_z)
+                blink_moved += 1
+
+            # --- Frog Talk: lower lip + tongue + lower mouth cavity + seamless golden jaw stretch ---
+            if "Mat_XYZ_FrogLowerLip" in mats:
+                wx = math.cos(min(1.0, abs(x) / 0.044) * math.pi * 0.5)
+                sk_talk.data[i].co = (x, y + 0.0032 * wx, z - 0.0185 * wx)
+                talk_moved += 1
+            elif "Mat_XYZ_FrogTongue" in mats:
+                wx = math.cos(min(1.0, abs(x) / 0.036) * math.pi * 0.5)
+                sk_talk.data[i].co = (x, y + 0.0025 * wx, z - 0.0155 * wx)
+                talk_moved += 1
+            elif "Mat_XYZ_FrogMouth" in mats and z < 1.5735:
+                wx = math.cos(min(1.0, abs(x) / 0.042) * math.pi * 0.5)
+                depth = min(1.0, max(0.0, (1.5735 - z) / 0.0085))
+                sk_talk.data[i].co = (x, y + 0.0020 * wx, z - 0.0170 * wx * (0.40 + 0.60 * depth))
+                talk_moved += 1
+            elif "Mat_XYZ_FrogSkin" in mats and 1.520 < z < 1.573 and y < -0.052 and abs(x) < 0.052:
+                wx = math.cos(min(1.0, abs(x) / 0.052) * math.pi * 0.5)
+                if z <= 1.556:
+                    wz = math.sin(max(0.0, (z - 1.520) / 0.036) * math.pi * 0.5)
+                else:
+                    wz = math.cos(min(1.0, (z - 1.556) / 0.017) * math.pi * 0.5)
+                w = wx * wz
+                if w > 0.01:
+                    sk_talk.data[i].co = (x, y + 0.0025 * w, z - 0.0145 * w)
+                    talk_moved += 1
+        else:
+            # --- Human Blink: upper eyelids over both photo eyes (z ~ 1.630..1.654) ---
+            if "Mat_XYZ_HumanFace" in mats and 1.626 < z < 1.654 and y < -0.064 and 0.009 < abs(x) < 0.056:
+                ex_dist = abs(abs(x) - 0.0315) / 0.024
+                if ex_dist < 1.0:
+                    wx = math.cos(ex_dist * math.pi * 0.5)
+                    wz = math.sin(max(0.0, min(1.0, (z - 1.626) / 0.028)) * math.pi)
+                    w = wx * wz
+                    if w > 0.01:
+                        sk_blink.data[i].co = (x, y - 0.0018 * w, z - 0.0092 * w)
+                        blink_moved += 1
+
+            # --- Human Talk: lower lip + chin/jaw articulation (z ~ 1.508..1.566) ---
+            if "Mat_XYZ_HumanFace" in mats and 1.508 < z < 1.566 and y < -0.022 and abs(x) < 0.058:
+                wx = math.cos(min(1.0, abs(x) / 0.058) * math.pi * 0.5)
+                if z <= 1.552:
+                    wz = math.sin(max(0.0, (z - 1.508) / 0.044) * math.pi * 0.5)
+                else:
+                    wz = math.cos(min(1.0, (z - 1.552) / 0.014) * math.pi * 0.5)
+                w = wx * wz
+                if w > 0.01:
+                    sk_talk.data[i].co = (x, y + 0.0036 * w, z - 0.0135 * w)
+                    talk_moved += 1
+
+    mesh.update()
+    print(f"  [ShapeKeys] {'frog' if is_frog else 'human'}: Blink={blink_moved} verts, Talk={talk_moved} verts")
+    return sk_blink, sk_talk
+
+
 def _build_and_export_variant(variant):
     is_frog = variant == "frog"
     out_glb = OUT_FROG_GLB if is_frog else OUT_HUMAN_GLB
@@ -886,11 +975,12 @@ def _build_and_export_variant(variant):
 
     if is_frog:
         frog_skin_mat = stu.make_pbr_mat("Mat_XYZ_FrogSkin", tex_col=tex["frog_skin_col"], roughness=0.44)
+        frog_lower_lip_mat = stu.make_pbr_mat("Mat_XYZ_FrogLowerLip", tex_col=tex["frog_skin_col"], roughness=0.44)
         frog_eye_mat = stu.make_pbr_mat("Mat_XYZ_FrogEye", tex_col=tex["frog_eye_col"], roughness=0.10, metallic=0.04)
         mouth_in_mat = stu.make_pbr_mat("Mat_XYZ_FrogMouth", base_color=(0.24, 0.03, 0.04), roughness=0.38)
         tongue_mat = stu.make_pbr_mat("Mat_XYZ_FrogTongue", base_color=(0.76, 0.24, 0.25), roughness=0.42)
         teeth_mat = stu.make_pbr_mat("Mat_XYZ_FrogTeeth", base_color=(0.98, 0.97, 0.95), roughness=0.18)
-        head_objs = build_frog_head(frog_skin_mat, frog_eye_mat, mouth_in_mat, tongue_mat, teeth_mat, hair_mat, metal_mat, lens_mat)
+        head_objs = build_frog_head(frog_skin_mat, frog_lower_lip_mat, frog_eye_mat, mouth_in_mat, tongue_mat, teeth_mat, hair_mat, metal_mat, lens_mat)
     else:
         face_mat = stu.make_pbr_mat("Mat_XYZ_HumanFace", tex_col=tex["face_col"], roughness=0.58)
         head_objs = build_human_head(face_mat, skin_plain_mat, hair_mat, metal_mat, lens_mat)
@@ -920,6 +1010,8 @@ def _build_and_export_variant(variant):
                     vg_neck.add([v.index], max(0.05, 1.0 - t), "REPLACE")
                     vg_head.add([v.index], max(0.05, t), "REPLACE")
 
+    add_facial_shape_keys(mesh_obj, is_frog=is_frog)
+
     created = stu.build_nla_animations(arm_obj)
     actions_map = {name: act for name, act, _ in created}
 
@@ -936,6 +1028,9 @@ def _build_and_export_variant(variant):
         export_normals=True,
         export_materials="EXPORT",
         export_skins=True,
+        export_morph=True,
+        export_morph_normal=False,
+        export_morph_tangent=False,
         export_animations=True,
         export_animation_mode="NLA_TRACKS",
         export_nla_strips=True,
@@ -944,7 +1039,8 @@ def _build_and_export_variant(variant):
     )
     tri_count = sum(len(p.vertices) - 2 for p in mesh_obj.data.polygons)
     size_mb = out_glb.stat().st_size / (1024 * 1024)
-    print(f"[SDZGTA Xiaoyizi-{variant}] Exported {out_glb.name}: {size_mb:.2f} MB | {tri_count} tris | {len(arm_obj.data.bones)} bones | {len(created)} NLA clips")
+    sk_names = [k.name for k in mesh_obj.data.shape_keys.key_blocks] if mesh_obj.data.shape_keys else []
+    print(f"[SDZGTA Xiaoyizi-{variant}] Exported {out_glb.name}: {size_mb:.2f} MB | {tri_count} tris | {len(arm_obj.data.bones)} bones | {len(created)} NLA clips | shapeKeys={sk_names}")
 
     # Render 3-pose full body + tight bust close-up
     scene = bpy.context.scene
