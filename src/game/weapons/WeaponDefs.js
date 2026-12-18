@@ -275,21 +275,158 @@ function addOrientedLimb(parent, pStart, pEnd, rTop, rBot, mat, isCapsule = fals
 }
 
 /**
- * 构建极致颗粒度的第一人称写实校服男学生双臂：
- * - 3 节指骨（近节/中节/远节 + 指甲床）写实五指，精准抓握每把 1:1 武器专属握把与护木（含 MP5K 垂直前握把！）
- * - 露指防滑射击掌垫 + 缝线护指关节 + 1998 复古八角表壳「16:40 · SDZ」电子腕表
- * - 做旧天蓝拼接藏青校服双白条纹折皱长袖与罗纹弹性袖口
+ * 3D 真·画中画双倍镜 (Picture-in-Picture Dual-Render Optical Scope) GLSL 着色器：
+ * - 镜片内采样独立高倍离屏相机纹理 uScopeTex，镜外保留自然原 FOV 校园与 1:1 枪身！
+ * - 带真实光学微桶畸变、边缘色差、随镜头后坐力与晃动动态偏移的塔科夫级 Eyebox 眼盒月牙暗影
+ * - 精准刻蚀 QMK-152 3x 马蹄形发光分划 / PMII 5-25x56 狙击密位红点分划
  */
-function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verticalFore = false) {
+function createPipScopeMaterial(weaponId) {
+  const isSniper = weaponId === 'awm';
+  return new THREE.ShaderMaterial({
+    transparent: false,
+    depthWrite: true,
+    depthTest: true,
+    uniforms: {
+      uScopeTex: { value: null },
+      uActive: { value: 0.0 },
+      uEyeShift: { value: new THREE.Vector2(0, 0) },
+      uZoomStage: { value: 1.0 },
+      uIsSniper: { value: isSniper ? 1.0 : 0.0 },
+      uTime: { value: 0.0 },
+    },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }
+    `,
+    fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      uniform sampler2D uScopeTex;
+      uniform float uActive;
+      uniform vec2 uEyeShift;
+      uniform float uZoomStage;
+      uniform float uIsSniper;
+      uniform float uTime;
+      varying vec2 vUv;
+
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec2 p = vUv * 2.0 - 1.0;
+        float r2 = dot(p, p);
+        float r = sqrt(r2);
+        if (r > 1.0) discard;
+
+        // Resting un-scoped coated sapphire-emerald glass reflection
+        vec3 restGlass = mix(vec3(0.05, 0.14, 0.19), vec3(0.18, 0.42, 0.48), pow(clamp(1.0 - r, 0.0, 1.0), 1.6));
+        restGlass += vec3(0.28, 0.62, 0.65) * exp(-dot(p - vec2(-0.34, 0.36), p - vec2(-0.34, 0.36)) * 9.0) * 0.65;
+
+        if (uActive < 0.02) {
+          gl_FragColor = vec4(restGlass, 1.0);
+          return;
+        }
+
+        // Optical barrel micro-distortion + subtle chromatic aberration near outer bezel
+        vec2 distP = p * (1.0 + 0.055 * r2);
+        vec2 uvC = distP * 0.5 + 0.5;
+        vec2 ca = p * 0.0045 * r2;
+        vec3 col;
+        col.r = texture2D(uScopeTex, clamp(uvC + ca, vec2(0.002), vec2(0.998))).r;
+        col.g = texture2D(uScopeTex, clamp(uvC, vec2(0.002), vec2(0.998))).g;
+        col.b = texture2D(uScopeTex, clamp(uvC - ca, vec2(0.002), vec2(0.998))).b;
+
+        // Slight crisp optical clarity boost & cool coated glass tint
+        col *= vec3(0.985, 1.015, 1.025);
+
+        // Realistic Eyebox parallax crescent shadow (shifts naturally with look sway & recoil!)
+        float eyeR = length(p - uEyeShift);
+        float eyebox = 1.0 - smoothstep(0.76, 0.99, eyeR);
+        float rimBezel = 1.0 - smoothstep(0.91, 0.995, r);
+
+        // Etched Precision Optical Reticle (PMII 5-25x56 vs QMK-152 3x Prismatic)
+        vec2 ap = abs(p);
+        float retMask = 0.0;
+        vec3 retCol = vec3(0.03, 0.04, 0.05);
+        float illum = 0.0;
+        vec3 illumCol = vec3(1.0, 0.32, 0.22);
+
+        if (uIsSniper > 0.5) {
+          // PMII Mil-Dot Sniper Reticle: thin center stadia + heavy outer duplex posts + BDC hash marks!
+          float hThin = step(ap.y, 0.0042) * step(ap.x, 0.88);
+          float vThin = step(ap.x, 0.0042) * step(ap.y, 0.88);
+          float hThick = step(ap.y, 0.014) * step(0.42, ap.x) * step(ap.x, 0.96);
+          float vThick = step(ap.x, 0.014) * step(0.42, ap.y) * step(ap.y, 0.96);
+          // BDC drop ticks at y = -0.14, -0.28, -0.42, -0.56
+          float bdc = 0.0;
+          for (int i = 1; i <= 4; i++) {
+            float fi = float(i);
+            float ty = -0.135 * fi;
+            float hw = 0.085 - fi * 0.014;
+            bdc += step(abs(p.y - ty), 0.0045) * step(ap.x, hw);
+          }
+          // Horizontal windage dots
+          float wind = step(ap.y, 0.016) * step(abs(fract(ap.x * 7.5 + 0.5) - 0.5), 0.04) * step(0.08, ap.x) * step(ap.x, 0.42);
+          retMask = clamp(hThin + vThin + hThick + vThick + bdc + wind, 0.0, 1.0);
+          // Crisp illuminated central cross + amber/red dot
+          float cDot = 1.0 - smoothstep(0.010, 0.018, r);
+          float cCross = (step(ap.y, 0.0045) * step(ap.x, 0.055) + step(ap.x, 0.0045) * step(ap.y, 0.055));
+          illum = clamp(cDot + cCross * 0.55, 0.0, 1.0);
+          illumCol = mix(vec3(1.0, 0.36, 0.22), vec3(0.45, 0.95, 1.0), step(1.5, uZoomStage) * 0.35);
+        } else {
+          // QMK-152 3x Prismatic: glowing emerald-cyan tactical horseshoe + chevron + ranging stadia!
+          float hPost = step(ap.y, 0.007) * step(0.24, ap.x) * step(ap.x, 0.92);
+          float vPost = step(ap.x, 0.006) * step(p.y, -0.10) * step(-0.88, p.y);
+          float tick1 = step(abs(p.y + 0.22), 0.005) * step(ap.x, 0.09);
+          float tick2 = step(abs(p.y + 0.38), 0.005) * step(ap.x, 0.06);
+          retMask = clamp(hPost + vPost + tick1 + tick2, 0.0, 1.0);
+          float horse = smoothstep(0.016, 0.005, abs(r - 0.14)) * step(-0.08, p.y);
+          float cDot = 1.0 - smoothstep(0.012, 0.022, r);
+          illum = clamp(horse * 0.85 + cDot, 0.0, 1.0);
+          illumCol = vec3(0.32, 0.98, 0.78);
+        }
+
+        col = mix(col, retCol, retMask * 0.88);
+        col = mix(col, illumCol * 1.4, illum);
+        // Subtle green-amber anti-reflective lens sheen at very rim
+        col += vec3(0.18, 0.35, 0.28) * pow(r, 4.0) * 0.22;
+        col *= eyebox * rimBezel;
+
+        vec3 finalCol = mix(restGlass, col, uActive);
+        gl_FragColor = vec4(finalCol, 1.0);
+      }
+    `,
+  });
+}
+
+const PIP_SCOPE_SPECS = {
+  qbz191: { pos: new THREE.Vector3(0.0, 0.085, 0.0775), radius: 0.0185, adsZ: -0.156, fov1: 22, fov2: 22 },
+  awm:    { pos: new THREE.Vector3(0.0, 0.090, 0.1570), radius: 0.0205, adsZ: -0.236, fov1: 16, fov2: 7.5 },
+};
+
+/**
+ * 构建极致颗粒度的第一人称写实双臂：
+ * - 支持角色服装皮肤联动：省丹中校服（蓝白双杠）/ 小姨子·人形态（墨绿纯棉卫衣）/ 小姨子·奶蛙形态（墨绿卫衣 + 奶蛙金黄手指！）
+ * - 3 节指骨（近节/中节/远节 + 指甲床）写实五指，精准抓握每把 1:1 武器专属握把与护木（含 MP5K 垂直前握把！）
+ * - 独立暴露 leftGroup / rightGroup，供 1P 分步战术换弹、H&K Slap 拍拉柄与 AWM 旋转拉栓实时动画驱动！
+ */
+function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verticalFore = false, operatorId = 'student') {
   const hands = new THREE.Group();
+  const isXiaoyizi = operatorId === 'xiaoyizi_human' || operatorId === 'xiaoyizi_frog';
+  const isFrog = operatorId === 'xiaoyizi_frog';
+
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xf7dfcc,
-    map: tex.skinTone || null,
-    roughness: 0.58,
+    color: isFrog ? 0xfec11a : 0xf7dfcc,
+    map: isFrog ? null : (tex.skinTone || null),
+    roughness: isFrog ? 0.44 : 0.58,
     metalness: 0.02,
   });
   const nailMat = new THREE.MeshStandardMaterial({
-    color: 0xfbe8dc,
+    color: isFrog ? 0xffd54f : 0xfbe8dc,
     roughness: 0.34,
     metalness: 0.04,
   });
@@ -308,18 +445,18 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
     metalness: 0.58,
   });
   const cuffMat = new THREE.MeshStandardMaterial({
-    color: 0x3b5878,
+    color: isXiaoyizi ? 0x1b563c : 0x3b5878,
     map: tex.nylon || null,
     bumpMap: tex.clothWrinkleBump || null,
     bumpScale: 0.011,
-    roughness: 0.78,
+    roughness: 0.86,
   });
   const sleeveMat = new THREE.MeshStandardMaterial({
-    color: 0x6c92b5,
+    color: isXiaoyizi ? 0x246e4e : 0x6c92b5,
     map: tex.nylon || null,
     bumpMap: tex.clothWrinkleBump || null,
     bumpScale: 0.015,
-    roughness: 0.82,
+    roughness: 0.88,
   });
   const stripeMat = new THREE.MeshStandardMaterial({
     color: 0xeae5d8,
@@ -383,13 +520,15 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
 
   addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.030, 0.036, cuffMat, false);
   addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.044, sleeveMat, true);
-  for (const off of [-0.009, 0.009]) {
-    addOrientedLimb(
-      rGroup,
-      rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
-      rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
-      0.0046, 0.0046, stripeMat, false
-    );
+  if (!isXiaoyizi) {
+    for (const off of [-0.009, 0.009]) {
+      addOrientedLimb(
+        rGroup,
+        rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
+        rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
+        0.0046, 0.0046, stripeMat, false
+      );
+    }
   }
   hands.add(rGroup);
 
@@ -488,28 +627,30 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
   watchHead.add(dial);
   lGroup.add(watchHead);
 
-  // Ribbed knit cuff + weathered sky-blue uniform sleeve + twin off-white athletic piping stripes!
+  // Ribbed knit cuff + sleeve (school tracksuit twin stripes OR Xiaoyizi forest-green cotton hoodie!)
   addOrientedLimb(lGroup, lPalmPos, lWristPos, 0.031, 0.036, cuffMat, false);
   addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.037, 0.044, sleeveMat, true);
-  for (const off of [-0.009, 0.009]) {
-    addOrientedLimb(
-      lGroup,
-      lWristPos.clone().add(new THREE.Vector3(-0.024, 0.024 + off, -0.008)),
-      lElbowPos.clone().add(new THREE.Vector3(-0.028, 0.026 + off, -0.010)),
-      0.0046, 0.0046, stripeMat, false
-    );
+  if (!isXiaoyizi) {
+    for (const off of [-0.009, 0.009]) {
+      addOrientedLimb(
+        lGroup,
+        lWristPos.clone().add(new THREE.Vector3(-0.024, 0.024 + off, -0.008)),
+        lElbowPos.clone().add(new THREE.Vector3(-0.028, 0.026 + off, -0.010)),
+        0.0046, 0.0046, stripeMat, false
+      );
+    }
   }
   hands.add(lGroup);
 
-  return hands;
+  return { group: hands, leftGroup: lGroup, rightGroup: rGroup };
 }
 
 /**
  * 构建 1:1 高精 Blender 武器模型（浏览器优先加载 public/assets/sdz_weapons.glb，Node 无头回退程序化多部件模型）
- * - isViewModel=true: 克隆完整 1:1 武器（含可动复进枪机 Bolt、侧置 VFD 弹药屏、PEQ 激光束、摇摆 013 IC 卡挂饰与 3 指节校服双手）
+ * - isViewModel=true: 克隆完整 1:1 武器（含可动复进枪机 Bolt、独立弹匣 Mag、真画中画 PiP 目镜圆盘、侧置 VFD 弹药屏、PEQ 激光束与落点、摇摆 013 IC 卡挂饰与角色联动 3 指节双手）
  * - isViewModel=false (3P Bot/联机): 材质合批为 2–4 Draw Call 并附带精确 GripSocket / ForeSocket 供 2-Bone 骨骼 IK 抓握！
  */
-export function buildWeaponMesh(weaponId, isViewModel = false) {
+export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'student') {
   if (!isViewModel && WEAPON_3P_CACHE.has(weaponId)) {
     return WEAPON_3P_CACHE.get(weaponId).clone();
   }
@@ -550,17 +691,43 @@ export function buildWeaponMesh(weaponId, isViewModel = false) {
     }
 
     const bolt = cloned.getObjectByName(`${def.id}_Bolt`) || null;
+    const boltRestPos = bolt ? bolt.position.clone() : new THREE.Vector3();
     const boltRestZ = bolt ? bolt.position.z : 0;
+    const mag = cloned.getObjectByName(`${def.id}_Mag`) || null;
+    const magRestPos = mag ? mag.position.clone() : new THREE.Vector3();
 
-    // Real toggleable PEQ-15 visible laser beam from exact PeqSocket
-    const beamLen = 28;
+    // True Picture-in-Picture (PiP) Optical Scope Eyepiece Lens Disc (for QBZ-191 QMK-152 3x & AWM PMII 5-25x56!)
+    let pipScopeMat = null;
+    let pipLensMesh = null;
+    const pipSpec = PIP_SCOPE_SPECS[def.id] || null;
+    if (pipSpec) {
+      pipScopeMat = createPipScopeMaterial(def.id);
+      pipLensMesh = new THREE.Mesh(new THREE.CircleGeometry(pipSpec.radius, 40), pipScopeMat);
+      pipLensMesh.position.copy(pipSpec.pos);
+      pipLensMesh.renderOrder = 6;
+      // CircleGeometry naturally faces +Z (directly back toward 1P eye camera!)
+      g.add(pipLensMesh);
+    }
+
+    // Real raycast-clamped PEQ-15 visible laser beam from exact PeqSocket (unit length 1.0 along -Z, scaled dynamically!)
+    const laserPivot = new THREE.Group();
+    laserPivot.position.copy(entry.peq);
+    const beamGeo = new THREE.CylinderGeometry(0.0014, 0.0014, 1.0, 6);
+    beamGeo.rotateX(Math.PI / 2);
+    beamGeo.translate(0, 0, -0.5);
     const laserBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0014, 0.0014, beamLen, 6),
-      new THREE.MeshBasicMaterial({ color: def.laserColor, transparent: true, opacity: 0.34, depthWrite: false })
+      beamGeo,
+      new THREE.MeshBasicMaterial({ color: def.laserColor, transparent: true, opacity: 0.36, depthWrite: false })
     );
-    laserBeam.rotation.x = Math.PI / 2;
-    laserBeam.position.set(entry.peq.x, entry.peq.y, entry.peq.z - beamLen * 0.5);
-    g.add(laserBeam);
+    laserBeam.scale.z = 26;
+    laserPivot.add(laserBeam);
+    const laserDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.011, 8, 8),
+      new THREE.MeshBasicMaterial({ color: def.laserColor, depthTest: true })
+    );
+    laserDot.position.set(0, 0, -26);
+    laserPivot.add(laserDot);
+    g.add(laserPivot);
 
     // Side-mounted live VFD/OLED ammo counter on left receiver LcdSocket
     const ammoLCD = createWeaponAmmoLCD(def.magSize, def.lcdColor);
@@ -595,17 +762,29 @@ export function buildWeaponMesh(weaponId, isViewModel = false) {
     charmPivot.add(card);
     g.add(charmPivot);
 
-    // High-granularity 3-phalanx 1P hands locked to exact Blender GripSocket & ForeSocket!
-    g.add(buildFirstPersonHands(tex, def.id === 'mp5k', entry.grip, entry.fore, entry.verticalFore));
+    // High-granularity 3-phalanx 1P hands locked to exact Blender GripSocket & ForeSocket (matches current operator!)
+    const builtHands = buildFirstPersonHands(tex, def.id === 'mp5k', entry.grip, entry.fore, entry.verticalFore, operatorId);
+    g.add(builtHands.group);
 
     g.userData = {
       muzzleZ: entry.muzzle.z - 0.03,
       bolt,
       boltRestZ,
+      boltRestPos,
+      mag,
+      magRestPos,
+      leftHandGroup: builtHands.leftGroup,
+      rightHandGroup: builtHands.rightGroup,
+      laserPivot,
       laserBeam,
+      laserDot,
+      peqLocal: entry.peq.clone(),
       ammoLCD,
       charmPivot,
       sightPos: entry.sight.clone(),
+      pipScopeMat,
+      pipLensMesh,
+      pipSpec,
       gripSockets,
       isGlbWeapon: true,
     };
@@ -861,8 +1040,8 @@ export function buildWeaponMesh(weaponId, isViewModel = false) {
     charmPivot.add(card);
     g.add(charmPivot);
 
-    // 12. Sculpted 1P Gloved Tactical Hands + School-Jacket Forearms!
-    g.add(buildFirstPersonHands(tex, isSmg));
+    // 12. Sculpted 1P Gloved Tactical Hands + Operator-matched Forearms!
+    g.add(buildFirstPersonHands(tex, isSmg, null, null, false, operatorId).group);
   }
 
   if (!isViewModel) {

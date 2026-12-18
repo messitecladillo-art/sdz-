@@ -443,6 +443,17 @@
       box-shadow: 0 0 12px rgba(124, 226, 236, 0.22);
     }
 
+    /* True PiP Scope Rangefinder & Breath Bar */
+    #pipRangeBadge {
+      position: fixed; left: 50%; bottom: 26%; transform: translateX(-50%);
+      background: var(--dc-scan), rgba(11, 16, 22, 0.84);
+      border: 1px solid var(--dc-border-cyan);
+      color: var(--accent); padding: 3px 12px;
+      font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.9px;
+      z-index: 16; pointer-events: none;
+      text-shadow: 0 0 8px rgba(124, 226, 236, 0.55);
+    }
+
     /* Interact Prompt & Extraction Banner */
     #interactPrompt {
       position: fixed; left: 50%; bottom: 20%; transform: translateX(-50%);
@@ -602,11 +613,11 @@
 
   <!-- Splash Screen -->
   <div id="splash">
-    <div class="splash-badge">TAPE-013 // SDZGTA V3.0 · 16:40 阈限梦核档案</div>
+    <div class="splash-badge">TAPE-013 // SDZGTA V3.1 · 16:40 阈限梦核档案</div>
     <h1 class="splash-title">省丹中 · SDZGTA</h1>
     <div class="splash-sub">
-      统一第一视角 · 1:1 Blender 实枪精度（QBZ-191 / AKM / AWM / S12K / MP5K）· 44 骨骼真实人体构造与物理交互<br/>
-      全图 23 模块省丹中精细室内外 + 1.4km 丹阳外环与练湖 · 零真人伤害 · 梦核解构退场 · 手机电脑联机
+      统一第一视角 · 真画中画 PiP 双倍镜 · 1:1 Blender 实枪与分步战术换弹 · 44 骨解剖人物（含小姨子人/奶蛙双形态）<br/>
+      全图 23 模块省丹中 + 1.4km 丹阳外环与练湖 · 零穿模现实物理交互 · 空间声学混响 · 零真人伤害
     </div>
     <div class="progress-wrap"><div class="progress-fill" id="splashBar"></div></div>
     <div id="splashMsg">正在加载 1:1 枪械库、44 骨骼解剖角色与省丹中全图数字孪生…</div>
@@ -689,6 +700,7 @@
     </svg>
   </div>
 
+  <div id="pipRangeBadge" hidden>OPTIC 3.2× · RNG --.-M · SHIFT 屏息</div>
   <div id="interactPrompt" hidden>按 F 交互</div>
 
   <!-- Hazard Operations Grid Loot Inspection Drawer -->
@@ -812,7 +824,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:780px;">
       <div class="modal-head">
-        <h2>SDZGTA V3.0 · 16:40 梦核演训档案与终端设置</h2>
+        <h2>SDZGTA V3.1 · 16:40 梦核演训档案与终端设置</h2>
         <button type="button" class="hud-btn" id="closeLobbyBtn">返回战斗 Esc</button>
       </div>
       <div class="grid-2">
@@ -831,6 +843,8 @@
           <div class="form-row"><label>选择干员身份 (O 键快切)</label>
             <select id="optOperator">
               <option value="student" selected>省丹中少年 · 013 做旧校服眼镜 (44骨骼解剖)</option>
+              <option value="xiaoyizi_human">小姨子 · 人形态（墨绿卫衣/真人脸 · X 变身奶蛙）</option>
+              <option value="xiaoyizi_frog">小姨子 · 奶蛙形态（金黄大眼/墨绿卫衣 · X 形态归位）</option>
               <option value="watcher">守望者 · 云影013面罩 (X 声呐扫描)</option>
               <option value="crt">旧校广播员 · 复古CRT头 (X 外骨骼滑铲)</option>
               <option value="porcelain">砚池巡礼者 · 青花医疗机 (X 纳米烟疗)</option>

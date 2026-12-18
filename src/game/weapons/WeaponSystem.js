@@ -28,6 +28,7 @@ export class WeaponSystem {
     }
     this.activeId = 'qbz191';
     this.lastWeaponId = 'awm';
+    this.operatorId = 'student';
     this.throwableIdx = 0;
     this.throwableCounts = { frag: 3, smoke: 3, stun: 2 };
     this.medkits = 3;
@@ -35,11 +36,20 @@ export class WeaponSystem {
     this.fireCooldown = 0;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.reloadStage = 0;
+    this.boltActionTimer = 0;
+    this.boltActionDuration = 1.05;
+    this.boltShellEjected = false;
+    this.adsBlend = 0;
+    this.breathHold = false;
+    this.rangefinderDist = 0;
     this.recoilPitch = 0;
     this.recoilYaw = 0;
     this.spreadBloom = 0;
     this.sprayCount = 0;
     this.sprayResetTimer = 0;
+    this._qaReloadProgress = -1;
+    this._qaBoltProgress = -1;
 
     // CS:GO 1P Viewmodel Rig + Dreamcore Features: Draw Animation, Look Sway, Jump Cushion, Laser (U), Inspect (F/I)
     this.laserEnabled = true;
@@ -88,17 +98,31 @@ export class WeaponSystem {
     this.activeId = weaponId;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.reloadStage = 0;
+    this.boltActionTimer = 0;
     this.inspectTimer = 0;
     this.drawTimer = this.drawDuration;
     this.sprayCount = 0;
     this.charmSwing = Math.min(0.45, this.charmSwing + 0.30);
     if (this.viewMesh) this.viewModelPivot.remove(this.viewMesh);
-    this.viewMesh = buildWeaponMesh(weaponId, true);
-    if (this.viewMesh.userData.laserBeam) {
+    this.viewMesh = buildWeaponMesh(weaponId, true, this.operatorId);
+    if (this.viewMesh.userData.laserPivot) {
+      this.viewMesh.userData.laserPivot.visible = this.laserEnabled;
+    } else if (this.viewMesh.userData.laserBeam) {
       this.viewMesh.userData.laserBeam.visible = this.laserEnabled;
     }
     this._refreshLCD();
     this.viewModelPivot.add(this.viewMesh);
+  }
+
+  setOperator(operatorId) {
+    if (!operatorId || this.operatorId === operatorId) return;
+    this.operatorId = operatorId;
+    if (this.activeId) {
+      const savedDraw = this.drawTimer;
+      this.equip(this.activeId);
+      this.drawTimer = savedDraw;
+    }
   }
 
   quickSwitch() {
@@ -150,7 +174,9 @@ export class WeaponSystem {
 
   toggleLaser() {
     this.laserEnabled = !this.laserEnabled;
-    if (this.viewMesh?.userData?.laserBeam) {
+    if (this.viewMesh?.userData?.laserPivot) {
+      this.viewMesh.userData.laserPivot.visible = this.laserEnabled;
+    } else if (this.viewMesh?.userData?.laserBeam) {
       this.viewMesh.userData.laserBeam.visible = this.laserEnabled;
     }
     return this.laserEnabled;
@@ -185,9 +211,35 @@ export class WeaponSystem {
     if (this.reloading || st.ammo >= def.magSize || st.reserve <= 0) return false;
     this.reloading = true;
     this.inspectTimer = 0;
+    this.boltActionTimer = 0;
     this.reloadTimer = def.reloadTime;
-    this.audio?.playReload();
+    this.reloadStage = 0;
+    this.audio?.playReloadStage('magOut', def.id);
     return true;
+  }
+
+  setReloadPreviewProgress(prog = -1) {
+    this._qaReloadProgress = prog;
+    if (prog >= 0) {
+      this.reloading = true;
+      this.reloadTimer = Math.max(0.05, this.activeDef.reloadTime * (1 - prog));
+      this.inspectTimer = 0;
+      this.boltActionTimer = 0;
+    } else {
+      this.reloading = false;
+      this.reloadTimer = 0;
+    }
+  }
+
+  setBoltActionPreview(prog = -1) {
+    this._qaBoltProgress = prog;
+    if (prog >= 0) {
+      this.boltActionTimer = Math.max(0.05, this.boltActionDuration * (1 - prog));
+      this.reloading = false;
+      this.inspectTimer = 0;
+    } else {
+      this.boltActionTimer = 0;
+    }
   }
 
   resupplyAll() {
@@ -277,7 +329,15 @@ export class WeaponSystem {
 
     this.vfx?.spawnMuzzleFlash(muzzleOrigin);
     _right.crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
-    this.vfx?.spawnShellCasing(muzzleOrigin.clone().addScaledVector(_right, 0.14), _right);
+    if (def.id === 'awm') {
+      // Bolt-action sniper: cycle bolt & eject gleaming .300 Win Mag brass casing during bolt pull!
+      this.boltActionTimer = this.boltActionDuration;
+      this.boltShellEjected = false;
+      this.audio?.playReloadStage('boltCycle', 'awm');
+    } else {
+      const surface = this.collider?.surfaceRoleAt?.(muzzleOrigin.x, muzzleOrigin.z, muzzleOrigin.y - 1.45) || 'stone';
+      this.vfx?.spawnShellCasing(muzzleOrigin.clone().addScaledVector(_right, 0.14), _right, def.id, null, surface);
+    }
     const indoor = !!isInsideOpenZone(muzzleOrigin.x, muzzleOrigin.y, muzzleOrigin.z);
     this.audio?.playGunshot(def.id, indoor, 0);
 
@@ -333,12 +393,16 @@ export class WeaponSystem {
     return item;
   }
 
-  updateViewModel(dt, isFirstPerson, isAds, isMoving, speed, isHidden) {
+  updateViewModel(dt, isFirstPerson, isAds, isMoving, speed, isHidden, opts = {}) {
     const def = this.activeDef;
-    const scopedOverlay = isAds && (def.optic === '4x' || def.optic === '8x');
+    const ud = this.viewMesh?.userData;
+    const usePip = !!opts.usePip && Boolean(ud?.pipScopeMat && ud?.pipSpec);
+    const scopedOverlay = isAds && (def.optic === '4x' || def.optic === '8x') && !usePip;
     this.viewModelPivot.visible = isFirstPerson && !isHidden && !scopedOverlay;
     if (!this.viewModelPivot.visible) return;
 
+    this.breathHold = !!opts.breathHold && isAds;
+    this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, isAds ? 1 : 0, Math.min(1, dt * 14));
     this.kickZ = THREE.MathUtils.lerp(this.kickZ, 0, Math.min(1, dt * 18));
     this.boltKick = THREE.MathUtils.lerp(this.boltKick, 0, Math.min(1, dt * 26));
     this.charmSwing = THREE.MathUtils.lerp(this.charmSwing, 0, Math.min(1, dt * 6));
@@ -350,32 +414,94 @@ export class WeaponSystem {
     this.jumpVel *= Math.exp(-13 * dt);
     this.jumpOffset = THREE.MathUtils.clamp(this.jumpOffset + this.jumpVel * dt, -0.055, 0.055);
 
-    // Animate reciprocating bolt & swaying SDZ-013 campus IC-card charm
-    const ud = this.viewMesh?.userData;
-    if (ud?.bolt) ud.bolt.position.z = ud.boltRestZ + this.boltKick;
+    // Reset articulated parts before applying active animation layer (Bolt / Mag / LeftHand / RightHand)
+    const restBolt = ud?.boltRestPos;
+    const restMag = ud?.magRestPos;
+    if (ud?.bolt && restBolt) {
+      ud.bolt.position.set(restBolt.x, restBolt.y, restBolt.z + this.boltKick);
+      ud.bolt.rotation.set(0, 0, 0);
+    } else if (ud?.bolt) {
+      ud.bolt.position.z = ud.boltRestZ + this.boltKick;
+    }
+    if (ud?.mag && restMag) {
+      ud.mag.position.copy(restMag);
+      ud.mag.rotation.set(0, 0, 0);
+      ud.mag.visible = true;
+    }
+    if (ud?.leftHandGroup) {
+      ud.leftHandGroup.position.set(0, 0, 0);
+      ud.leftHandGroup.rotation.set(0, 0, 0);
+    }
+    if (ud?.rightHandGroup) {
+      ud.rightHandGroup.position.set(0, 0, 0);
+      ud.rightHandGroup.rotation.set(0, 0, 0);
+    }
+
     if (ud?.charmPivot) {
       const t = performance.now() * 0.0055;
       ud.charmPivot.rotation.z = Math.sin(t) * (0.12 + Math.min(0.4, speed * 0.06) + this.charmSwing);
       ud.charmPivot.rotation.x = Math.cos(t * 0.8) * (0.08 + this.charmSwing * 0.6);
     }
 
-    // Classic CS:GO lower-right viewmodel framing (or exact optical SightSocket centering in non-scoped ADS!)
+    // Update True Picture-in-Picture (PiP) Optical Scope Shader Uniforms!
+    if (ud?.pipScopeMat) {
+      const u = ud.pipScopeMat.uniforms;
+      u.uScopeTex.value = opts.pipTexture || null;
+      u.uActive.value = usePip ? THREE.MathUtils.smoothstep(this.adsBlend, 0.18, 0.92) : 0.0;
+      u.uEyeShift.value.set(
+        THREE.MathUtils.clamp(-this.swayX * 5.2, -0.26, 0.26),
+        THREE.MathUtils.clamp(this.swayY * 5.2 + this.kickZ * 2.2, -0.26, 0.26)
+      );
+      u.uZoomStage.value = opts.zoomStage || 1.0;
+      u.uTime.value = performance.now() * 0.001;
+    }
+
+    // Real Raycast Rangefinder + Clamped Non-Clipping PEQ-15 Laser Beam & Target Dot!
+    if (this.collider && this.camera) {
+      this.camera.getWorldDirection(_dir);
+      const rfHit = this.collider.raycastWorld(this.camera.position, _dir, 240, _hit);
+      this.rangefinderDist = rfHit ? rfHit.distance : 0;
+      if (ud?.laserPivot && ud.laserPivot.visible && ud.laserBeam && ud.laserDot) {
+        const clampedLen = rfHit ? Math.max(0.35, Math.min(48, rfHit.distance - 0.12)) : 32;
+        ud.laserBeam.scale.z = clampedLen;
+        ud.laserDot.position.set(0, 0, -clampedLen);
+        ud.laserDot.visible = Boolean(rfHit && rfHit.distance < 48);
+        const dotScale = THREE.MathUtils.clamp(0.75 + clampedLen * 0.045, 0.75, 2.4);
+        ud.laserDot.scale.setScalar(dotScale);
+      }
+    }
+
+    // Classic CS:GO lower-right viewmodel framing (or exact PiP / SightSocket optical centering in ADS!)
     const sightPos = ud?.sightPos || null;
-    let tx = isAds ? (sightPos ? -sightPos.x : 0.0) : 0.235;
-    let ty = isAds ? (sightPos ? -sightPos.y : -0.145) : -0.195;
-    let tz = (isAds ? -0.34 : -0.445) + this.kickZ;
-    let rx = 0.012 + this.kickZ * 2.1;
-    let ry = isAds ? 0.0 : 0.055;
+    const pipSpec = usePip ? ud?.pipSpec : null;
+    const adsTx = pipSpec ? -pipSpec.pos.x : (sightPos ? -sightPos.x : 0.0);
+    const adsTy = pipSpec ? -pipSpec.pos.y : (sightPos ? -sightPos.y : -0.145);
+    const adsTz = pipSpec ? pipSpec.adsZ : -0.34;
+    let tx = THREE.MathUtils.lerp(0.235, adsTx, this.adsBlend);
+    let ty = THREE.MathUtils.lerp(-0.195, adsTy, this.adsBlend);
+    let tz = THREE.MathUtils.lerp(-0.445, adsTz, this.adsBlend) + this.kickZ;
+    let rx = THREE.MathUtils.lerp(0.012, 0.0, this.adsBlend) + this.kickZ * (isAds ? 1.05 : 2.1);
+    let ry = THREE.MathUtils.lerp(0.055, 0.0, this.adsBlend);
     let rz = 0;
 
+    // Subtle organic scoped breathing sway (calmed 85% while holding Shift breath!)
+    if (isAds && !this.reloading && this.boltActionTimer <= 0) {
+      const bt = performance.now() * 0.0018;
+      const bAmp = this.breathHold ? 0.00025 : 0.0017;
+      tx += Math.sin(bt * 0.85) * bAmp;
+      ty += Math.cos(bt * 1.15) * bAmp * 1.15;
+    }
+
     // Near-wall barrel tuck (prevents 1P barrel from clipping inside walls!)
-    if (this.collider && this.camera) {
+    if (this.collider && this.camera && !isAds) {
       this.camera.getWorldDirection(_dir);
       const wallHit = this.collider.raycastWorld(this.camera.position, _dir, 0.85, _hit);
       const targetPull = wallHit ? Math.max(0, 0.85 - wallHit.distance) * 0.42 : 0;
       this.wallPull = THREE.MathUtils.lerp(this.wallPull, targetPull, Math.min(1, dt * 16));
       tz += this.wallPull * 0.65;
       rx += this.wallPull * 0.55;
+    } else {
+      this.wallPull = THREE.MathUtils.lerp(this.wallPull, 0, Math.min(1, dt * 16));
     }
 
     // 0.26s CS:GO Flip-Up Weapon Draw Animation
@@ -388,15 +514,182 @@ export class WeaponSystem {
       rz += ease * 0.28;
     }
 
-    // Reload dip animation
-    if (this.reloading) {
-      const prog = 1 - Math.max(0, this.reloadTimer / def.reloadTime);
-      const dip = Math.sin(prog * Math.PI);
-      ty -= dip * 0.14;
-      rx -= dip * 0.55;
-      rz += dip * 0.35;
+    // =========================================================================
+    // Multi-Stage 1P Tactical Reload Animation (Mag Removal -> New Mag Insert -> Bolt/H&K Slap!)
+    // =========================================================================
+    const smooth = (x) => { const c = THREE.MathUtils.clamp(x, 0, 1); return c * c * (3 - 2 * c); };
+    if (this.reloading || this._qaReloadProgress >= 0) {
+      const prog = this._qaReloadProgress >= 0
+        ? this._qaReloadProgress
+        : 1 - Math.max(0, this.reloadTimer / def.reloadTime);
+      const isMp5 = def.id === 'mp5k';
+      const isAk = def.id === 'akm' || def.id === 's12k';
+
+      // Trigger crisp mechanical stage sounds in real time!
+      if (this._qaReloadProgress < 0) {
+        if (this.reloadStage < 1 && prog >= 0.54) {
+          this.reloadStage = 1;
+          this.audio?.playReloadStage('magIn', def.id);
+        } else if (this.reloadStage < 2 && prog >= 0.77) {
+          this.reloadStage = 2;
+          this.audio?.playReloadStage(isMp5 ? 'hkSlap' : def.id === 'awm' ? 'boltCycle' : 'boltRelease', def.id);
+        }
+      }
+
+      // Tilt rifle naturally into tactical workspace so Magwell, Bolt & Left Hand are in full dramatic view!
+      const env = Math.sin(prog * Math.PI);
+      tx = THREE.MathUtils.lerp(tx, 0.145, env * 0.82);
+      ty = THREE.MathUtils.lerp(ty, -0.215, env * 0.85);
+      tz = THREE.MathUtils.lerp(tz, -0.415, env * 0.75);
+      rx += env * 0.24;
+      ry += env * (isMp5 ? 0.34 : 0.22);
+      rz += env * (isMp5 ? -0.42 : -0.34);
+
+      // Phase 1 (0.00 -> 0.44): Left hand drops to magazine & strips empty mag downward/forward!
+      // Phase 2 (0.44 -> 0.70): Fresh magazine rises from pouch & seats firmly with tactile bump!
+      // Phase 3 (0.70 -> 1.00): MP5K iconic H&K Slap on left cocking handle OR bolt-carrier rack!
+      if (ud?.mag && restMag) {
+        if (prog < 0.16) {
+          const k = smooth(prog / 0.16);
+          if (ud.leftHandGroup) {
+            ud.leftHandGroup.position.set(0.02 * k, -0.095 * k, (isMp5 ? 0.095 : 0.155) * k);
+            ud.leftHandGroup.rotation.set(0.18 * k, 0.25 * k, 0.12 * k);
+          }
+        } else if (prog < 0.44) {
+          const k = smooth((prog - 0.16) / 0.28);
+          const rock = isAk ? k * 0.55 : k * 0.20;
+          ud.mag.position.set(restMag.x - 0.025 * k, restMag.y - 0.24 * k, restMag.z - (isAk ? 0.045 : 0.015) * k);
+          ud.mag.rotation.x = rock;
+          if (ud.leftHandGroup) {
+            ud.leftHandGroup.position.set(0.02 - 0.03 * k, -0.095 - 0.22 * k, (isMp5 ? 0.095 : 0.155) - 0.02 * k);
+            ud.leftHandGroup.rotation.set(0.18 + 0.22 * k, 0.25, 0.12);
+          }
+          if (prog > 0.40) ud.mag.visible = false;
+        } else if (prog < 0.68) {
+          const k = smooth((prog - 0.44) / 0.24);
+          const inv = 1 - k;
+          const rock = isAk ? inv * 0.52 : inv * 0.16;
+          ud.mag.visible = true;
+          ud.mag.position.set(restMag.x - 0.020 * inv, restMag.y - 0.24 * inv, restMag.z - (isAk ? 0.040 : 0.012) * inv);
+          ud.mag.rotation.x = rock;
+          if (ud.leftHandGroup) {
+            ud.leftHandGroup.position.set(0.02 - 0.02 * inv, -0.095 - 0.22 * inv, (isMp5 ? 0.095 : 0.155) - 0.015 * inv);
+            ud.leftHandGroup.rotation.set(0.18 + 0.15 * inv, 0.25, 0.12);
+          }
+          // Crisp upward seating jolt right at 0.65
+          if (prog > 0.60) {
+            const tap = Math.sin(((prog - 0.60) / 0.08) * Math.PI);
+            ty += tap * 0.016;
+            rx += tap * 0.055;
+          }
+        } else {
+          // Phase 3 (0.68 -> 1.00): Bolt release / iconic MP5K H&K Slap!
+          const p3 = (prog - 0.68) / 0.32;
+          if (isMp5) {
+            // Hold MP5K cocking handle locked back until slap impact at p3 = 0.45!
+            const slapped = p3 > 0.45;
+            if (ud.bolt && restBolt) {
+              const lockBack = slapped ? Math.max(0, 1 - (p3 - 0.45) / 0.12) : 1.0;
+              ud.bolt.position.set(restBolt.x, restBolt.y + 0.008 * lockBack, restBolt.z + 0.055 * lockBack);
+              ud.bolt.rotation.z = -0.35 * lockBack;
+            }
+            if (ud.leftHandGroup) {
+              if (p3 < 0.45) {
+                // Raise left palm HIGH above left cocking tube, ready for iconic slap!
+                const up = smooth(p3 / 0.34);
+                ud.leftHandGroup.position.set(-0.075 * up, 0.115 * up, 0.035 * up);
+                ud.leftHandGroup.rotation.set(-0.35 * up, 0.20 * up, -0.65 * up);
+              } else if (p3 < 0.68) {
+                // FAST downward slap strike across cocking handle!
+                const strike = smooth((p3 - 0.45) / 0.14);
+                ud.leftHandGroup.position.set(-0.075 * (1 - strike * 0.55), 0.115 * (1 - strike * 1.15), 0.035 * (1 - strike * 0.4));
+                ud.leftHandGroup.rotation.set(-0.35 * (1 - strike), 0.20 * (1 - strike), -0.65 * (1 - strike * 0.8));
+                rz += Math.sin(strike * Math.PI) * 0.16;
+                ty -= Math.sin(strike * Math.PI) * 0.022;
+              } else {
+                const ret = smooth((p3 - 0.68) / 0.32);
+                ud.leftHandGroup.position.set(-0.034 * (1 - ret), -0.018 * (1 - ret), 0.020 * (1 - ret));
+                ud.leftHandGroup.rotation.set(0, 0, -0.13 * (1 - ret));
+              }
+            }
+          } else {
+            // Standard rifle / shotgun bolt rack & return
+            const rack = Math.sin(Math.min(1, p3 / 0.72) * Math.PI);
+            if (ud.bolt && restBolt) {
+              ud.bolt.position.z = restBolt.z + rack * 0.068;
+              if (def.id === 'awm') ud.bolt.rotation.z = rack * 0.85;
+            }
+            if (ud.leftHandGroup) {
+              const reach = Math.sin(p3 * Math.PI);
+              ud.leftHandGroup.position.set(0.04 * reach, 0.045 * reach, 0.12 * reach + rack * 0.045);
+              ud.leftHandGroup.rotation.set(0.25 * reach, 0.30 * reach, -0.25 * reach);
+            }
+            tz += rack * 0.018;
+          }
+        }
+      }
+      // Keep MP5K bolt locked back during Phases 1-2 before the H&K slap!
+      if (isMp5 && prog <= 0.68 && ud?.bolt && restBolt) {
+        const lock = smooth(Math.min(1, prog / 0.14));
+        ud.bolt.position.set(restBolt.x, restBolt.y + 0.008 * lock, restBolt.z + 0.055 * lock);
+        ud.bolt.rotation.z = -0.35 * lock;
+      }
+    } else if ((this.boltActionTimer > 0 || this._qaBoltProgress >= 0) && def.id === 'awm') {
+      // =======================================================================
+      // Authentic AWM / L115A3 Bolt-Action Cycle (Lift 60deg -> Pull Back -> Eject .300 Win Mag -> Push -> Lock!)
+      // =======================================================================
+      if (this._qaBoltProgress < 0) {
+        this.boltActionTimer = Math.max(0, this.boltActionTimer - dt);
+      }
+      const p = this._qaBoltProgress >= 0
+        ? this._qaBoltProgress
+        : 1 - this.boltActionTimer / this.boltActionDuration;
+
+      if (!this.boltShellEjected && p >= 0.36 && this._qaBoltProgress < 0 && this.camera) {
+        this.boltShellEjected = true;
+        this.camera.getWorldDirection(_dir);
+        _right.crossVectors(_dir, new THREE.Vector3(0, 1, 0)).normalize();
+        const ejectOrigin = this.camera.position.clone().addScaledVector(_dir, 0.45).addScaledVector(_right, 0.16);
+        const surf = this.collider?.surfaceRoleAt?.(ejectOrigin.x, ejectOrigin.z, ejectOrigin.y - 1.45) || 'stone';
+        this.vfx?.spawnShellCasing(ejectOrigin, _right, 'awm', null, surf);
+      }
+
+      let lift = 0;
+      let pull = 0;
+      if (p < 0.22) {
+        lift = smooth(p / 0.22);
+      } else if (p < 0.50) {
+        lift = 1.0;
+        pull = smooth((p - 0.22) / 0.28);
+      } else if (p < 0.78) {
+        lift = 1.0;
+        pull = 1.0 - smooth((p - 0.50) / 0.28);
+      } else {
+        lift = 1.0 - smooth((p - 0.78) / 0.22);
+      }
+
+      // Rotate bolt handle around receiver bore axis (y = 0.030) and slide rearward along +Z!
+      if (ud?.bolt && restBolt) {
+        const ang = lift * 0.96;
+        const py = 0.030;
+        ud.bolt.rotation.set(0, 0, ang);
+        // Compensate pivot offset so bolt cylinder rotates cleanly in place around bore center (0, 0.030)
+        const dy = py * (1 - Math.cos(ang));
+        const dx = py * Math.sin(ang);
+        ud.bolt.position.set(restBolt.x + dx, restBolt.y + dy, restBolt.z + pull * 0.076);
+      }
+      if (ud?.rightHandGroup) {
+        const reach = Math.sin(p * Math.PI);
+        ud.rightHandGroup.position.set(0.042 * reach + lift * 0.015, 0.088 * reach + lift * 0.032, -0.020 * reach + pull * 0.072);
+        ud.rightHandGroup.rotation.set(0.28 * reach, -0.22 * reach, 0.35 * lift);
+      }
+      // Subtle rifle cant to left so bolt throw looks dramatic even in 1P!
+      const env = Math.sin(p * Math.PI);
+      rz += env * (isAds ? 0.06 : 0.24);
+      ry += env * (isAds ? 0.02 : -0.14);
+      tz += pull * 0.022;
     } else if (this.inspectTimer > 0 && !isAds) {
-      // 3.2s Cinematic Weapon Inspect (tilts 1:1 firearm across center-frame showing receiver, curved mag, wood/porcelain & optic!)
+      // 3.2s Cinematic Weapon Inspect
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       const p = 1 - this.inspectTimer / this.inspectDuration;
       const env = Math.sin(p * Math.PI);
@@ -409,19 +702,20 @@ export class WeaponSystem {
       rx = env * 0.12;
     }
 
-    // CS:GO Figure-8 Lissajous walk bob (subtle, competitive, crisp)
+    // CS:GO Figure-8 Lissajous walk bob
     const speedFactor = isMoving ? Math.min(1, speed / 5.4) : 0;
     if (speedFactor > 0.05) this.walkPhase += dt * (7.2 + speedFactor * 4.2);
-    const bobAmp = (isAds ? 0.0022 : 0.0085) * speedFactor;
+    const bobAmp = (isAds ? 0.0014 : 0.0085) * speedFactor;
     const bobX = Math.sin(this.walkPhase) * bobAmp;
     const bobY = -Math.abs(Math.cos(this.walkPhase)) * bobAmp * 0.72;
 
-    this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX, Math.min(1, dt * 16));
-    this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY + this.jumpOffset, Math.min(1, dt * 16));
+    const lerpPos = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 ? 1.0 : Math.min(1, dt * 16);
+    this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX * (isAds ? 0.22 : 1), lerpPos);
+    this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY * (isAds ? 0.22 : 1) + this.jumpOffset, lerpPos);
     this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 20));
-    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx + this.swayY * 1.4, Math.min(1, dt * 16));
-    this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry + this.swayX * 1.8, Math.min(1, dt * 14));
-    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * 1.1, Math.min(1, dt * 14));
+    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx + this.swayY * (isAds ? 0.35 : 1.4), lerpPos);
+    this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry + this.swayX * (isAds ? 0.35 : 1.8), lerpPos);
+    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * (isAds ? 0.25 : 1.1), lerpPos);
   }
 
   update(dt, actors, onActorHit, onExplosion) {
@@ -507,8 +801,9 @@ export class WeaponSystem {
         }
         this.projectiles.splice(i, 1);
       } else if (worldHit) {
+        const decalScale = p.weaponId === 'awm' ? 1.45 : p.weaponId === 's12k' ? 0.72 : 1.0;
         this.vfx?.spawnTracer(_orig, worldHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
-        this.vfx?.spawnImpact(worldHit.point, worldHit.normal, worldHit.role);
+        this.vfx?.spawnImpact(worldHit.point, worldHit.normal, worldHit.role, decalScale);
         if (worldHit.role === 'water') this.pond?.addRipple(worldHit.point.x, worldHit.point.z, 0.7);
         this.projectiles.splice(i, 1);
       } else {

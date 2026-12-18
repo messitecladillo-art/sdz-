@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TACTICAL_STOPS, siteToWorld } from '../../engine/CampusCoords.js';
+import { TACTICAL_STOPS, siteToWorld, WATER_Y } from '../../engine/CampusCoords.js';
 import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
 
 const _toTarget = new THREE.Vector3();
@@ -543,6 +543,8 @@ export class BotAndHordeDirector {
       armor: team === 'synth' ? (role === 'juggernaut' ? 140 : 0) : 60,
       alive: true,
       crouch: false,
+      vy: 0,
+      grounded: true,
       weaponId,
       fireCd: 0.4 + Math.random() * 0.8,
       targetWp: (stopIdx + 1) % this.waypoints.length,
@@ -927,7 +929,55 @@ export class BotAndHordeDirector {
         }
       }
 
-      this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, { crouch: b.crouch });
+      const res = this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, {
+        crouch: b.crouch,
+        airborne: !b.grounded,
+      });
+      // Realistic vertical gravity, floor grounding & buoyancy for Bots (ZERO mid-air hovering or underwater walking!)
+      let botImpactVy = 0;
+      if (res.swimming) {
+        const floatY = WATER_Y - 1.24;
+        b.pos.y = THREE.MathUtils.lerp(b.pos.y, floatY, Math.min(1, dt * 6));
+        b.vy = 0;
+        b.grounded = false;
+      } else if (!b.grounded || b.pos.y > res.groundY + 0.14) {
+        b.grounded = false;
+        b.vy -= 12.8 * dt;
+        b.pos.y += b.vy * dt;
+        if (b.pos.y <= res.groundY + 0.04) {
+          botImpactVy = Math.abs(b.vy);
+          b.pos.y = res.groundY;
+          b.vy = 0;
+          b.grounded = true;
+          if (botImpactVy > 2.2) b.avatar?.applyLandingImpact?.(botImpactVy);
+        }
+      } else {
+        b.pos.y = res.groundY;
+        b.vy = 0;
+        b.grounded = true;
+      }
+
+      // Physical humanoid-to-humanoid cylinder separation (prevents bots stacking or clipping inside player/bots!)
+      const minSep = 0.66;
+      for (let k = 0; k < allTargets.length; k++) {
+        const other = allTargets[k];
+        if (!other.alive || other.id === b.id || other.vehicle) continue;
+        if (Math.abs(other.pos.y - b.pos.y) > 1.55) continue;
+        const sdx = b.pos.x - other.pos.x;
+        const sdz = b.pos.z - other.pos.z;
+        const d2 = sdx * sdx + sdz * sdz;
+        if (d2 > 1e-5 && d2 < minSep * minSep) {
+          const d = Math.sqrt(d2);
+          const push = (minSep - d) * 0.45;
+          const nx = b.pos.x + (sdx / d) * push;
+          const nz = b.pos.z + (sdz / d) * push;
+          if (!this.collider.blocked(nx, b.pos.y, nz)) {
+            b.pos.x = nx;
+            b.pos.z = nz;
+          }
+        }
+      }
+
       b.avatar.root.position.copy(b.pos);
       b.avatar.root.rotation.y = b.yaw;
       const distSq = localPlayer ? b.pos.distanceToSquared(localPlayer.pos) : 0;
@@ -935,11 +985,13 @@ export class BotAndHordeDirector {
       b.avatar.root.visible = botVisible;
       if (botVisible) {
         b.avatar.updateAnimation(dt, {
-          speed: Math.hypot(moveX, moveZ),
+          speed: res.inWater ? Math.hypot(moveX, moveZ) * 0.62 : Math.hypot(moveX, moveZ),
           crouch: b.crouch,
+          airborne: !b.grounded && !res.swimming,
           pitch: b.pitch,
           collider: this.collider,
           nearCamera: distSq < 38 * 38,
+          impactVy: botImpactVy,
         });
       }
     }

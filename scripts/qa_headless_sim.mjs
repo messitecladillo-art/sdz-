@@ -23,6 +23,8 @@ import {
   raycastAnatomicalCapsules,
   HumanoidImpulseSimulator,
 } from '../src/game/physics/HumanoidBiomechanics.js';
+import { VFXPool } from '../src/engine/render/VFXPool.js';
+import { ProceduralAudio } from '../src/game/audio/ProceduralAudio.js';
 import { createSdzgtaServer } from '../server/index.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -160,6 +162,10 @@ async function run() {
       const before = weapons.activeState.ammo;
       const res = weapons.fire(siteToWorld(120, 385, 1.6), new THREE.Vector3(0, 0, -1), { ads: true });
       assert.ok(res && weapons.activeState.ammo === before - 1, `Slot ${slot} fire failed`);
+      if (slot === 3) {
+        // AWM is bolt-action: advance 0.45s of bolt cycle to eject .300 Win Mag casing!
+        weapons.updateViewModel(0.45, true, false, false, 0, false);
+      }
       weapons.fireCooldown = 0;
     }
     assert.ok(shellsEjected >= 5, 'Expected brass shell casings ejected');
@@ -319,6 +325,57 @@ async function run() {
     assert.ok(peakYaw > 0.08 && peakLand > 0.02, `Expected live impulse deflection (yaw=${peakYaw}, land=${peakLand})`);
     for (let i = 0; i < 90; i++) sim.update(0.02);
     assert.ok(Math.abs(sim.spineYaw.pos) < 0.01 && sim.landOffset < 0.01, 'Spring-damper impulses must decay cleanly to equilibrium');
+  });
+
+  // 7c. V3.1 Xiaoyizi Dual-Form (Human + Frog) 44-Bone GLBs + Realistic Map-Character Physics + Shells/Decals/Reload!
+  check('V3.1 Xiaoyizi Human & Frog 44-bone GLBs + ceiling/swim/gravity physics + physical shells & decals', () => {
+    for (const [fname, label] of [['sdz_xiaoyizi_human.glb', 'Xiaoyizi-Human'], ['sdz_xiaoyizi_frog.glb', 'Xiaoyizi-Frog']]) {
+      const p = path.join(ROOT, 'public/assets', fname);
+      assert.ok(fs.existsSync(p), `Missing ${fname}`);
+      const buf = fs.readFileSync(p);
+      assert.ok(buf.length < 45 * 1024 * 1024, `${fname} must be <45MB`);
+      const jsonLen = buf.readUInt32LE(12);
+      const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+      const joints = gltf.skins?.[0]?.joints || [];
+      assert.equal(joints.length, 44, `${label} must have 44 anatomical bones, got ${joints.length}`);
+      assert.ok((gltf.animations?.length || 0) >= 6, `${label} must have >=6 NLA clips`);
+    }
+    assert.ok(OPERATOR_ORDER.includes('xiaoyizi_human') && OPERATOR_ORDER.includes('xiaoyizi_frog'), 'Xiaoyizi dual forms must be registered in OPERATOR_ORDER');
+
+    // Operator 1P sleeves + tactical multi-stage reload & AWM bolt-action
+    weapons.setOperator('xiaoyizi_frog');
+    weapons.equip('mp5k');
+    weapons.activeState.ammo = 10;
+    assert.equal(weapons.startReload(), true);
+    weapons.updateViewModel(0.016, true, false, false, 0, false);
+    weapons.equip('awm');
+    weapons.setBoltActionPreview(0.45);
+    weapons.updateViewModel(0.016, true, false, false, 0, false);
+    weapons.setBoltActionPreview(-1);
+
+    // Realistic Indoor Ceiling Collision (Gym 1F Ping-Pong room under 2F 5.69m court floor & Laixiu 3F classroom!)
+    const gym1f = siteToWorld(270.8, 158.0, 0.22);
+    const ceilGym1f = collider.ceilingAt(gym1f.x, gym1f.z, gym1f.y, 7.0);
+    assert.ok(ceilGym1f !== null && ceilGym1f > gym1f.y + 2.2 && ceilGym1f < gym1f.y + 6.5, `Expected real 2F floor slab above Gym 1F, got ${ceilGym1f}`);
+    assert.equal(collider.canStandUp(gym1f.x, gym1f.y, gym1f.z), true, 'Gym 1F floor should allow standing up');
+    // Verify open outdoor South Gate sky has NO false ceiling
+    const gateOpen = siteToWorld(120.88, 393.1, 0.08);
+    assert.equal(collider.ceilingAt(gateOpen.x, gateOpen.z, gateOpen.y, 6.0), null, 'Open sky at South Gate must have no ceiling');
+
+    // Realistic Deep-Water Swimming Buoyancy (Yan Pond & Lian Lake must trigger swimming=true instead of dry bottom walking!)
+    const deepLake = new THREE.Vector3(-320, -1.65, 128);
+    const lakeRes = collider.moveCharacter(deepLake, 0.2, 0, { airborne: false });
+    assert.equal(lakeRes.inWater, true, 'Lian Lake must set inWater=true');
+    assert.equal(lakeRes.swimming, true, 'Deep Lian Lake must trigger swimming buoyancy!');
+
+    // Physical brass shell bounce & persistent world bullet decal pool
+    const realVfx = new VFXPool(scene);
+    const realAudio = new ProceduralAudio();
+    realVfx.spawnShellCasing(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(1, 0, 0), 'qbz191', 0.0, 'stone');
+    realVfx.spawnBulletDecal(new THREE.Vector3(0, 1.5, -2), new THREE.Vector3(0, 0, 1), 'stone', 1.0);
+    for (let i = 0; i < 45; i++) realVfx.update(0.025, collider, realAudio);
+    assert.ok(realAudio.shellBounceCount >= 1, `Expected physical brass shell ground bounce audio, got ${realAudio.shellBounceCount}`);
+    assert.ok(realVfx.decalItems.length >= 1, 'Expected persistent bullet decal recorded in VFXPool');
   });
 
   // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test

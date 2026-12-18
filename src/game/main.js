@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import {
   ORIGIN_X, ORIGIN_Y, WATER_Y, SPACE_STATION_Y, TACTICAL_STOPS,
-  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS,
+  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, isInsideOpenZone,
 } from '../engine/CampusCoords.js';
 import { CampusWorld } from '../engine/CampusWorld.js';
 import { AtmosphereSystem } from '../engine/render/AtmosphereAndSpace.js';
 import { createDeltaPostPipeline, AdaptiveQualityGovernor } from '../engine/render/PerformanceOptimizer.js';
 import { VFXPool } from '../engine/render/VFXPool.js';
 import { ProceduralAudio } from './audio/ProceduralAudio.js';
-import { TacticalAvatar, DREAMCORE_OPERATORS, OPERATOR_ORDER, preloadCharacterModels } from './entities/TacticalAvatar.js';
+import { TacticalAvatar, DREAMCORE_OPERATORS, OPERATOR_ORDER, preloadCharacterModels, getLoadedCharacterKeys } from './entities/TacticalAvatar.js';
 import { preloadWeaponModels, isWeaponGlbLoaded } from './weapons/WeaponDefs.js';
 import { WeaponSystem } from './weapons/WeaponSystem.js';
 import { VehicleSystem } from './vehicles/VehicleSystem.js';
@@ -53,8 +53,20 @@ const gpuRenderer = dbgExt ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : '
 const isSoftwareGpu = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, window.innerHeight), 0.045, 7200);
+// Near plane 0.022 works seamlessly with logarithmicDepthBuffer: true so 3D PiP scope optics never clip!
+const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, window.innerHeight), 0.022, 7200);
 scene.add(camera);
+
+// True Picture-in-Picture (PiP) Dual-Render Optical Scope Camera & RenderTarget (Tarkov / Delta Force style!)
+const pipRes = isMobile ? 320 : 512;
+const pipTarget = new THREE.WebGLRenderTarget(pipRes, pipRes, {
+  minFilter: THREE.LinearFilter,
+  magFilter: THREE.LinearFilter,
+  type: THREE.UnsignedByteType,
+  depthBuffer: true,
+});
+const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 7200);
+let pipActiveThisFrame = false;
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
 const postPipeline =
@@ -108,6 +120,10 @@ const player = {
   grounded: true,
   parachute: false,
   inWater: false,
+  swimming: false,
+  surface: 'stone',
+  breathHold: false,
+  ceilingHitCount: 0,
   vehicle: null,
   kills: 0,
   stepPhase: 0,
@@ -176,6 +192,7 @@ function setOperator(opId) {
   player.shieldTimer = 0;
   playerAvatar.setShieldVisible(false);
   playerAvatar.setOperator(opId);
+  weapons?.setOperator(opId);
   $('optOperator').value = opId;
   const op = DREAMCORE_OPERATORS[opId];
   $('hudOperatorName').textContent = op.shortName;
@@ -226,6 +243,25 @@ function triggerOperatorSkill() {
     player.shieldTimer = 7.5;
     playerAvatar.setShieldVisible(true);
     showNotice('【全息防爆护盾】展开！7.5 秒内抵御 75% 正面弹道伤害！', 2800);
+  } else if (op.skillId === 'morph_frog' || op.skillId === 'morph_human') {
+    const toFrog = op.skillId === 'morph_frog';
+    const nextOp = toFrog ? 'xiaoyizi_frog' : 'xiaoyizi_human';
+    player.operatorId = nextOp;
+    playerAvatar.setOperator(nextOp);
+    weapons?.setOperator(nextOp);
+    $('optOperator').value = nextOp;
+    $('hudOperatorName').textContent = DREAMCORE_OPERATORS[nextOp].shortName;
+    vfx.spawnDigitalDeconstruct(player.pos, toFrog ? 0xffd12a : 0x38e8ff);
+    player.armor = Math.min(player.maxArmor, player.armor + 30);
+    if (toFrog && player.grounded) {
+      // Iconic energetic Frog-Leap boost (bounded safely by ceilingAt!)
+      player.vel.y = 7.2;
+      player.grounded = false;
+      weapons?.addJumpImpulse(2.1);
+    } else if (!toFrog && player.grounded) {
+      triggerTacticalSlide(13.5);
+    }
+    showNotice(toFrog ? '【奶蛙变身】小姨子已切换为「奶蛙形态」· 爆发高弹腾跃 + 护甲回复！' : '【人形态归位】小姨子已恢复「人形态」· 突进滑步 + 护甲回复！', 2600);
   }
   return true;
 }
@@ -345,7 +381,18 @@ function triggerJumpOrParachute() {
     showNotice('已展开战术降落伞！');
     return;
   }
+  if (player.swimming) {
+    // Realistic water treading upward stroke in deep water
+    player.vel.y = Math.min(3.2, player.vel.y + 3.0);
+    world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.8);
+    return;
+  }
   if (player.grounded || player.inWater) {
+    const headRoom = world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y, 2.2);
+    if (headRoom !== null && headRoom < player.pos.y + 1.88) {
+      showNotice('头顶空间不足，无法起跳', 1000);
+      return;
+    }
     player.vel.y = 5.4;
     player.grounded = false;
     player.crouch = false;
@@ -1005,11 +1052,13 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (e.button === 2) {
     mouseDownRight = true;
     if (weapons?.activeId === 'awm') {
-      // Authentic CS:GO AWP 2-stage right-click scope cycle (0 -> 2.5x -> 8x -> 0)
+      // Authentic CS:GO AWP 2-stage right-click scope cycle (0 -> 4x PiP -> 9.5x PiP -> 0)
       player.awpZoomStage = (player.awpZoomStage + 1) % 3;
       player.ads = player.awpZoomStage > 0;
+      audio.playAdsClick(player.ads);
     } else {
       player.ads = true;
+      audio.playAdsClick(true);
     }
   } else if (e.button === 1) {
     e.preventDefault();
@@ -1111,7 +1160,22 @@ function updatePlayerLocomotion(dt) {
 
   vehicles.update(dt, null, null, camera.position);
 
-  player.crouch = player.ctrlCrouch || player.toggleCrouch;
+  // Realistic crouch stand-up headroom guard (NEVER clip head upward into desks, stairs or low ceilings!)
+  const wantsCrouch = player.ctrlCrouch || player.toggleCrouch || player.slideTimer > 0;
+  if (wantsCrouch) {
+    player.crouch = true;
+  } else if (player.crouch) {
+    if (world.collider.canStandUp(player.pos.x, player.pos.y, player.pos.z)) {
+      player.crouch = false;
+    }
+  }
+
+  // Scoped Breath-Hold (Shift while ADS on rifles/snipers)
+  const nextBreath = player.ads && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.vehicle;
+  if (nextBreath !== player.breathHold) {
+    player.breathHold = nextBreath;
+    audio.playBreathHold(nextBreath);
+  }
 
   // Smooth CS:GO view-punch recoil recovery when tapping/bursting
   if (performance.now() - player.lastFireTime > 130 && (Math.abs(player.recoilRecoverPitch) > 0.0005 || Math.abs(player.recoilRecoverYaw) > 0.0005)) {
@@ -1136,7 +1200,8 @@ function updatePlayerLocomotion(dt) {
     isSilentWalk = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.crouch && !player.downed;
     const weaponWeight = weapons?.activeDef?.moveSpeedMult || 1.0;
     const baseRun = (touchHud.joy.sprint ? 7.2 : 5.35) * weaponWeight;
-    const moveSpeed = player.downed ? 1.3 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun;
+    const waterMult = player.swimming ? 0.52 : player.inWater ? 0.64 : 1.0;
+    const moveSpeed = (player.downed ? 1.3 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun) * waterMult;
 
     const mag = Math.hypot(fwdIn, latIn);
     const norm = mag > 1 ? 1 / mag : 1;
@@ -1162,20 +1227,92 @@ function updatePlayerLocomotion(dt) {
     airborne: !player.grounded,
   });
   player.inWater = res.inWater;
+  player.swimming = !!res.swimming;
+  player.surface = res.surface || 'stone';
+
+  // Physical Solid Separation against Bots & Parked Vehicles (ZERO walking straight through bodies or cars!)
+  const pushFromCircle = (ox, oz, oy, minR, maxDy) => {
+    if (Math.abs(player.pos.y - oy) > maxDy) return;
+    const sdx = player.pos.x - ox;
+    const sdz = player.pos.z - oz;
+    const d2 = sdx * sdx + sdz * sdz;
+    if (d2 > 1e-5 && d2 < minR * minR) {
+      const d = Math.sqrt(d2);
+      const push = minR - d;
+      const nx = player.pos.x + (sdx / d) * push;
+      const nz = player.pos.z + (sdz / d) * push;
+      if (!world.collider.blocked(nx, player.pos.y, nz, player.crouch ? 1.15 : 1.68)) {
+        player.pos.x = nx;
+        player.pos.z = nz;
+      }
+    }
+  };
+  if (director?.bots) {
+    for (let bi = 0; bi < director.bots.length; bi++) {
+      const b = director.bots[bi];
+      if (!b.alive) continue;
+      pushFromCircle(b.pos.x, b.pos.z, b.pos.y, 0.64, 1.55);
+    }
+  }
+  if (vehicles?.list) {
+    for (let vi = 0; vi < vehicles.list.length; vi++) {
+      const v = vehicles.list[vi];
+      if (v.driverId === player.id) continue;
+      const rad = v.domain === 'ground' ? 1.75 : v.domain === 'water' ? 2.1 : 2.3;
+      pushFromCircle(v.pos.x, v.pos.z, v.pos.y, rad, 2.2);
+    }
+  }
 
   const prevVx = player.prevVel.x, prevVz = player.prevVel.z;
   let landedImpactVy = 0;
-  if (!player.grounded) {
-    player.pos.y += player.vel.y * dt;
+  if (player.swimming) {
+    // Realistic Archimedes Buoyancy in deep Yan Pond / Lian Lake water (head stays above water, ZERO walking underwater!)
+    const targetFloatY = WATER_Y - 1.24;
+    player.vel.y += (targetFloatY - player.pos.y) * 14.0 * dt;
+    player.vel.y *= Math.exp(-5.5 * dt);
+    player.pos.y = THREE.MathUtils.clamp(player.pos.y + player.vel.y * dt, res.groundY + 0.05, WATER_Y - 0.72);
+    player.grounded = false;
+    player.parachute = false;
+    if (Math.hypot(player.vel.x, player.vel.z) > 0.6 && Math.random() < dt * 4.5) {
+      world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.65);
+    }
+  } else if (!player.grounded) {
+    const nextY = player.pos.y + player.vel.y * dt;
+    const headH = player.crouch ? 1.15 : 1.68;
+    // Realistic Upward Ceiling Collision (prevents jumping through classroom slabs, beams or low doorways!)
+    if (player.vel.y > 0) {
+      const ceilY = world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y, headH + 0.55);
+      if (ceilY !== null && nextY + headH > ceilY - 0.06) {
+        player.pos.y = Math.max(player.pos.y, ceilY - headH - 0.06);
+        player.vel.y = 0;
+        player.ceilingHitCount++;
+        player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch - 0.035, -0.08, 0.08);
+      } else {
+        player.pos.y = nextY;
+      }
+    } else {
+      player.pos.y = nextY;
+    }
+
     if (player.pos.y <= res.groundY + 0.04) {
       landedImpactVy = Math.abs(player.vel.y);
+      const wasParachute = player.parachute;
       player.pos.y = res.groundY;
       player.vel.y = 0;
       player.grounded = true;
       player.parachute = false;
       weapons?.addJumpImpulse(-Math.min(3.4, 1.4 + landedImpactVy * 0.35));
       playerAvatar.applyLandingImpact(landedImpactVy);
-      audio.playFootstep(player.inWater ? 'water' : 'stone', 5.5);
+      audio.playFootstep(player.inWater ? 'water' : player.surface, Math.min(8, 3.5 + landedImpactVy * 0.5));
+      if (player.inWater) world.pond?.addRipple?.(player.pos.x, player.pos.z, 1.2);
+      // Realistic High-Altitude Fall Impact on Legs & HP (unparachuted drop > ~3.2m; parachute lands safely!)
+      if (!wasParachute && !player.inWater && landedImpactVy > 9.0) {
+        const fallDmg = Math.min(68, Math.round((landedImpactVy - 8.6) * 7.2));
+        player.parts.legL = Math.max(15, player.parts.legL - fallDmg * 0.9);
+        player.parts.legR = Math.max(15, player.parts.legR - fallDmg * 0.9);
+        applyPlayerDamage(fallDmg, '高空坠落冲击', player.pos, 'limb', 'legL');
+        showNotice(`高空坠落冲击 (-${fallDmg}) · 空中按 Space 可展开战术降落伞！`, 2200);
+      }
     }
   } else if (!res.grounded && player.pos.y > res.groundY + 0.45) {
     player.grounded = false;
@@ -1199,7 +1336,8 @@ function updatePlayerLocomotion(dt) {
     const half = Math.floor(player.stepPhase / Math.PI);
     if (half !== player.lastStepHalf) {
       player.lastStepHalf = half;
-      audio.playFootstep(player.inWater ? 'water' : 'stone', horizSpeed);
+      audio.playFootstep(player.inWater ? 'water' : player.surface, horizSpeed);
+      if (player.inWater) world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.55);
     }
   }
 
@@ -1229,8 +1367,14 @@ function updatePlayerLocomotion(dt) {
 
 function updateCamera(dt) {
   const def = weapons.activeDef;
+  const ud = weapons.viewMesh?.userData;
+  const hasPipOptic = Boolean(ud?.pipScopeMat && ud?.pipSpec && !isSoftwareGpu);
+  const usePipNow = !player.vehicle && player.ads && hasPipOptic;
+  pipActiveThisFrame = usePipNow;
+
+  // In True PiP Dual-Render Scope mode: outer camera maintains natural 64° peripheral FOV while 3D lens zooms 3.2x / 4x / 9.5x!
   const awpFov = player.awpZoomStage === 1 ? 34 : def.adsFov;
-  const adsFov = def.id === 'awm' ? awpFov : (def.optic === '4x' ? def.adsFov : 58);
+  const adsFov = usePipNow ? 64 : (def.id === 'awm' ? awpFov : (def.optic === '4x' ? def.adsFov : 58));
   const targetFov = player.vehicle
     ? (player.vehicle.domain === 'space' ? 76 : 70)
     : player.ads
@@ -1245,14 +1389,25 @@ function updateCamera(dt) {
     camera.updateProjectionMatrix();
   }
 
-  const showScope = !player.vehicle && player.ads && (def.optic === '4x' || def.optic === '8x');
-  $('scopeOverlay').hidden = !showScope;
+  const showLegacyScope = !player.vehicle && player.ads && (def.optic === '4x' || def.optic === '8x') && !usePipNow;
+  $('scopeOverlay').hidden = !showLegacyScope;
   const chEl = $('crosshair');
-  chEl.style.opacity = showScope || player.vehicle ? '0' : '1';
+  chEl.style.opacity = showLegacyScope || usePipNow || player.vehicle ? '0' : '1';
   chEl.classList.toggle('awp-unscoped', def.id === 'awm' && !player.ads);
 
+  // Live PiP Laser Rangefinder & Zoom Readout Badge!
+  const rfBadge = $('pipRangeBadge');
+  if (rfBadge) {
+    rfBadge.hidden = !usePipNow;
+    if (usePipNow) {
+      const magLabel = def.id === 'awm' ? (player.awpZoomStage === 2 ? '9.5×' : '4.0×') : '3.2×';
+      const distStr = weapons.rangefinderDist > 0.5 ? `${weapons.rangefinderDist.toFixed(1)}M` : '---.-M';
+      rfBadge.textContent = `PiP ${magLabel} · RNG ${distStr} · ${player.breathHold ? '屏息稳定中' : 'SHIFT 屏息'}`;
+    }
+  }
+
   // Live CS:GO Dynamic Crosshair Gap (contracts sharply on counter-strafe/crouch, blooms on run/jump/spray!)
-  if (!showScope && !player.vehicle) {
+  if (!showLegacyScope && !usePipNow && !player.vehicle) {
     const spd = Math.hypot(player.vel.x, player.vel.z);
     const dynSpread = weapons.getDynamicSpread(spd, player.grounded, player.crouch, player.ads);
     const gapPx = THREE.MathUtils.clamp(2.2 + dynSpread * 380, 2.0, 22.0);
@@ -1296,9 +1451,21 @@ function updateCamera(dt) {
   }
 
   const eyeH = player.downed ? 0.55 : player.slideTimer > 0 ? 0.85 : player.crouch ? 1.15 : 1.62;
-  const leanOff = player.lean * 0.42;
   const rx = Math.cos(lookYaw), rz = -Math.sin(lookYaw);
   const landEyeDip = (playerAvatar.impulseSim?.landOffset || 0) * 0.55;
+
+  // Anti-Wall-Peek Lean Raycast Clamp (ZERO camera clipping through walls when leaning Q/E/Z!)
+  let safeLeanOff = player.lean * 0.42;
+  if (Math.abs(safeLeanOff) > 0.01) {
+    const sign = Math.sign(safeLeanOff);
+    _camOrigin.set(player.pos.x, player.pos.y + eyeH - landEyeDip, player.pos.z);
+    _camDir.set(rx * sign, 0, rz * sign);
+    const leanHit = world.collider.raycastWorld(_camOrigin, _camDir, Math.abs(safeLeanOff) + 0.22, _camHit);
+    if (leanHit) {
+      safeLeanOff = sign * Math.max(0, leanHit.distance - 0.22);
+    }
+  }
+  const leanOff = safeLeanOff;
 
   if (player.firstPerson || player.ads) {
     camera.position.set(
@@ -1356,7 +1523,7 @@ function updateHUD(stats) {
 
   $('hudStance').textContent = player.vehicle
     ? `驾驶 · ${player.vehicle.spec.name}`
-    : `${player.downed ? '重伤' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
+    : `${player.downed ? '重伤' : player.swimming ? '游泳' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
 
   const th = weapons.activeThrowable;
   $('hudThrow').textContent = `${th.name.slice(0, 2)}×${weapons.throwableCounts[th.id]} · 药×${weapons.medkits}`;
@@ -1463,7 +1630,18 @@ function animate(now) {
 
     const actors = director.getCombatActors(player, net.getRemoteActors());
     const spd = Math.hypot(player.vel.x, player.vel.z);
-    weapons.updateViewModel(dt, player.firstPerson || player.ads, player.ads, spd > 0.3, spd, !!player.vehicle);
+    weapons.updateViewModel(dt, player.firstPerson || player.ads, player.ads, spd > 0.3, spd, !!player.vehicle, {
+      usePip: pipActiveThisFrame,
+      pipTexture: pipTarget.texture,
+      zoomStage: weapons.activeId === 'awm' ? Math.max(1, player.awpZoomStage) : 1,
+      breathHold: player.breathHold,
+    });
+
+    // Dynamic 3-Zone Architectural Acoustic Reverb Switching (Outdoor / Classroom Corridor / Gym & Hall!)
+    const inZone = isInsideOpenZone(player.pos.x, player.pos.y, player.pos.z);
+    const areaNow = inZone ? campusAreaName(player.pos.x, player.pos.y, player.pos.z) : '';
+    const nextAcoustic = !inZone ? 'outdoor' : /体育馆|大厅|挑空|食堂/.test(areaNow) ? 'hall' : 'corridor';
+    audio.setAcousticZone(nextAcoustic);
     weapons.update(
       dt,
       actors,
@@ -1533,7 +1711,7 @@ function animate(now) {
     });
   }
 
-  vfx.update(dt);
+  vfx.update(dt, world.collider, audio);
   if (hitMarkerTimer > 0) {
     hitMarkerTimer -= dt;
     if (hitMarkerTimer <= 0) $('hitMarker').classList.remove('show');
@@ -1553,6 +1731,25 @@ function animate(now) {
     postPipeline.uniforms.uSonarRadius.value = player.sonarRadius;
     postPipeline.uniforms.uTime.value = now * 0.001;
     atmosphere.updateSunScreenUniform(camera, postPipeline.uniforms.uSunScreenPos.value);
+  }
+
+  // True Picture-in-Picture Dual-Render Optical Scope Pass (renders crisp zoomed scene into eyepiece lens texture!)
+  if (pipActiveThisFrame && weapons?.viewMesh?.userData?.pipSpec) {
+    const pSpec = weapons.viewMesh.userData.pipSpec;
+    const targetPipFov = weapons.activeId === 'awm' && player.awpZoomStage === 2 ? pSpec.fov2 : pSpec.fov1;
+    if (Math.abs(pipCam.fov - targetPipFov) > 0.05) {
+      pipCam.fov = targetPipFov;
+      pipCam.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld(true);
+    pipCam.position.copy(camera.position);
+    pipCam.quaternion.copy(camera.quaternion);
+    const prevVis = weapons.viewModelPivot.visible;
+    weapons.viewModelPivot.visible = false;
+    renderer.setRenderTarget(pipTarget);
+    renderer.render(scene, pipCam);
+    renderer.setRenderTarget(null);
+    weapons.viewModelPivot.visible = prevVis;
   }
 
   let stats;
@@ -1630,14 +1827,41 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V2.0)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.1)
   window.__SDZGTA__ = {
-    version: '3.0.0',
+    version: '3.1.0',
     gpuRenderer,
     isSoftwareGpu,
     isMobile,
     ready: true,
     waitInteriors: () => world.interiorsReady,
+    getLoadedCharacterKeys: () => getLoadedCharacterKeys(),
+    setReloadPreview: (prog) => {
+      weapons.setReloadPreviewProgress(prog);
+      weapons.updateViewModel(0.016, true, false, false, 0, false, { usePip: false });
+    },
+    setBoltPreview: (prog) => {
+      weapons.setBoltActionPreview(prog);
+      weapons.updateViewModel(0.016, true, false, false, 0, false, { usePip: false });
+    },
+    setPipScope: (weaponId = 'awm', stage = 1) => {
+      if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
+      player.awpZoomStage = weaponId === 'awm' ? stage : 0;
+      player.ads = stage > 0;
+      weapons.adsBlend = stage > 0 ? 1.0 : 0.0;
+    },
+    getPhysicsDiagnostics: () => ({
+      ceilingAtPlayer: world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y),
+      canStandUp: world.collider.canStandUp(player.pos.x, player.pos.y, player.pos.z),
+      surface: player.surface,
+      inWater: player.inWater,
+      swimming: player.swimming,
+      acousticZone: audio.acousticZone,
+      shellsCount: vfx.shellItems.length,
+      decalsCount: vfx.decalItems.length,
+      rangefinderDist: +(weapons.rangefinderDist || 0).toFixed(2),
+      pipActive: pipActiveThisFrame,
+    }),
     teleportStop: (idOrIdx) => teleportToStop(idOrIdx),
     setPose: (sx, sy, sz, yaw = 0, pitch = 0) => {
       if (player.vehicle) exitVehicle(false);
@@ -1755,9 +1979,12 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.0.0',
+      version: '3.1.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
+      loadedCharacters: getLoadedCharacterKeys(),
+      pipActive: pipActiveThisFrame,
+      acousticZone: audio.acousticZone,
       playerSkinned: !!playerAvatar?.isSkinned,
       rigBones: playerAvatar?._boneCount || 0,
       botsSkinned: director.bots.filter((b) => b.avatar?.isSkinned).length,

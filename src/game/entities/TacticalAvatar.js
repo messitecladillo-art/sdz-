@@ -13,26 +13,45 @@ import {
 const GEO_CACHE = new Map();
 const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();
-let SKINNED_STUDENT_ASSET = null;
-let _studentLoadPromise = null;
+const SKINNED_ASSETS = {
+  student: null,
+  xiaoyizi_human: null,
+  xiaoyizi_frog: null,
+};
+let _charLoadPromise = null;
 
 /**
- * 预加载 Blender 4.3.2 原生建制与绑定的写实校服男学生骨骼模型 (public/assets/sdz_student.glb)
- * 含 17,376 三角面 PBR 贴图、21 根人形骨骼与 6 套 NLA 循环动作 (Idle/Walk/Run/CrouchIdle/CrouchWalk/Jump)。
+ * 预加载 Blender 4.3.2 原生 44 骨骼角色模型池：
+ * - sdz_student.glb (省丹中蓝白校服眼镜男学生)
+ * - sdz_xiaoyizi_human.glb (小姨子 · 人形态：真人面部投影 + 墨绿抽绳连帽卫衣)
+ * - sdz_xiaoyizi_frog.glb  (小姨子 · 奶蛙形态：金黄奶蛙大眼头 + 墨绿抽绳连帽卫衣)
  */
 export function preloadCharacterModels(basePath = '/assets') {
-  if (SKINNED_STUDENT_ASSET) return Promise.resolve(SKINNED_STUDENT_ASSET);
+  if (SKINNED_ASSETS.student && SKINNED_ASSETS.xiaoyizi_human && SKINNED_ASSETS.xiaoyizi_frog) {
+    return Promise.resolve(SKINNED_ASSETS);
+  }
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(null);
-  if (_studentLoadPromise) return _studentLoadPromise;
+  if (_charLoadPromise) return _charLoadPromise;
   const loader = new GLTFLoader();
-  _studentLoadPromise = loader.loadAsync(`${basePath}/sdz_student.glb`).then((gltf) => {
-    SKINNED_STUDENT_ASSET = { scene: gltf.scene, animations: gltf.animations || [] };
-    return SKINNED_STUDENT_ASSET;
-  }).catch((err) => {
-    console.warn('[SDZGTA] sdz_student.glb preload fallback to procedural rig:', err);
-    return null;
-  });
-  return _studentLoadPromise;
+  const specs = [
+    ['student', `${basePath}/sdz_student.glb`],
+    ['xiaoyizi_human', `${basePath}/sdz_xiaoyizi_human.glb`],
+    ['xiaoyizi_frog', `${basePath}/sdz_xiaoyizi_frog.glb`],
+  ];
+  _charLoadPromise = Promise.all(
+    specs.map(([key, url]) =>
+      loader.loadAsync(url).then((gltf) => {
+        SKINNED_ASSETS[key] = { scene: gltf.scene, animations: gltf.animations || [] };
+      }).catch((err) => {
+        console.warn(`[SDZGTA] ${url} preload fallback:`, err);
+      })
+    )
+  ).then(() => SKINNED_ASSETS);
+  return _charLoadPromise;
+}
+
+export function getLoadedCharacterKeys() {
+  return Object.keys(SKINNED_ASSETS).filter((k) => Boolean(SKINNED_ASSETS[k]));
 }
 
 function cachedGeo(key, builder) {
@@ -201,7 +220,25 @@ export const DREAMCORE_OPERATORS = {
     skillId: 'sonar',
     skillName: '声呐脉冲扫描',
     cooldown: 14,
-    desc: 'Blender 原生高精度建模做旧蓝白校服眼镜男学生（21骨骼6套动捕动画）· 释放全图声呐波透视标红敌军与高价值物资',
+    desc: 'Blender 原生 44 骨做旧蓝白校服眼镜男学生 · 释放全图声呐波透视标红敌军与高价值物资',
+  },
+  xiaoyizi_human: {
+    id: 'xiaoyizi_human',
+    name: '小姨子 · 人形态',
+    shortName: '小姨子·人',
+    skillId: 'morph_frog',
+    skillName: '奶蛙变身跃迁',
+    cooldown: 5,
+    desc: '墨绿抽绳连帽卫衣 + 细黑大框眼镜真人还原 44 骨角色 · 按 X 瞬间切换为「奶蛙形态」并触发高弹跃与护甲回充',
+  },
+  xiaoyizi_frog: {
+    id: 'xiaoyizi_frog',
+    name: '小姨子 · 奶蛙形态',
+    shortName: '小姨子·奶蛙',
+    skillId: 'morph_human',
+    skillName: '奶蛙高弹 / 归位',
+    cooldown: 5,
+    desc: '金黄奶蛙圆润大眼头 + 蓬松黑短发 + 墨绿卫衣 44 骨角色 · 按 X 爆发奶蛙腾跃并可与人形态自由互切',
   },
   watcher: {
     id: 'watcher',
@@ -241,7 +278,7 @@ export const DREAMCORE_OPERATORS = {
   },
 };
 
-export const OPERATOR_ORDER = ['student', 'watcher', 'crt', 'porcelain', 'lens'];
+export const OPERATOR_ORDER = ['student', 'xiaoyizi_human', 'xiaoyizi_frog', 'watcher', 'crt', 'porcelain', 'lens'];
 
 /**
  * SDZGTA V2.1 写实解剖级 15 关节多段生物力学 PBR 人物建模与动作系统：
@@ -263,6 +300,7 @@ export class TacticalAvatar {
     this.root.add(this.procRoot);
 
     this.isSkinned = false;
+    this._mountedAssetKey = null;
     this.skinnedWrap = null;
     this.skinnedModel = null;
     this.mixer = null;
@@ -583,19 +621,44 @@ export class TacticalAvatar {
     this.landCompress = 0;
     this._wasAirborne = false;
 
-    // Immediately mount Blender 4.3.2 rigged SkinnedMesh if preloaded!
-    if (SKINNED_STUDENT_ASSET) this._mountSkinnedStudent();
+    // Immediately mount matching Blender 4.3.2 44-bone SkinnedMesh if preloaded!
+    this.upgradeToSkinnedIfReady();
+  }
+
+  _desiredAssetKey() {
+    if (this.team === 'synth') return 'student';
+    if (this.operatorId === 'xiaoyizi_human' && SKINNED_ASSETS.xiaoyizi_human) return 'xiaoyizi_human';
+    if (this.operatorId === 'xiaoyizi_frog' && SKINNED_ASSETS.xiaoyizi_frog) return 'xiaoyizi_frog';
+    return 'student';
   }
 
   upgradeToSkinnedIfReady() {
-    if (!this.isSkinned && SKINNED_STUDENT_ASSET) {
-      this._mountSkinnedStudent();
-    }
+    const key = this._desiredAssetKey();
+    const asset = SKINNED_ASSETS[key] || SKINNED_ASSETS.student;
+    if (!asset) return;
+    if (this.isSkinned && this._mountedAssetKey === key) return;
+    this._mountSkinnedAsset(key, asset);
   }
 
-  _mountSkinnedStudent() {
-    if (!SKINNED_STUDENT_ASSET || this.isSkinned) return;
+  _mountSkinnedAsset(assetKey, asset) {
+    if (!asset) return;
+    // Cleanly swap out previous skinned rig if switching between student <-> xiaoyizi_human <-> xiaoyizi_frog!
+    if (this.skinnedWrap) {
+      if (this.mixer) this.mixer.stopAllAction();
+      this.root.remove(this.skinnedWrap);
+      this.skinnedWrap = null;
+      this.skinnedModel = null;
+      this.skinnedHeadSocket = null;
+      this.skinnedWeaponMount = null;
+      this.skinnedWeaponMesh = null;
+      this.actions = {};
+      this.bones = {};
+      this._restQuat = {};
+      this._skinnedMats = [];
+    }
+
     this.isSkinned = true;
+    this._mountedAssetKey = assetKey;
     this.procRoot.visible = false;
 
     this.skinnedWrap = new THREE.Group();
@@ -603,12 +666,13 @@ export class TacticalAvatar {
     this.skinnedWrap.rotation.y = Math.PI;
     this.root.add(this.skinnedWrap);
 
-    const cloned = SkeletonUtils.clone(SKINNED_STUDENT_ASSET.scene);
+    const cloned = SkeletonUtils.clone(asset.scene);
     this.skinnedModel = cloned;
     this.skinnedWrap.add(cloned);
 
-    // Clone materials for enemy team differentiation + digital-dissolve emissive support!
-    const teamTint = this.team === 'synth' ? new THREE.Color(0x525a68) : this.team === 'bravo' ? new THREE.Color(0xb8a38a) : null;
+    // Clone materials for enemy team differentiation + digital-dissolve emissive support (preserve Xiaoyizi's signature forest-green hoodie!)
+    const isXiaoyizi = assetKey === 'xiaoyizi_human' || assetKey === 'xiaoyizi_frog';
+    const teamTint = this.team === 'synth' ? new THREE.Color(0x525a68) : (!isXiaoyizi && this.team === 'bravo') ? new THREE.Color(0xb8a38a) : null;
     this._boneCount = 0;
     this._skinnedMats = [];
     cloned.traverse((obj) => {
@@ -642,7 +706,7 @@ export class TacticalAvatar {
 
     // Bind 6 Blender NLA Skeletal Animations into THREE.AnimationMixer
     this.mixer = new THREE.AnimationMixer(cloned);
-    for (const clip of SKINNED_STUDENT_ASSET.animations) {
+    for (const clip of asset.animations) {
       const act = this.mixer.clipAction(clip);
       act.enabled = true;
       act.setEffectiveWeight(clip.name === 'Idle' ? 1 : 0);
@@ -688,8 +752,8 @@ export class TacticalAvatar {
     while (this.skinnedHeadSocket.children.length > 0) {
       this.skinnedHeadSocket.remove(this.skinnedHeadSocket.children[0]);
     }
-    // Pure uncovered Blender handsome student face + glasses for default 'student' operator!
-    if (this.team !== 'synth' && this.operatorId === 'student') {
+    // Pure uncovered Blender face + glasses for 'student', 'xiaoyizi_human', and 'xiaoyizi_frog'!
+    if (this.team !== 'synth' && (this.operatorId === 'student' || this.operatorId === 'xiaoyizi_human' || this.operatorId === 'xiaoyizi_frog')) {
       this.animRefs.drone = null;
       this.animRefs.halo = null;
       this.animRefs.clockHour = null;
@@ -1101,8 +1165,16 @@ export class TacticalAvatar {
   setOperator(operatorId) {
     if (!DREAMCORE_OPERATORS[operatorId] || this.operatorId === operatorId) return;
     this.operatorId = operatorId;
-    if (this.isSkinned) this._syncSkinnedHeadgear();
-    else this._buildDreamcoreHead();
+    const desired = this._desiredAssetKey();
+    if (this.isSkinned) {
+      if (this._mountedAssetKey !== desired && (SKINNED_ASSETS[desired] || SKINNED_ASSETS.student)) {
+        this._mountSkinnedAsset(desired, SKINNED_ASSETS[desired] || SKINNED_ASSETS.student);
+      } else {
+        this._syncSkinnedHeadgear();
+      }
+    } else {
+      this._buildDreamcoreHead();
+    }
   }
 
   setShieldVisible(flag) {

@@ -94,7 +94,20 @@ def main():
     w_mb = weapons_glb.stat().st_size / (1024 * 1024)
     print(f"[OK] {weapons_glb.relative_to(ROOT)} ({w_mb:.2f} MB) sha256={sha256_file(weapons_glb)[:12]}...")
 
-    print("[SDZGTA V3.0] All full-campus, 44-bone character & 1:1 weapon 3D assets verified and ready!")
+    for x_name in ("sdz_xiaoyizi_human.glb", "sdz_xiaoyizi_frog.glb"):
+        x_glb = PUB_ASSETS / x_name
+        if not x_glb.exists():
+            blender = os.environ.get("BLENDER_EXE") or str(Path(os.environ.get("TEMP", "/tmp")) / "blender-4.3.2" / "blender.exe")
+            if Path(blender).exists():
+                print(f"[BUILD] Building Xiaoyizi dual-form 44-bone characters using {blender}...")
+                subprocess.check_call([blender, "-b", "-P", str(ROOT / "scripts" / "build_blender_xiaoyizi.py")])
+            else:
+                print(f"[WARN] {x_name} missing and Blender not found.")
+                sys.exit(1)
+        x_mb = x_glb.stat().st_size / (1024 * 1024)
+        print(f"[OK] {x_glb.relative_to(ROOT)} ({x_mb:.2f} MB) sha256={sha256_file(x_glb)[:12]}...")
+
+    print("[SDZGTA V3.1] All full-campus, 44-bone characters (incl. Xiaoyizi Human & Frog) & 1:1 weapon 3D assets verified and ready!")
 
 
 if __name__ == "__main__":

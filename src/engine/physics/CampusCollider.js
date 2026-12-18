@@ -25,6 +25,9 @@ const _localMat = new THREE.Matrix4();
 const _clipA = new Float64Array(18);
 const _clipB = new Float64Array(18);
 const _contact = { x: 0, z: 0 };
+const _upOrig = new THREE.Vector3();
+const _upDir = new THREE.Vector3(0, 1, 0);
+const _upHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 /**
  * 门洞与改造区外壳裁剪表（精确世界坐标，同步对应 archviz v3/v4 实拍室内入口）
@@ -633,6 +636,68 @@ export class CampusCollider {
     return best === -Infinity ? null : best;
   }
 
+  /**
+   * 向上探测头顶最低天花板 / 楼板底面 / 门梁高度（杜绝室内起跳头穿天花板）
+   */
+  ceilingAt(x, z, footY, maxReach = 5.2) {
+    let lowest = Infinity;
+    const minY = footY + 0.55;
+    const maxY = footY + maxReach;
+
+    // 1. Check upward ray against solid walls, underside ceilings & upper floors
+    _upOrig.set(x, minY, z);
+    const hit = this.raycastWorld(_upOrig, _upDir, maxReach - 0.55, _upHit);
+    if (hit && hit.point.y >= minY + 0.15 && hit.point.y < lowest) {
+      lowest = hit.point.y;
+    }
+
+    // 2. Also inspect upper floor slabs directly above this cell (catches single-sided floors)
+    const bucket = this._cellAt(x, z);
+    if (bucket) {
+      const floors = bucket.floor;
+      for (let i = 0; i < floors.length; i++) {
+        const f = floors[i];
+        if (f.hi < minY + 0.35 || f.lo > maxY) continue;
+        const y = atXZ(f, x, z);
+        if (y !== null && y >= minY + 0.35 && y < lowest) {
+          lowest = y;
+        }
+      }
+    }
+    return lowest === Infinity ? null : lowest;
+  }
+
+  /**
+   * 检查下蹲状态下头顶是否有足够站立净空（防止在课桌/低梁/楼梯底下强制起立穿模）
+   */
+  canStandUp(x, y, z, radius = RADIUS) {
+    const ceil = this.ceilingAt(x, z, y, STAND_HEAD + 0.25);
+    if (ceil !== null && ceil < y + STAND_HEAD + 0.08) return false;
+    return !this.blocked(x, y, z, STAND_HEAD, radius);
+  }
+
+  /**
+   * 返回脚下真实地面材质（供不同材质脚步声与黄铜弹壳弹跳音区分）
+   */
+  surfaceRoleAt(x, z, y) {
+    if (isInWaterXZ(x, z) && y < WATER_Y - 0.12) return 'water';
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return 'stone';
+    let bestY = -Infinity;
+    let bestRole = 'stone';
+    const floors = bucket.floor;
+    for (let i = 0; i < floors.length; i++) {
+      const f = floors[i];
+      if (f.lo > y + STEP_HEIGHT || f.hi < y - 0.65) continue;
+      const fy = atXZ(f, x, z);
+      if (fy !== null && fy <= y + STEP_HEIGHT + 1e-4 && fy >= y - 0.65 && fy > bestY) {
+        bestY = fy;
+        bestRole = f.role || 'stone';
+      }
+    }
+    return bestRole;
+  }
+
   blocked(x, y, z, headHeight = STAND_HEAD, radius = RADIUS) {
     const bucket = this._cellAt(x, z);
     if (!bucket) return false; // Allow exploring beyond plinth & high altitude / space
@@ -784,12 +849,16 @@ export class CampusCollider {
       }
     }
 
-    const inWater = isInWaterXZ(pos.x, pos.z) && pos.y < WATER_Y - 0.15;
     const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -2.6);
+    const waterZone = isInWaterXZ(pos.x, pos.z);
     const waterBed = isInLianLakeXZ(pos.x, pos.z) ? LIAN_LAKE_BOUNDS.bedY : POND_BOUNDS.bedY;
-    const groundY = supportY !== null ? supportY : isInWaterXZ(pos.x, pos.z) ? waterBed : -0.78;
-    const grounded = pos.y <= groundY + 0.06;
-    return { grounded, groundY, inWater };
+    const groundY = supportY !== null ? supportY : waterZone ? waterBed : -0.78;
+    const waterDepth = waterZone ? Math.max(0, WATER_Y - groundY) : 0;
+    const inWater = waterZone && pos.y < WATER_Y - 0.10 && waterDepth > 0.14;
+    const swimming = inWater && waterDepth > 1.05 && pos.y < WATER_Y - 0.35;
+    const grounded = !swimming && pos.y <= groundY + 0.06;
+    const surface = inWater ? 'water' : this.surfaceRoleAt(pos.x, pos.z, pos.y);
+    return { grounded, groundY, inWater, swimming, waterDepth, surface };
   }
 
   /**

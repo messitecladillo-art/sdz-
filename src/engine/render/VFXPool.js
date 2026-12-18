@@ -5,17 +5,74 @@ const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _zAxis = new THREE.Vector3(0, 0, 1);
 const _dir = new THREE.Vector3();
 const _col = new THREE.Color();
 const _euler = new THREE.Euler();
+const _spinQuat = new THREE.Quaternion();
+const _down = new THREE.Vector3(0, -1, 0);
+const _rayOrigin = new THREE.Vector3();
+const _rayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+
+function createBulletDecalTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 64, 64);
+
+  // Outer dust / scorch halo
+  const halo = ctx.createRadialGradient(32, 32, 6, 32, 32, 30);
+  halo.addColorStop(0, 'rgba(18, 16, 14, 0.92)');
+  halo.addColorStop(0.32, 'rgba(34, 30, 26, 0.78)');
+  halo.addColorStop(0.62, 'rgba(72, 66, 58, 0.34)');
+  halo.addColorStop(1, 'rgba(72, 66, 58, 0.0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(32, 32, 30, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Jagged radial stress cracks around impact crater
+  ctx.strokeStyle = 'rgba(20, 18, 16, 0.62)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + (i % 2) * 0.18;
+    const r1 = 8 + (i % 3) * 2;
+    const r2 = 17 + (i % 4) * 3.5;
+    ctx.beginPath();
+    ctx.moveTo(32 + Math.cos(a) * r1, 32 + Math.sin(a) * r1);
+    ctx.lineTo(32 + Math.cos(a + 0.08) * r2, 32 + Math.sin(a + 0.08) * r2);
+    ctx.stroke();
+  }
+
+  // Deep dark core bullet hole + faint metallic/mineral inner bevel
+  ctx.fillStyle = '#070606';
+  ctx.beginPath();
+  ctx.arc(32, 32, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(215, 200, 178, 0.42)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(32, 32, 9.6, -0.6, 1.4);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 /**
- * SDZGTA V2.0 全特效单 Draw-Call 环形实例池（零运行时 GC 分配，战斗激战 60FPS 零掉帧）：
+ * SDZGTA V3.1 全特效单 Draw-Call 环形实例池（零运行时 GC 分配，战斗激战高帧零掉帧）：
  * - 曳光弹道束 (128)
- * - 命中电弧/石屑/水花/跳壳黄铜弹壳粒子 (288)
+ * - 命中电弧/石屑/水花/爆炸火花粒子 (288)
+ * - 物理黄铜/12ga 霰弹壳地面真实碰撞弹跳实例池 (96，触地联动材质金属叮当声！)
+ * - 世界空间墙面/立柱/地面弹孔贴花环形池 (128，单 Draw Call 留存实战弹痕！)
  * - 零血腥合规「体素数字解构」发光方块群 (320)
  * - 写实梦核「散落发光考卷纸页 / 金色时钟碎片」粒子群 (160)
- * - 体积战术烟雾云球（支持白灰烟雾弹 & 三角洲绿烟撤离信号！）(64)
+ * - 体积战术烟雾云球（白灰烟雾弹 & 三角洲绿烟撤离信号）(64)
  */
 export class VFXPool {
   constructor(scene) {
@@ -30,7 +87,7 @@ export class VFXPool {
     this.tracerItems = [];
     scene.add(this.tracers);
 
-    // 2. Impact sparks / debris / water splash / brass ejected casings
+    // 2. Impact sparks / debris / water splash
     const sparkGeo = new THREE.BoxGeometry(0.085, 0.085, 0.085);
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.sparks = new THREE.InstancedMesh(sparkGeo, sparkMat, 288);
@@ -39,7 +96,44 @@ export class VFXPool {
     this.sparkItems = [];
     scene.add(this.sparks);
 
-    // 3. Digital Voxel Deconstruction (Zero-Gore Compliance Elimination Effect!)
+    // 3. Real 3D Cylindrical Brass / 12ga Shotgun Shell Casings with Ground Bounce & Audio!
+    const shellGeo = new THREE.CylinderGeometry(0.0055, 0.0062, 0.044, 8);
+    shellGeo.rotateZ(Math.PI / 2);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.24,
+      metalness: 0.88,
+      emissive: 0x3b2808,
+      emissiveIntensity: 0.25,
+    });
+    this.shells = new THREE.InstancedMesh(shellGeo, shellMat, 96);
+    this.shells.frustumCulled = false;
+    this.shells.count = 0;
+    this.shellItems = [];
+    scene.add(this.shells);
+
+    // 4. Persistent Bullet Impact Decals (single Draw Call ring buffer on walls/pillars/floors!)
+    const decalGeo = new THREE.PlaneGeometry(0.115, 0.115);
+    const decalTex = createBulletDecalTexture();
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: decalTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      side: THREE.DoubleSide,
+    });
+    this.decals = new THREE.InstancedMesh(decalGeo, decalMat, 128);
+    this.decals.frustumCulled = false;
+    this.decals.count = 0;
+    this.decalItems = [];
+    this.decalDirty = false;
+    scene.add(this.decals);
+
+    // 5. Digital Voxel Deconstruction (Zero-Gore Compliance Elimination Effect!)
     const voxelGeo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
     const voxelMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -54,7 +148,7 @@ export class VFXPool {
     this.voxelItems = [];
     scene.add(this.voxels);
 
-    // 4. Dreamcore Fluttering Exam-Paper Pages (飘散发光高三考卷/纸页粒子 — 写实梦核标志性淘汰解构！)
+    // 6. Dreamcore Fluttering Exam-Paper Pages
     const paperGeo = new THREE.BoxGeometry(0.24, 0.008, 0.34);
     const paperMat = new THREE.MeshStandardMaterial({
       color: 0xfefcf5,
@@ -68,7 +162,7 @@ export class VFXPool {
     this.paperItems = [];
     scene.add(this.papers);
 
-    // 5. Volumetric tactical smoke spheres (white-grey smoke grenade + emerald extraction signal smoke!)
+    // 7. Volumetric tactical smoke spheres
     const smokeGeo = new THREE.IcosahedronGeometry(1.0, 1);
     const smokeMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -94,20 +188,63 @@ export class VFXPool {
     this.flashTimer = 0.045;
   }
 
-  spawnShellCasing(pos, rightVec) {
-    if (this.sparkItems.length >= 288) this.sparkItems.shift();
-    this.sparkItems.push({
+  /**
+   * 抛出真实 3D 圆柱黄铜/霰弹壳，自动下落并在真实地形表面弹跳 2-3 次并发声！
+   */
+  spawnShellCasing(pos, rightVec, weaponId = 'qbz191', groundHintY = null, surface = 'stone') {
+    if (this.shellItems.length >= 96) this.shellItems.shift();
+    const isShotgun = weaponId === 's12k';
+    const isSniper = weaponId === 'awm';
+    const isSmg = weaponId === 'mp5k';
+    const sx = isSniper ? 1.55 : isShotgun ? 1.38 : isSmg ? 0.68 : 1.05;
+    const sr = isShotgun ? 1.65 : isSniper ? 1.18 : isSmg ? 0.85 : 1.0;
+    this.shellItems.push({
       x: pos.x,
       y: pos.y,
       z: pos.z,
-      vx: rightVec.x * (1.8 + Math.random() * 0.9) + (Math.random() - 0.5) * 0.4,
-      vy: 1.5 + Math.random() * 0.8,
-      vz: rightVec.z * (1.8 + Math.random() * 0.9) + (Math.random() - 0.5) * 0.4,
-      scale: 0.48,
-      color: 0xe6b84c,
-      life: 0.72,
-      maxLife: 0.72,
+      vx: rightVec.x * (1.85 + Math.random() * 0.95) + (Math.random() - 0.5) * 0.45,
+      vy: 1.55 + Math.random() * 0.85,
+      vz: rightVec.z * (1.85 + Math.random() * 0.95) + (Math.random() - 0.5) * 0.45,
+      rx: Math.random() * 6.28,
+      ry: Math.random() * 6.28,
+      rz: Math.random() * 6.28,
+      wx: 12 + Math.random() * 14,
+      wy: 9 + Math.random() * 11,
+      wz: 14 + Math.random() * 16,
+      sx,
+      sr,
+      color: isShotgun ? 0xc9352b : isSniper ? 0xf2c95c : 0xe5b848,
+      isShotgun,
+      groundY: typeof groundHintY === 'number' ? groundHintY : null,
+      surface,
+      bounces: 0,
+      life: 4.2,
+      maxLife: 4.2,
     });
+  }
+
+  /**
+   * 墙面/石柱/地板持久化弹孔贴花（单 Draw Call 128 槽环形缓冲，自动跳过水面）
+   */
+  spawnBulletDecal(pos, normal, role = 'stone', caliberScale = 1.0) {
+    if (!normal || role === 'water') return;
+    if (this.decalItems.length >= 128) this.decalItems.shift();
+    _dir.copy(normal).normalize();
+    _quat.setFromUnitVectors(_zAxis, _dir);
+    _spinQuat.setFromAxisAngle(_zAxis, Math.random() * Math.PI * 2);
+    _quat.multiply(_spinQuat);
+    const s = (0.78 + Math.random() * 0.42) * caliberScale;
+    const color =
+      role === 'metal' || role === 'armor' ? 0xd9dee4 :
+      role === 'wood' ? 0xcbb092 :
+      role === 'grass' ? 0x6c6048 : 0xffffff;
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(pos.x + _dir.x * 0.009, pos.y + _dir.y * 0.009, pos.z + _dir.z * 0.009),
+      _quat.clone(),
+      new THREE.Vector3(s, s, 1)
+    );
+    this.decalItems.push({ matrix: m, color });
+    this.decalDirty = true;
   }
 
   spawnTracer(from, to, colorHex = 0xffe49e) {
@@ -121,7 +258,10 @@ export class VFXPool {
     });
   }
 
-  spawnImpact(pos, normal, role = 'stone') {
+  spawnImpact(pos, normal, role = 'stone', decalScale = 1.0) {
+    if (role !== 'shield' && role !== 'armor' && role !== 'water') {
+      this.spawnBulletDecal(pos, normal, role, decalScale);
+    }
     const color =
       role === 'water' ? 0xcceeff :
       role === 'metal' || role === 'armor' ? 0xffbb33 :
@@ -187,7 +327,6 @@ export class VFXPool {
         maxLife: 1.6,
       });
     }
-    // Dreamcore fluttering exam paper pages rising in a spiral breeze
     for (let i = 0; i < 16; i++) {
       if (this.paperItems.length >= 160) this.paperItems.shift();
       const a = Math.random() * Math.PI * 2;
@@ -235,12 +374,13 @@ export class VFXPool {
     return false;
   }
 
-  update(dt) {
+  update(dt, collider = null, audio = null) {
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
       if (this.flashTimer <= 0) this.flashLight.intensity = 0;
     }
 
+    // 1. Tracers
     let tc = 0;
     for (let i = this.tracerItems.length - 1; i >= 0; i--) {
       const t = this.tracerItems[i];
@@ -250,7 +390,7 @@ export class VFXPool {
       const len = Math.max(0.2, Math.min(18, _dir.length()));
       _dir.normalize();
       _pos.set((t.ax + t.bx) * 0.5, (t.ay + t.by) * 0.5, (t.az + t.bz) * 0.5);
-      _quat.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _dir);
+      _quat.setFromUnitVectors(_zAxis, _dir);
       const fade = t.life / t.maxLife;
       _scale.set(fade, fade, len);
       _m4.compose(_pos, _quat, _scale);
@@ -264,6 +404,7 @@ export class VFXPool {
       if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true;
     }
 
+    // 2. Sparks & Debris
     let sc = 0;
     for (let i = this.sparkItems.length - 1; i >= 0; i--) {
       const p = this.sparkItems[i];
@@ -288,6 +429,85 @@ export class VFXPool {
       if (this.sparks.instanceColor) this.sparks.instanceColor.needsUpdate = true;
     }
 
+    // 3. Physical Brass & 12ga Shell Casings with Real Ground Collision Bounce + Audio!
+    let shc = 0;
+    for (let i = this.shellItems.length - 1; i >= 0; i--) {
+      const s = this.shellItems[i];
+      s.life -= dt;
+      if (s.life <= 0) { this.shellItems.splice(i, 1); continue; }
+
+      if (s.bounces < 3) {
+        s.vy -= 11.2 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.z += s.vz * dt;
+        s.rx += s.wx * dt;
+        s.ry += s.wy * dt;
+        s.rz += s.wz * dt;
+
+        // Lazily resolve real floor elevation under falling shell once via fast vertical raycast
+        if (s.groundY === null && collider) {
+          _rayOrigin.set(s.x, s.y + 0.2, s.z);
+          const hit = collider.raycastWorld(_rayOrigin, _down, 4.5, _rayHit);
+          if (hit) {
+            s.groundY = hit.point.y + 0.008;
+            s.surface = hit.role || 'stone';
+          } else {
+            s.groundY = s.y - 1.55;
+          }
+        }
+        const floorY = s.groundY !== null ? s.groundY : -100;
+        if (s.y <= floorY && s.vy < 0) {
+          s.y = floorY;
+          const impactSpeed = Math.abs(s.vy);
+          s.bounces++;
+          if (s.bounces <= 2 && impactSpeed > 0.65) {
+            audio?.playShellBounce(s.surface, Math.min(1.0, impactSpeed / 4.2), s.isShotgun);
+          }
+          if (s.bounces >= 3 || impactSpeed < 0.6) {
+            s.vx = 0; s.vy = 0; s.vz = 0;
+            s.wx = 0; s.wy = 0; s.wz = 0;
+            s.rx = 0; s.rz = 0; // lie flat on the floor
+            s.bounces = 3;
+          } else {
+            s.vy = impactSpeed * (s.surface === 'grass' ? 0.24 : 0.44);
+            s.vx = s.vx * 0.56 + (Math.random() - 0.5) * 0.45;
+            s.vz = s.vz * 0.56 + (Math.random() - 0.5) * 0.45;
+            s.wx *= 0.55; s.wy *= 0.55; s.wz *= 0.55;
+          }
+        }
+      }
+
+      const fade = s.life < 0.6 ? s.life / 0.6 : 1.0;
+      _pos.set(s.x, s.y, s.z);
+      _euler.set(s.rx, s.ry, s.rz);
+      _quat.setFromEuler(_euler);
+      _scale.set(s.sx * fade, s.sr * fade, s.sr * fade);
+      _m4.compose(_pos, _quat, _scale);
+      this.shells.setMatrixAt(shc, _m4);
+      this.shells.setColorAt(shc, _col.setHex(s.color));
+      shc++;
+    }
+    this.shells.count = shc;
+    if (shc > 0) {
+      this.shells.instanceMatrix.needsUpdate = true;
+      if (this.shells.instanceColor) this.shells.instanceColor.needsUpdate = true;
+    }
+
+    // 4. Persistent World Bullet Decals (only upload when new decal hits!)
+    if (this.decalDirty) {
+      const dc = this.decalItems.length;
+      for (let i = 0; i < dc; i++) {
+        this.decals.setMatrixAt(i, this.decalItems[i].matrix);
+        this.decals.setColorAt(i, _col.setHex(this.decalItems[i].color));
+      }
+      this.decals.count = dc;
+      this.decals.instanceMatrix.needsUpdate = true;
+      if (this.decals.instanceColor) this.decals.instanceColor.needsUpdate = true;
+      this.decalDirty = false;
+    }
+
+    // 5. Voxels
     let vc = 0;
     for (let i = this.voxelItems.length - 1; i >= 0; i--) {
       const v = this.voxelItems[i];
@@ -314,13 +534,13 @@ export class VFXPool {
       if (this.voxels.instanceColor) this.voxels.instanceColor.needsUpdate = true;
     }
 
-    // Dreamcore fluttering exam paper pages
+    // 6. Dreamcore fluttering exam paper pages
     let pc = 0;
     for (let i = this.paperItems.length - 1; i >= 0; i--) {
       const p = this.paperItems[i];
       p.life -= dt;
       if (p.life <= 0) { this.paperItems.splice(i, 1); continue; }
-      p.vy -= 0.75 * dt; // Gentle paper glide
+      p.vy -= 0.75 * dt;
       p.x += (p.vx + Math.sin(p.life * 5 + i) * 0.45) * dt;
       p.y += p.vy * dt;
       p.z += (p.vz + Math.cos(p.life * 4.2 + i) * 0.45) * dt;
@@ -343,21 +563,21 @@ export class VFXPool {
       if (this.papers.instanceColor) this.papers.instanceColor.needsUpdate = true;
     }
 
+    // 7. Volumetric Smoke
     let smc = 0;
     for (let i = this.smokeItems.length - 1; i >= 0; i--) {
       const s = this.smokeItems[i];
       s.life -= dt;
       if (s.life <= 0) { this.smokeItems.splice(i, 1); continue; }
-      const age = s.maxLife - s.life;
-      const grow = Math.min(1, age * 1.4);
-      const shrink = Math.min(1, s.life * 0.5);
-      const r = s.baseRadius * grow * shrink;
-      _pos.set(s.x, s.y + age * 0.08, s.z);
+      const age = 1 - s.life / s.maxLife;
+      const grow = Math.min(1, age * 6) * Math.min(1, s.life * 0.4);
+      const r = s.baseRadius * (0.45 + grow * 0.9);
+      _pos.set(s.x, s.y + age * 0.8, s.z);
       _quat.identity();
-      _scale.set(r, r * 0.85, r);
+      _scale.set(r, r * 0.78, r);
       _m4.compose(_pos, _quat, _scale);
       this.smokes.setMatrixAt(smc, _m4);
-      this.smokes.setColorAt(smc, _col.setHex(s.color || 0xd8dfe3));
+      this.smokes.setColorAt(smc, _col.setHex(s.color));
       smc++;
     }
     this.smokes.count = smc;
