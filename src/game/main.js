@@ -464,7 +464,7 @@ function renderLootDrawer() {
     cell.className = `loot-cell r-${it.rarity}`;
     cell.style.opacity = it.taken ? '0.32' : '1';
     cell.disabled = it.taken;
-    cell.innerHTML = `<strong>${it.name}</strong><span class="loot-val">₩${it.value.toLocaleString()}</span><span style="color:#9cb0c4;font-size:10px;">${it.taken ? '已入安全箱' : '点击收取'}</span>`;
+    cell.innerHTML = `<strong>${it.name}</strong><span class="loot-val">₩${it.value.toLocaleString()}</span><span class="loot-hint">${it.taken ? '已入安全箱' : '点击收取'}</span>`;
     cell.onclick = () => {
       const taken = director.takeLootItem(activeLootBox, idx);
       if (taken) {
@@ -849,55 +849,92 @@ function drawCompass() {
   const w = compassCanvas.width, h = compassCanvas.height;
   compassCtx.clearRect(0, 0, w, h);
 
-  // Heading in degrees (0 = North/-Z, 90 = East/+X, 180 = South/+Z, 270 = West/-X)
+  // V3.3 Nano Banana Brass Astrolabe Curved Compass in Claude Serif (tracks ui_compass_arch.webp curve!)
   const headingDeg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
-  const pxPerDeg = 2.6;
-  const labels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+  const pxPerDeg = 2.85;
+  const labels = {
+    0: '北 N', 45: '东北', 90: '东 E', 135: '东南',
+    180: '南 S', 225: '西南', 270: '西 W', 315: '西北',
+  };
+  const arcY = (x) => {
+    const nx = (x - w * 0.5) / (w * 0.5);
+    return h * (0.202 + 0.635 * nx * nx);
+  };
+  const arcSlopeAngle = (x) => {
+    const nx = (x - w * 0.5) / (w * 0.5);
+    const dydx = h * 1.27 * nx / (w * 0.5);
+    return Math.atan(dydx);
+  };
+  const edgeAlpha = (x) => {
+    const d = Math.abs(x - w * 0.5) / (w * 0.5);
+    if (d > 0.78) return 0;
+    return Math.max(0, Math.min(1, 1 - Math.pow(d / 0.78, 2.6)));
+  };
 
-  compassCtx.font = 'bold 10px monospace';
+  compassCtx.save();
+  compassCtx.shadowColor = 'rgba(12, 9, 6, 0.96)';
+  compassCtx.shadowBlur = 4;
   compassCtx.textAlign = 'center';
+  compassCtx.textBaseline = 'middle';
 
   const startDeg = Math.floor(headingDeg - w / (2 * pxPerDeg));
   const endDeg = Math.ceil(headingDeg + w / (2 * pxPerDeg));
   for (let d = startDeg; d <= endDeg; d++) {
-    if (d % 5 !== 0) continue;
+    if (d % 15 !== 0) continue;
     const norm = ((d % 360) + 360) % 360;
     const x = w * 0.5 + (d - headingDeg) * pxPerDeg;
-    const major = norm % 15 === 0;
-    compassCtx.fillStyle = labels[norm] ? '#f2c47e' : major ? 'rgba(243,238,226,0.68)' : 'rgba(124,226,236,0.28)';
-    compassCtx.fillRect(x - 0.5, major ? 15 : 19, 1, major ? 10 : 6);
-    if (labels[norm]) {
-      compassCtx.fillText(labels[norm], x, 13);
+    const ea = edgeAlpha(x);
+    if (ea < 0.08) continue;
+    // Keep clean breathing room around the central ornate brass diamond needle
+    const distCenter = Math.abs(x - w * 0.5);
+    if (distCenter < 14) continue;
+
+    const y = arcY(x);
+    const ang = arcSlopeAngle(x);
+    const isCard = Boolean(labels[norm]);
+    compassCtx.save();
+    compassCtx.translate(x, y);
+    compassCtx.rotate(ang);
+    compassCtx.globalAlpha = ea;
+    if (isCard) {
+      compassCtx.font = '700 11.5px "Claude Serif", Georgia, serif';
+      compassCtx.fillStyle = norm % 90 === 0 ? '#F4CD88' : '#F8F2E6';
+      compassCtx.fillText(labels[norm], 0, -1);
     } else if (norm % 30 === 0) {
-      compassCtx.fillStyle = 'rgba(220,235,248,0.68)';
-      compassCtx.fillText(String(norm), x, 13);
+      compassCtx.font = 'italic 9.5px "Claude Serif", Georgia, serif';
+      compassCtx.fillStyle = 'rgba(246, 239, 227, 0.84)';
+      compassCtx.fillText(`${norm}°`, 0, -1);
     }
+    compassCtx.restore();
   }
 
   const drawMarker = (wx, wz, color, symbol) => {
     const ang = Math.atan2(wx - player.pos.x, -(wz - player.pos.z)) * (180 / Math.PI);
     let diff = ((ang - headingDeg + 540) % 360) - 180;
-    if (Math.abs(diff) > 72) return;
+    if (Math.abs(diff) > 58) return;
     const x = w * 0.5 + diff * pxPerDeg;
+    const ea = edgeAlpha(x);
+    if (ea < 0.08) return;
+    compassCtx.globalAlpha = ea;
     compassCtx.fillStyle = color;
-    compassCtx.font = 'bold 11px sans-serif';
-    compassCtx.fillText(symbol, x, 24);
+    compassCtx.font = '700 11px "Claude Serif", serif';
+    compassCtx.fillText(symbol, x, arcY(x) + 17);
   };
 
-  // Directional acoustic sound blips (gunfire chevrons!)
   if (director) {
     for (const se of director.soundEvents) {
-      drawMarker(se.x, se.z, se.kind === 'fire' ? '#ff5c38' : '#38e8ff', '▲');
+      drawMarker(se.x, se.z, se.kind === 'fire' ? '#D95D39' : '#E5B26B', '▲');
     }
     if (director.mode === 'hazard') {
-      for (const ez of director.extractionZones) drawMarker(ez.pos.x, ez.pos.z, '#38f2a8', '✦');
+      for (const ez of director.extractionZones) drawMarker(ez.pos.x, ez.pos.z, '#73D2A2', '✦');
     } else if (director.mode === 'havoc') {
       for (const sec of director.sectors) {
-        const col = sec.owner === 'alpha' ? '#38e8ff' : sec.owner === 'bravo' ? '#ff4e38' : '#f8fafc';
+        const col = sec.owner === 'alpha' ? '#8BD4C6' : sec.owner === 'bravo' ? '#D95D39' : '#F4EFE6';
         drawMarker(sec.pos.x, sec.pos.z, col, sec.code);
       }
     }
   }
+  compassCtx.restore();
 }
 
 const fullMapCanvas = $('fullMapCanvas');
@@ -1813,7 +1850,7 @@ function updateHUD(stats) {
   const op = DREAMCORE_OPERATORS[player.operatorId];
   $('hudOperatorName').textContent = op.shortName;
   $('hudSkillStatus').innerHTML = player.skillCd > 0
-    ? `<span style="color:var(--amber)">${player.skillCd.toFixed(0)}s 充能</span>`
+    ? `<span class="skill-cd">${player.skillCd.toFixed(0)}s 充能</span>`
     : `<span class="skill-key">X</span> ${op.skillName.slice(0, 4)}就绪`;
 
   if (player.vehicle) {
@@ -2142,9 +2179,22 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.2)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.3)
   window.__SDZGTA__ = {
-    version: '3.2.0',
+    version: '3.3.0',
+    setSplashVisible: (flag) => {
+      const sp = $('splash');
+      if (!sp) return;
+      if (flag) {
+        sp.style.display = 'flex';
+        sp.classList.remove('hidden');
+        $('splashBar').style.width = '78%';
+      } else {
+        sp.classList.add('hidden');
+        sp.style.display = 'none';
+      }
+    },
+    toggleModal: (id) => toggleModal(id),
     gpuRenderer,
     isSoftwareGpu,
     isMobile,
@@ -2336,7 +2386,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.2.0',
+      version: '3.3.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),

@@ -3,283 +3,349 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#10151c" />
+  <meta name="theme-color" content="#efe6d6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23121820' stroke='%23f2c47e' stroke-width='2'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='15' font-family='monospace' font-weight='bold' fill='%237ce2ec'%3E013%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V3.2 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V3.3 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
+    /* ===================================================================== */
+    /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
+    /* ===================================================================== */
+    @font-face {
+      font-family: "Claude Serif";
+      src: url("/assets/fonts/claude-serif-sc.ttf") format("truetype");
+      font-weight: 300 900;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Claude Serif";
+      src: url("/assets/fonts/claude-serif-latin.woff2") format("woff2");
+      font-weight: 300 900;
+      font-style: normal;
+      font-display: swap;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+    }
+    @font-face {
+      font-family: "Claude Serif";
+      src: url("/assets/fonts/claude-serif-latin-italic.woff2") format("woff2");
+      font-weight: 300 900;
+      font-style: italic;
+      font-display: swap;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+    }
+    @font-face {
+      font-family: "Claude Sans";
+      src: url("/assets/fonts/claude-sans-sc.ttf") format("truetype");
+      font-weight: 300 800;
+      font-style: normal;
+      font-display: swap;
+    }
+
     :root {
-      --bg: #0e1318;
-      --dc-glass: rgba(15, 20, 25, 0.74);
-      --dc-glass-deep: rgba(11, 15, 20, 0.92);
-      --dc-scan: repeating-linear-gradient(
-        0deg,
-        rgba(243, 238, 226, 0.032) 0px,
-        rgba(243, 238, 226, 0.032) 1px,
-        transparent 1px,
-        transparent 3px
-      );
-      --dc-border: rgba(242, 196, 126, 0.30);
-      --dc-border-cyan: rgba(124, 226, 236, 0.36);
-      --dc-hairline: rgba(243, 238, 226, 0.14);
-      --accent: #7ce2ec;         /* 1998 CRT Phosphor Cyan */
-      --amber: #f2c47e;          /* 16:40 Liminal Golden-Apricot Sunlight */
-      --rec: #ef6d54;            /* VHS Camcorder Vermilion REC */
-      --danger: #f05a46;
-      --green: #73e6b3;          /* VFD Phosphor Mint */
-      --gold: #f5d07a;
-      --red-loot: #f24f68;
-      --purple-loot: #c084fc;
-      --text: #f3eee2;           /* Nostalgic Warm Archival Chalk-Ivory */
-      --muted: #a6b2bd;
-      --mono: "Cascadia Mono", "Consolas", "Courier New", monospace;
-      --serif: "Songti SC", "STSong", "NSimSun", "SimSun", Georgia, serif;
-      --sans: "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      --paper: #f5efe4;
+      --paper-warm: #efe5d4;
+      --paper-kraft: #e4d4b9;
+      --ink: #1f1b17;
+      --ink-soft: #594f43;
+      --ink-faint: rgba(54, 46, 38, 0.24);
+      --ivory: #f8f2e6;
+      --terra: #c96442;         /* Claude Signature Warm Terracotta */
+      --seal: #c8462d;          /* Carved Cinnabar Archival Seal */
+      --sage: #3f7c58;          /* Botanical Ink Sage */
+      --amber: #d48c3b;         /* 16:40 Sunset Apricot */
+      --gold: #b57b24;
+      --red-loot: #bf3447;
+      --purple-loot: #7b4ca8;
+      --blue-loot: #2c6d8e;
+      --sky-shadow: 0 1px 4px rgba(18, 14, 10, 0.92), 0 0 14px rgba(18, 14, 10, 0.52);
+      --claude-serif: "Claude Serif", "Source Serif 4", "Noto Serif SC", Georgia, "Times New Roman", serif;
+      --claude-sans: "Claude Sans", "Noto Sans SC", system-ui, -apple-system, sans-serif;
     }
 
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     [hidden] { display: none !important; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-      background: var(--bg); color: var(--text);
-      font-family: var(--sans);
+      background: #181512; color: var(--ivory);
+      font-family: var(--claude-serif);
       touch-action: none;
     }
     #view { display: block; width: 100%; height: 100%; outline: none; }
 
-    /* Subtle Liminal 16:40 Camcorder Viewfinder Corners (Zero Center Occlusion!) */
-    .dc-frame {
-      position: fixed; inset: 10px; pointer-events: none; z-index: 15;
-    }
+    /* Delicate hand-inked camcorder L-marks at outer corners (frameless, zero box!) */
+    .dc-frame { position: fixed; inset: 12px; pointer-events: none; z-index: 15; }
     .dc-frame::before, .dc-frame::after {
-      content: ""; position: absolute; width: 18px; height: 18px;
-      border-color: rgba(242, 196, 126, 0.34); border-style: solid;
+      content: ""; position: absolute; width: 22px; height: 22px;
+      border-color: rgba(248, 242, 230, 0.42); border-style: solid;
     }
     .dc-frame::before { top: 0; left: 0; border-width: 1.5px 0 0 1.5px; }
     .dc-frame::after { bottom: 0; right: 0; border-width: 0 1.5px 1.5px 0; }
 
-    /* Shared Dreamcore Archival CRT Panel Base (ZERO bubbly web pills!) */
-    .dc-panel {
-      position: relative;
-      background: var(--dc-scan), linear-gradient(155deg, rgba(20, 26, 33, 0.80), rgba(12, 16, 21, 0.72));
-      backdrop-filter: blur(10px) saturate(1.1);
-      -webkit-backdrop-filter: blur(10px) saturate(1.1);
-      border: 1px solid var(--dc-border);
-      box-shadow:
-        inset 0 1px 0 rgba(243, 238, 226, 0.12),
-        inset 0 0 18px rgba(124, 226, 236, 0.04),
-        0 8px 26px rgba(4, 7, 11, 0.45);
-      border-radius: 2px;
-    }
-    .dc-panel::before, .dc-panel::after {
-      content: ""; position: absolute; width: 7px; height: 7px; pointer-events: none;
-      border-color: var(--amber); border-style: solid; opacity: 0.78;
-    }
-    .dc-panel::before { top: -1px; left: -1px; border-width: 1.5px 0 0 1.5px; }
-    .dc-panel::after { bottom: -1px; right: -1px; border-width: 0 1.5px 1.5px 0; }
-
     @keyframes recPulse {
-      0%, 100% { opacity: 1; box-shadow: 0 0 8px rgba(239, 109, 84, 0.9); }
-      50% { opacity: 0.32; box-shadow: 0 0 2px rgba(239, 109, 84, 0.25); }
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.84); }
+    }
+    @keyframes voiceBarPulse {
+      0%, 100% { transform: scaleY(0.28); }
+      50% { transform: scaleY(1.0); }
     }
 
-    /* Splash Loader — Liminal 16:40 VHS Tape Boot Screen */
+    /* ===================================================================== */
+    /* ZONE 1: Splash Boot — Anthropic Claude Warm Parchment Light-Table     */
+    /* ===================================================================== */
     #splash {
       position: fixed; inset: 0; z-index: 90;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       background:
-        var(--dc-scan),
-        radial-gradient(ellipse at 50% 34%, rgba(56, 78, 98, 0.45) 0%, rgba(14, 18, 24, 0.98) 72%);
-      padding: 20px; transition: opacity 0.35s ease;
+        radial-gradient(ellipse at 50% 42%, #f6f0e4 0%, #e7dac4 56%, #c8b69b 100%);
+      padding: 24px; transition: opacity 0.4s ease;
+      color: var(--ink);
     }
     #splash.hidden { opacity: 0; pointer-events: none; }
-    .splash-badge {
-      font-family: var(--mono); font-size: 11px; letter-spacing: 2.2px; color: var(--amber);
-      border: 1px solid var(--dc-border); padding: 4px 14px; border-radius: 2px;
-      background: rgba(242, 196, 126, 0.08); margin-bottom: 12px;
+    .splash-folio {
+      font-family: var(--claude-serif); font-style: italic; font-size: 12.5px;
+      letter-spacing: 3px; color: var(--terra); margin-bottom: 10px;
     }
-    .splash-title {
-      font-family: var(--serif); font-size: clamp(30px, 5.2vw, 52px); font-weight: 700;
-      letter-spacing: 8px; margin: 0 0 8px; color: var(--text);
-      text-shadow: 0 0 24px rgba(124, 226, 236, 0.28), 2px 0 0 rgba(239, 109, 84, 0.22);
+    .splash-emblem {
+      width: min(680px, 88vw); height: auto; display: block;
+      filter: drop-shadow(0 6px 18px rgba(48, 34, 20, 0.14));
+      margin-bottom: 10px;
     }
     .splash-sub {
-      color: var(--muted); font-size: 12.5px; text-align: center; max-width: 640px;
-      margin-bottom: 22px; line-height: 1.65;
+      color: var(--ink-soft); font-family: var(--claude-serif); font-size: 14px;
+      text-align: center; max-width: 640px; margin-bottom: 24px; line-height: 1.85;
+      letter-spacing: 0.4px;
     }
     .progress-wrap {
-      width: min(460px, 86vw); height: 6px; background: rgba(243, 238, 226, 0.09);
-      border: 1px solid var(--dc-hairline); overflow: hidden;
+      position: relative; width: min(440px, 82vw); height: 14px;
+      background: rgba(54, 46, 38, 0.10);
+      clip-path: polygon(0% 56%, 4% 26%, 22% 18%, 54% 24%, 82% 16%, 97% 32%, 100% 54%, 95% 78%, 68% 86%, 32% 80%, 6% 84%);
+      overflow: hidden;
     }
     .progress-fill {
-      width: 4%; height: 100%;
-      background: linear-gradient(90deg, var(--amber), var(--accent), var(--green));
-      transition: width 0.2s ease;
+      width: 6%; height: 100%;
+      background: linear-gradient(90deg, var(--ink) 0%, var(--terra) 68%, var(--amber) 100%);
+      transition: width 0.22s ease;
     }
-    #splashMsg { margin-top: 10px; font-family: var(--mono); font-size: 11.5px; color: #c9d5df; }
+    #splashMsg {
+      margin-top: 12px; font-family: var(--claude-serif); font-style: italic;
+      font-size: 13px; color: var(--ink-soft); letter-spacing: 0.5px;
+    }
 
     /* ===================================================================== */
-    /* Panel 3 (Top-Left) & Panel 4 (Top-Right): VHS Broadcast + CRT Ribbon  */
+    /* ZONE 2 (Top-Left Frameless Optical Seal) & ZONE 4 (Top-Right Tabs)    */
     /* ===================================================================== */
     .hud-top {
       position: fixed;
       top: max(12px, env(safe-area-inset-top));
-      left: max(14px, env(safe-area-inset-left));
-      right: max(14px, env(safe-area-inset-right));
-      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      left: max(18px, env(safe-area-inset-left));
+      right: max(18px, env(safe-area-inset-right));
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
       pointer-events: none; z-index: 20;
     }
+
+    /* 100% Frameless Floating Archival Optical Watermark (ZERO box!) */
     .hud-tape-stamp {
       pointer-events: auto;
-      display: flex; align-items: center; gap: 9px;
-      padding: 6px 12px;
-      font-size: 12px;
-      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+      display: flex; align-items: center; gap: 11px;
+      background: none; border: none; box-shadow: none; padding: 2px 0;
     }
     .rec-chip {
-      display: inline-flex; align-items: center; gap: 5px;
-      font-family: var(--mono); font-size: 10.5px; font-weight: 700;
-      color: var(--amber); letter-spacing: 0.8px;
-      padding-right: 8px; border-right: 1px solid var(--dc-hairline);
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--claude-serif); font-style: italic; font-size: 13px; font-weight: 700;
+      color: var(--ivory); letter-spacing: 1px; text-shadow: var(--sky-shadow);
     }
     .rec-dot {
-      width: 7px; height: 7px; border-radius: 50%; background: var(--rec);
+      width: 8px; height: 8px; border-radius: 50%; background: var(--seal);
+      box-shadow: 0 0 8px rgba(200, 70, 45, 0.85);
       animation: recPulse 1.8s ease-in-out infinite;
     }
-    .brand-tag {
-      font-family: var(--serif); font-weight: 700; font-size: 13px;
-      color: var(--text); letter-spacing: 1.4px;
+    .brand-seal {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-family: var(--claude-serif); font-weight: 800; font-size: 12px;
+      color: #fdf6ec; background: var(--seal);
+      padding: 3px 8px; letter-spacing: 1.2px;
+      transform: rotate(-3.5deg);
+      clip-path: polygon(3% 8%, 48% 1%, 96% 6%, 99% 52%, 94% 96%, 44% 99%, 4% 93%, 1% 46%);
+      box-shadow: 0 3px 10px rgba(26, 12, 8, 0.42);
     }
-    .brand-tag em {
-      font-style: normal; font-family: var(--mono); font-size: 10px;
-      color: var(--accent); margin-left: 3px; letter-spacing: 0.6px;
-    }
+    .loc-stack { display: flex; flex-direction: column; gap: 1px; }
     .loc-tag {
-      color: var(--amber); font-size: 12px; font-weight: 600;
-      padding-left: 8px; border-left: 1px solid var(--dc-hairline);
+      font-family: var(--claude-serif); font-size: 16px; font-weight: 700;
+      color: var(--ivory); letter-spacing: 0.8px; text-shadow: var(--sky-shadow);
     }
     .compliance-seal {
-      font-family: var(--mono); font-size: 10px; color: var(--green);
-      border: 1px solid rgba(115, 230, 179, 0.36);
-      background: rgba(115, 230, 179, 0.08);
-      padding: 2px 7px; letter-spacing: 0.4px;
+      font-family: var(--claude-serif); font-style: italic; font-size: 11px;
+      color: rgba(248, 242, 230, 0.84); letter-spacing: 0.6px; text-shadow: var(--sky-shadow);
     }
 
-    /* Panel 4: Top-Right 1998 CRT Micro-Terminal Ribbon */
+    /* ZONE 4: Frameless Film-Edge Telemetry + Staggered Torn Masking-Tape Index Tabs */
     .hud-crt-ribbon {
       pointer-events: auto;
-      display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
-      padding: 5px 9px;
-      font-size: 11.5px;
-      clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+      background: none; border: none; box-shadow: none; padding: 0;
     }
     .crt-telemetry {
-      display: flex; align-items: center; gap: 7px;
-      font-family: var(--mono); font-size: 11px; color: var(--accent);
-      padding-right: 7px; border-right: 1px solid var(--dc-hairline);
-      text-shadow: 0 0 8px rgba(124, 226, 236, 0.35);
-      white-space: nowrap;
+      display: flex; align-items: center; gap: 10px;
+      font-family: var(--claude-serif); font-style: italic; font-size: 12px;
+      color: var(--ivory); text-shadow: var(--sky-shadow); letter-spacing: 0.4px;
     }
-    #hudNet { color: var(--muted); font-size: 10.5px; }
+    #hudNet { opacity: 0.88; font-style: normal; }
+    .tape-tab-row { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
     .hud-btn {
+      position: relative;
       display: inline-flex; align-items: center; gap: 4px;
-      background: rgba(243, 238, 226, 0.05);
-      color: var(--text);
-      border: 1px solid rgba(243, 238, 226, 0.16);
-      border-bottom: 2px solid rgba(242, 196, 126, 0.25);
-      border-radius: 1px;
-      padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
-      letter-spacing: 0.3px; transition: all 0.12s ease; white-space: nowrap;
+      background: linear-gradient(168deg, rgba(32, 26, 21, 0.78) 0%, rgba(22, 18, 15, 0.86) 100%);
+      color: var(--ivory);
+      border: none;
+      padding: 4px 12px 5px; font-family: var(--claude-serif); font-size: 12px; font-weight: 700;
+      cursor: pointer; letter-spacing: 0.4px; white-space: nowrap;
+      clip-path: polygon(3% 8%, 30% 2%, 74% 5%, 98% 0%, 96% 50%, 100% 94%, 70% 98%, 24% 95%, 1% 99%, 4% 50%);
+      filter: drop-shadow(0 3px 6px rgba(14, 10, 8, 0.36));
+      transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
     }
-    .hud-btn:hover, .hud-btn.active {
-      background: rgba(124, 226, 236, 0.16);
-      border-color: var(--accent);
-      border-bottom-color: var(--amber);
-      color: #fff;
-      box-shadow: 0 0 10px rgba(124, 226, 236, 0.22);
+    .modal-panel .hud-btn, .sb-panel .hud-btn {
+      background: linear-gradient(168deg, #efe4d0 0%, #e1d0b4 100%);
+      color: var(--ink);
+      filter: drop-shadow(0 2px 4px rgba(34, 24, 16, 0.18));
+    }
+    .hud-btn:hover, .hud-btn.active,
+    .modal-panel .hud-btn:hover, .modal-panel .hud-btn.active {
+      background: linear-gradient(168deg, #d66f4d 0%, #b84d2e 100%);
+      color: #fdf8f0;
+      transform: translateY(-1px) scale(1.03);
     }
 
-    /* Top-Center Dreamcore Ruler Compass & Mode Archive Bar */
+    /* ===================================================================== */
+    /* ZONE 3: Top-Center Nano Banana Curved Brass Astrolabe Compass & Mode  */
+    /* ===================================================================== */
     .hud-center-top {
-      position: fixed; top: max(48px, calc(env(safe-area-inset-top) + 42px)); left: 50%; transform: translateX(-50%);
-      display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; z-index: 19;
+      position: fixed; top: max(4px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; z-index: 19;
     }
     .compass-wrap {
-      position: relative; width: min(370px, 62vw); height: 28px;
-      background: linear-gradient(90deg, transparent, rgba(13, 18, 23, 0.80) 14%, rgba(13, 18, 23, 0.80) 86%, transparent);
-      border-top: 1px solid rgba(242, 196, 126, 0.22);
-      border-bottom: 1px solid rgba(124, 226, 236, 0.34);
-      overflow: hidden;
+      position: relative; width: min(460px, 56vw); aspect-ratio: 760 / 192;
+      background: none; border: none;
     }
-    #compassCanvas { display: block; width: 100%; height: 100%; }
-    .compass-caret {
-      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-      width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent;
-      border-top: 6px solid var(--amber);
-      filter: drop-shadow(0 0 4px rgba(242, 196, 126, 0.8));
+    .compass-arch-art {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+      pointer-events: none; z-index: 1;
+      filter: drop-shadow(0 4px 10px rgba(18, 12, 8, 0.48));
     }
-    .mode-row { display: flex; align-items: center; gap: 8px; }
+    #compassCanvas { position: relative; z-index: 2; display: block; width: 100%; height: 100%; }
+    .compass-caret { display: none; }
+    .mode-row { display: flex; align-items: center; gap: 10px; margin-top: -50px; position: relative; z-index: 3; }
     .mode-badge {
-      background: var(--dc-scan), rgba(14, 19, 25, 0.78);
-      border: 1px solid var(--dc-border); border-left: 2.5px solid var(--amber);
-      padding: 2px 11px; font-family: var(--mono); font-size: 11px; font-weight: 700;
-      color: var(--text); letter-spacing: 0.5px;
+      position: relative; background: none; border: none; padding: 0 6px 5px;
+      font-family: var(--claude-serif); font-size: 12.5px; font-weight: 700;
+      color: var(--ivory); letter-spacing: 0.7px; text-shadow: var(--sky-shadow);
     }
-    .wanted-stars { color: var(--amber); font-size: 14px; letter-spacing: 2px; text-shadow: 0 0 8px rgba(242,196,126,0.8); }
+    .mode-badge::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+      background: linear-gradient(90deg, transparent 0%, var(--terra) 24%, var(--amber) 76%, transparent 100%);
+      clip-path: polygon(0 60%, 20% 10%, 80% 25%, 100% 70%, 75% 95%, 25% 85%);
+    }
+    .wanted-stars { color: var(--amber); font-size: 15px; letter-spacing: 3px; text-shadow: var(--sky-shadow); }
     .havoc-bar {
-      display: flex; align-items: center; gap: 5px;
-      background: var(--dc-scan), rgba(14, 19, 25, 0.82);
-      border: 1px solid var(--dc-border); padding: 2px 9px; font-family: var(--mono); font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; gap: 8px;
+      background: none; border: none; padding: 2px 4px;
+      font-family: var(--claude-serif); font-size: 12px; font-weight: 700; text-shadow: var(--sky-shadow);
     }
     .sec-pip {
-      width: 22px; height: 17px; display: inline-flex; align-items: center; justify-content: center;
-      background: rgba(243,238,226,0.08); color: var(--muted); border: 1px solid rgba(243,238,226,0.2);
+      width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(245, 239, 228, 0.85); color: var(--ink);
+      clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+      text-shadow: none; font-size: 11px;
     }
-    .sec-pip.alpha { background: rgba(124, 226, 236, 0.28); border-color: var(--accent); color: #fff; }
-    .sec-pip.bravo { background: rgba(240, 90, 70, 0.34); border-color: var(--danger); color: #fff; }
+    .sec-pip.alpha { background: var(--sage); color: #fff; }
+    .sec-pip.bravo { background: var(--seal); color: #fff; }
 
-    /* Dreamcore Archival Broadcast Slip Killfeed */
+    /* Organic Smoked-Vellum Killfeed Slips (ZERO rectangular boxes!) */
     #killfeed {
-      position: fixed; top: max(54px, calc(env(safe-area-inset-top) + 46px)); right: max(14px, env(safe-area-inset-right));
-      display: flex; flex-direction: column; align-items: flex-end; gap: 5px; pointer-events: none; z-index: 21;
+      position: fixed; top: max(76px, calc(env(safe-area-inset-top) + 66px)); right: max(18px, env(safe-area-inset-right));
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; z-index: 21;
     }
     .kf-item {
-      background: var(--dc-scan), rgba(15, 20, 26, 0.84);
-      border: 1px solid rgba(242, 196, 126, 0.26);
-      border-right: 3px solid var(--amber);
-      padding: 4px 10px; font-family: var(--mono); font-size: 11px; color: var(--text);
-      letter-spacing: 0.3px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+      background: linear-gradient(172deg, rgba(30, 24, 20, 0.78) 0%, rgba(20, 16, 13, 0.86) 100%);
+      color: var(--ivory); border: none;
+      padding: 5px 15px 5px 14px; font-family: var(--claude-serif); font-size: 12px; font-weight: 600;
+      letter-spacing: 0.3px; text-shadow: 0 1px 3px rgba(8, 6, 4, 0.85);
+      clip-path: polygon(3% 8%, 46% 0%, 98% 6%, 96% 54%, 100% 94%, 52% 100%, 0% 92%, 3% 48%);
+      filter: drop-shadow(0 3px 8px rgba(14, 10, 8, 0.42));
     }
-    #noticeToast {
-      position: fixed; top: 20%; left: 50%; transform: translateX(-50%);
-      background: var(--dc-scan), rgba(14, 19, 25, 0.92);
-      border: 1px solid var(--amber); border-left: 3px solid var(--accent); color: var(--text);
-      padding: 7px 18px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.4px;
-      z-index: 40; pointer-events: none; transition: opacity 0.25s; text-align: center;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    .kf-item::before {
+      content: "✦ "; color: #eb8a64; font-weight: 800;
     }
 
-    /* CS:GO Crisp Neon-Green Outlined Dynamic Crosshair & Hit Marker */
+    /* ===================================================================== */
+    /* ZONE 7: Floating Ink-Wash Subtitle, Toast & Prompt Ribbons            */
+    /* ===================================================================== */
+    #noticeToast, #interactPrompt, #extractBanner {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      background: url("/assets/ui/ui_radio_ribbon.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ivory);
+      padding: 13px 44px 14px 56px;
+      font-family: var(--claude-serif); font-size: 13.5px; font-weight: 700; letter-spacing: 0.4px;
+      text-shadow: 0 1px 4px rgba(10, 8, 6, 0.92);
+      pointer-events: none; text-align: center; white-space: nowrap;
+      filter: drop-shadow(0 6px 14px rgba(14, 10, 8, 0.40));
+    }
+    #noticeToast { top: 18%; z-index: 40; }
+    #interactPrompt { bottom: 19%; z-index: 22; }
+    #extractBanner { top: 12%; z-index: 35; color: #8ce0b1; }
+
+    #voiceSubtitle {
+      position: fixed; left: 50%; bottom: 102px; transform: translateX(-50%);
+      min-width: min(480px, 86vw); max-width: min(720px, 92vw);
+      display: flex; align-items: center; gap: 11px;
+      padding: 14px 48px 15px 60px; z-index: 36; pointer-events: none;
+      background: url("/assets/ui/ui_radio_ribbon.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ivory);
+      filter: drop-shadow(0 8px 18px rgba(14, 10, 8, 0.42));
+    }
+    .voice-bars {
+      display: inline-flex; align-items: flex-end; gap: 2.5px; height: 18px; flex-shrink: 0;
+    }
+    .voice-bars i {
+      display: block; width: 3px; height: 16px; background: #e57a54;
+      border-radius: 2px; transform-origin: bottom; animation: voiceBarPulse 0.42s ease-in-out infinite;
+    }
+    .voice-bars i:nth-child(2) { animation-delay: 0.11s; background: #f2c47e; }
+    .voice-bars i:nth-child(3) { animation-delay: 0.22s; background: #7fd4a4; }
+    .voice-bars i:nth-child(4) { animation-delay: 0.31s; background: #f8f2e6; }
+    .voice-speaker {
+      font-family: var(--claude-serif); font-size: 12px; font-weight: 800; color: #f2a07b;
+      letter-spacing: 0.5px; white-space: nowrap; text-shadow: 0 1px 3px rgba(10, 8, 6, 0.90);
+      padding-right: 10px; border-right: 1px dashed rgba(248, 242, 230, 0.28);
+    }
+    .voice-text {
+      font-family: var(--claude-serif); font-size: 14px; font-weight: 700;
+      color: var(--ivory); letter-spacing: 0.4px; line-height: 1.4;
+      text-shadow: 0 1px 4px rgba(10, 8, 6, 0.92);
+    }
+
+    /* Frameless Optical Scope Etching (ZERO box!) */
+    #pipRangeBadge {
+      position: fixed; left: 50%; bottom: 25%; transform: translateX(-50%);
+      background: none; border: none; color: var(--ivory);
+      font-family: var(--claude-serif); font-style: italic; font-size: 13px; font-weight: 700;
+      letter-spacing: 1.2px; z-index: 16; pointer-events: none; text-shadow: var(--sky-shadow);
+    }
+
+    /* CS:GO Crisp Outlined Dynamic Crosshair & Hit Marker */
     #crosshair {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
       width: 64px; height: 64px; pointer-events: none; z-index: 18;
     }
-    .ch-bar {
-      position: absolute; background: #63ff7d;
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.92);
-      will-change: transform;
-    }
+    .ch-bar { position: absolute; background: #63ff7d; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.92); will-change: transform; }
     .ch-t { width: 2px; height: 8px; left: 31px; top: 23px; }
     .ch-b { width: 2px; height: 8px; left: 31px; top: 33px; }
     .ch-l { width: 8px; height: 2px; top: 31px; left: 23px; }
     .ch-r { width: 8px; height: 2px; top: 31px; left: 33px; }
-    .ch-dot {
-      position: absolute; width: 2px; height: 2px; background: #63ff7d;
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.92); left: 31px; top: 31px;
-    }
+    .ch-dot { position: absolute; width: 2px; height: 2px; background: #63ff7d; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.92); left: 31px; top: 31px; }
     #crosshair.awp-unscoped .ch-bar { opacity: 0; }
     #crosshair.awp-unscoped .ch-dot { opacity: 0.28; }
     #hitMarker {
@@ -287,387 +353,460 @@
       width: 24px; height: 24px; pointer-events: none; z-index: 19; opacity: 0; transition: opacity 0.08s;
     }
     #hitMarker.show { opacity: 1; }
-    #hitMarker::before, #hitMarker::after { content: ''; position: absolute; background: #f3eee2; }
-    #hitMarker.head::before, #hitMarker.head::after { background: var(--amber); }
+    #hitMarker::before, #hitMarker::after { content: ''; position: absolute; background: var(--ivory); }
+    #hitMarker.head::before, #hitMarker.head::after { background: var(--seal); }
     #hitMarker::before { width: 24px; height: 2px; top: 11px; left: 0; }
     #hitMarker::after { width: 2px; height: 24px; left: 11px; top: 0; }
 
-    /* Etched Precision Optical Scope Overlay (PMII / QMK-152) */
     #scopeOverlay {
       position: fixed; inset: 0; pointer-events: none; z-index: 17;
-      background: radial-gradient(circle at center, transparent 33.5%, rgba(5, 8, 12, 0.97) 35.8%);
+      background: radial-gradient(circle at center, transparent 33.5%, rgba(10, 9, 8, 0.97) 35.8%);
     }
     #scopeOverlay svg { width: 100%; height: 100%; }
 
     /* ===================================================================== */
-    /* Panel 2 (Bottom-Left): CRT Viewfinder Radar + Student 013 Bio-Monitor */
+    /* ZONE 5 (Bottom-Left): Torn Polaroid Radar + Torn Graph-Paper Bio      */
     /* ===================================================================== */
     .hud-bottom-left {
-      position: fixed; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom));
-      display: flex; align-items: flex-end; gap: 10px; z-index: 20; pointer-events: none;
+      position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom));
+      display: flex; align-items: flex-end; gap: 4px; z-index: 20; pointer-events: none;
     }
+
+    /* Circular Map Clipped Inside Smoked-Vellum & Antique-Gold Bezel (0deg true North!) */
     .radar-box {
-      position: relative; width: 126px; height: 126px; overflow: hidden;
-      border: 1.5px solid var(--dc-border);
-      background: #0d131a; pointer-events: auto; cursor: pointer;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.50), inset 0 0 18px rgba(124, 226, 236, 0.14);
+      position: relative; width: 164px; height: 164px; flex-shrink: 0;
+      background: none; border: none; pointer-events: auto; cursor: pointer;
+      transform: none;
+      transition: transform 0.18s ease;
     }
-    .radar-box::after {
-      content: ""; position: absolute; inset: 0; pointer-events: none;
-      background:
-        var(--dc-scan),
-        linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(242, 196, 126, 0.22) 50%, transparent calc(50% + 0.5px)),
-        linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(242, 196, 126, 0.22) 50%, transparent calc(50% + 0.5px));
+    .radar-box:hover { transform: scale(1.03); }
+    .radar-viewport {
+      position: absolute; left: 13.5%; top: 13.5%; width: 73%; height: 73%;
+      border-radius: 50%; overflow: hidden; background: #1a1f24;
+      box-shadow: inset 0 0 12px rgba(14, 11, 8, 0.62);
     }
-    #radarImg { position: absolute; width: 320px; height: 400px; left: 50%; top: 50%; transform-origin: 0 0; opacity: 0.88; filter: sepia(0.18) saturate(0.85) contrast(1.06); }
+    #radarImg {
+      position: absolute; width: 320px; height: 400px; left: 50%; top: 50%; transform-origin: 0 0;
+      opacity: 0.92; filter: sepia(0.22) saturate(0.86) contrast(1.05);
+    }
     #radarPlayer {
       position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2;
-      border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 12px solid var(--amber);
-      transform: translate(-50%, -50%); filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.95));
+      border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 13px solid #e56d49;
+      transform: translate(-50%, -50%); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+    }
+    .radar-frame-art {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 4; display: block;
     }
     .radar-loc {
-      position: absolute; bottom: 0; left: 0; right: 0; z-index: 3;
-      background: rgba(11, 15, 20, 0.88); border-top: 1px solid rgba(242, 196, 126, 0.28);
-      font-family: var(--mono); font-size: 9.5px; color: var(--amber);
-      text-align: center; padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%); z-index: 5;
+      background: rgba(26, 21, 17, 0.82); color: var(--ivory);
+      font-family: var(--claude-serif); font-size: 10.5px; font-weight: 700;
+      text-shadow: 0 1px 3px rgba(8, 6, 4, 0.9);
+      padding: 2px 11px; white-space: nowrap; max-width: 158px; overflow: hidden; text-overflow: ellipsis;
+      clip-path: polygon(4% 12%, 52% 0%, 98% 8%, 96% 92%, 48% 100%, 2% 90%);
+      filter: drop-shadow(0 2px 5px rgba(14, 10, 8, 0.40));
     }
 
-    /* 省丹中 013 阈限学生卡 × 解剖线框体征监测仪 */
+    /* Dusk-Sepia Ink-Wash Vitals Feather (Backed ONLY by ui_vitals_sketch.webp!) */
     .delta-vitals-wrap {
-      display: flex; align-items: stretch; gap: 10px;
-      padding: 8px 11px;
-      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+      position: relative; width: 336px; min-height: 144px;
+      display: flex; align-items: center; gap: 10px;
+      padding: 18px 28px 18px 26px;
+      background: url("/assets/ui/ui_vitals_sketch.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ivory);
+      transform: none;
     }
     .doll-frame {
-      position: relative; width: 48px; height: 78px; flex-shrink: 0;
-      background:
-        linear-gradient(90deg, rgba(124, 226, 236, 0.08) 1px, transparent 1px) 0 0 / 8px 8px,
-        linear-gradient(0deg, rgba(124, 226, 236, 0.08) 1px, transparent 1px) 0 0 / 8px 8px,
-        rgba(8, 12, 16, 0.65);
-      border: 1px solid rgba(124, 226, 236, 0.25);
+      position: relative; width: 48px; height: 84px; flex-shrink: 0;
+      background: none; border: none;
       display: flex; align-items: center; justify-content: center;
     }
-    .body-doll { width: 44px; height: 74px; }
+    .body-doll { width: 46px; height: 80px; }
     .body-part {
-      fill: rgba(115, 230, 179, 0.72);
-      stroke: #b5ffe0;
-      stroke-width: 1.0;
+      fill: rgba(118, 206, 152, 0.44);
+      stroke: rgba(248, 242, 230, 0.84); stroke-width: 1.45;
       transition: fill 0.2s, stroke 0.2s;
     }
-    .body-part.warn { fill: rgba(242, 196, 126, 0.85); stroke: #ffe6b8; }
-    .body-part.crit { fill: rgba(240, 90, 70, 0.92); stroke: #ffc2b8; }
-    .vitals-col { width: 186px; display: flex; flex-direction: column; justify-content: space-between; }
+    .body-part.warn { fill: rgba(226, 162, 74, 0.68); stroke: #f6d59c; }
+    .body-part.crit { fill: rgba(218, 84, 58, 0.80); stroke: #ffd4cc; }
+    .vitals-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
     .vitals-hdr {
-      display: flex; justify-content: space-between; align-items: center;
-      font-family: var(--mono); font-size: 9.5px; color: var(--amber);
-      letter-spacing: 0.7px; border-bottom: 1px solid var(--dc-hairline); padding-bottom: 3px; margin-bottom: 4px;
+      display: flex; justify-content: space-between; align-items: baseline;
+      font-family: var(--claude-serif); font-style: italic; font-size: 10.5px; color: rgba(248, 242, 230, 0.68);
+      border-bottom: 1px dashed rgba(248, 242, 230, 0.18); padding-bottom: 2px;
+      text-shadow: 0 1px 3px rgba(10, 8, 6, 0.85);
     }
-    .bar-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 10.5px; }
-    .bar-lbl { font-family: var(--mono); font-size: 10px; width: 28px; letter-spacing: 0.4px; }
+    .bar-row { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+    .bar-lbl { font-family: var(--claude-serif); font-weight: 700; font-size: 11px; width: 26px; color: var(--ivory); text-shadow: 0 1px 3px rgba(10, 8, 6, 0.88); }
     .bar-track {
-      position: relative; flex: 1; height: 7px;
-      background: rgba(243, 238, 226, 0.08);
-      border: 1px solid rgba(243, 238, 226, 0.14);
+      position: relative; flex: 1; height: 10px;
+      background: rgba(248, 242, 230, 0.15); border: none;
+      clip-path: polygon(0% 54%, 6% 18%, 32% 10%, 76% 18%, 100% 42%, 94% 84%, 58% 92%, 14% 84%);
       overflow: hidden;
     }
-    /* Segmented LCD / VFD Cell Overlay */
-    .bar-track::after {
-      content: ""; position: absolute; inset: 0; pointer-events: none;
-      background: repeating-linear-gradient(90deg, transparent 0px, transparent 9px, rgba(11, 15, 20, 0.78) 9px, rgba(11, 15, 20, 0.78) 11px);
+    .bar-hp {
+      height: 100%; width: 100%; transition: width 0.15s;
+      background: linear-gradient(90deg, #4b9468 0%, #7ad19c 82%, #a2e2ba 100%);
     }
-    .bar-hp { height: 100%; background: linear-gradient(90deg, #3ac790, var(--green)); width: 100%; transition: width 0.15s; box-shadow: 0 0 8px rgba(115, 230, 179, 0.45); }
-    .bar-armor { height: 100%; background: linear-gradient(90deg, #439fc4, var(--accent)); width: 100%; transition: width 0.15s; box-shadow: 0 0 8px rgba(124, 226, 236, 0.45); }
-    .bar-num { font-family: var(--mono); font-size: 11px; font-weight: 700; width: 24px; text-align: right; color: var(--text); }
+    .bar-armor {
+      height: 100%; width: 100%; transition: width 0.15s;
+      background: linear-gradient(90deg, #c96442 0%, #eb9c72 82%, #f4bc98 100%);
+    }
+    .bar-num { font-family: var(--claude-serif); font-size: 12.5px; font-weight: 800; width: 26px; text-align: right; color: var(--ivory); text-shadow: 0 1px 3px rgba(10, 8, 6, 0.88); }
     .stance-row {
       display: flex; justify-content: space-between; align-items: center;
-      font-family: var(--mono); font-size: 10px; color: var(--muted);
+      font-family: var(--claude-serif); font-size: 10.5px; color: rgba(248, 242, 230, 0.78);
+      text-shadow: 0 1px 3px rgba(10, 8, 6, 0.85);
     }
-    #hudStance { color: var(--amber); font-weight: 700; }
+    #hudStance { color: #f09a73; font-weight: 800; }
     .skill-pill {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      border-top: 1px solid var(--dc-hairline); padding-top: 4px; margin-top: 3px; font-size: 10.5px;
+      padding-top: 3px; border-top: 1px dashed rgba(248, 242, 230, 0.18);
+      font-family: var(--claude-serif); font-size: 11px;
     }
+    #hudOperatorName { color: var(--ivory); font-weight: 800; text-shadow: 0 1px 3px rgba(10, 8, 6, 0.88); }
+    #hudSkillStatus { color: #f2c47e; font-weight: 700; font-size: 10.5px; transform: none; text-shadow: 0 1px 3px rgba(10, 8, 6, 0.88); }
+    .skill-cd { color: #f2c47e; font-style: italic; }
     .skill-key {
-      font-family: var(--mono);
-      background: rgba(242, 196, 126, 0.18); border: 1px solid var(--amber); color: var(--text);
-      padding: 0 5px; font-weight: 800; font-size: 10px;
+      display: inline-block; font-family: var(--claude-serif); font-weight: 800; font-size: 10.5px;
+      color: #fdf6ec; background: var(--seal); padding: 0 5px;
+      clip-path: polygon(8% 4%, 96% 0%, 92% 96%, 2% 92%);
     }
 
     /* ===================================================================== */
-    /* Panel 1 (Bottom-Right): VFD Ballistic Counter + Cassette Weapon Rack  */
+    /* ZONE 6 (Bottom-Right): Charcoal Ink-Wash Ammo Feather + Callouts      */
     /* ===================================================================== */
     .hud-bottom-right {
-      position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
-      display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 20; pointer-events: none;
+      position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; align-items: flex-end; gap: 4px; z-index: 20; pointer-events: none;
     }
     .weapon-card {
       pointer-events: auto;
-      padding: 8px 13px 7px; min-width: 246px; text-align: right;
-      clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px);
+      width: 356px; min-height: 136px;
+      padding: 16px 26px 22px 44px;
+      text-align: right;
+      background: url("/assets/ui/ui_ammo_tag.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ivory);
+      text-shadow: 0 1px 4px rgba(10, 8, 6, 0.90);
+      transform: none;
     }
     .weapon-tape-hdr {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      font-family: var(--mono); font-size: 9.5px; color: var(--amber);
-      letter-spacing: 0.9px; border-bottom: 1px solid var(--dc-hairline);
-      padding-bottom: 3px; margin-bottom: 4px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-family: var(--claude-serif); font-style: italic; font-size: 10px; color: #eb9a72;
+      letter-spacing: 0.6px; margin-bottom: 2px;
     }
     .weapon-name {
-      font-family: var(--serif); font-size: 14px; font-weight: 700;
-      color: var(--text); letter-spacing: 0.8px;
+      font-family: var(--claude-serif); font-size: 15px; font-weight: 800;
+      color: var(--ivory); letter-spacing: 0.5px; line-height: 1.25;
     }
-    .weapon-meta { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .weapon-meta {
+      font-family: var(--claude-sans); font-size: 10px; color: rgba(248, 242, 230, 0.76); margin-top: 2px;
+      white-space: nowrap;
+    }
     .ammo-big {
-      font-family: var(--mono); font-variant-numeric: tabular-nums;
-      font-size: 29px; font-weight: 800; color: var(--accent);
-      line-height: 1.05; margin-top: 4px; letter-spacing: 1px;
-      text-shadow: 0 0 14px rgba(124, 226, 236, 0.52);
+      font-family: var(--claude-serif); font-style: italic; font-variant-numeric: tabular-nums;
+      font-size: 38px; font-weight: 800; color: var(--ivory);
+      line-height: 1.02; margin-top: 3px; letter-spacing: 0.5px;
     }
-    .ammo-big span { font-size: 13px; color: var(--amber); font-weight: 600; text-shadow: none; opacity: 0.88; }
-    .slot-strip { display: flex; gap: 4px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; }
+    .ammo-big span {
+      font-size: 15px; font-style: normal; color: #eb9a72; font-weight: 700;
+    }
+
+    /* Frameless Poised Weapon Margin List (ZERO boxed chips!) */
+    .slot-strip {
+      display: flex; align-items: baseline; gap: 11px; pointer-events: auto; flex-wrap: wrap;
+      justify-content: flex-end; padding: 2px 10px 4px;
+    }
     .slot-chip {
-      position: relative;
-      background: var(--dc-scan), rgba(15, 20, 26, 0.78);
-      border: 1px solid rgba(243, 238, 226, 0.16);
-      border-top: 2px solid transparent;
-      color: var(--muted);
-      border-radius: 1px;
-      padding: 4px 8px; font-family: var(--mono); font-size: 10.5px; font-weight: 700;
-      cursor: pointer; letter-spacing: 0.4px; transition: all 0.12s ease;
+      position: relative; background: none; border: none; padding: 2px 3px 5px;
+      color: rgba(248, 242, 230, 0.80);
+      font-family: var(--claude-serif); font-size: 12px; font-weight: 700;
+      cursor: pointer; letter-spacing: 0.4px; text-shadow: var(--sky-shadow);
+      transform: none;
+      transition: transform 0.14s ease, color 0.14s ease;
     }
-    .slot-chip:hover { color: var(--text); border-color: rgba(242, 196, 126, 0.45); }
+    .slot-chip:hover { color: #fff; transform: translateY(-2px) scale(1.04); }
     .slot-chip.active {
-      border-color: var(--dc-border-cyan);
-      border-top: 2px solid var(--amber);
-      color: #fff;
-      background: rgba(124, 226, 236, 0.16);
-      box-shadow: 0 0 12px rgba(124, 226, 236, 0.22);
+      color: #ffe2b8; font-size: 13px; transform: translateY(-2px);
     }
+    .slot-chip.active::before {
+      content: "✦ "; color: #eb9a72;
+    }
+    .slot-chip.active::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+      background: linear-gradient(90deg, var(--seal), var(--amber));
+      clip-path: polygon(0 65%, 24% 8%, 78% 18%, 100% 70%, 72% 95%, 18% 88%);
+    }
+    .slot-chip.action-stamp {
+      background: rgba(30, 24, 19, 0.78); color: var(--ivory);
+      text-shadow: 0 1px 3px rgba(8, 6, 4, 0.88); padding: 3px 10px 4px; font-size: 11.5px;
+      clip-path: polygon(4% 8%, 55% 0%, 98% 10%, 95% 94%, 45% 100%, 2% 90%);
+      filter: drop-shadow(0 2px 5px rgba(14, 10, 8, 0.36));
+    }
+    .slot-chip.action-stamp:hover, .slot-chip.action-stamp.active {
+      background: linear-gradient(168deg, #d46948, #b8482a); color: #fdf7ee;
+      font-size: 11.5px;
+    }
+    .slot-chip.action-stamp.active::before, .slot-chip.action-stamp.active::after { display: none; }
 
-    /* True PiP Scope Rangefinder & Breath Bar */
-    #pipRangeBadge {
-      position: fixed; left: 50%; bottom: 26%; transform: translateX(-50%);
-      background: var(--dc-scan), rgba(11, 16, 22, 0.84);
-      border: 1px solid var(--dc-border-cyan);
-      color: var(--accent); padding: 3px 12px;
-      font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.9px;
-      z-index: 16; pointer-events: none;
-      text-shadow: 0 0 8px rgba(124, 226, 236, 0.55);
+    /* ===================================================================== */
+    /* ZONE 8: Poised 0deg Claude Archival Dossiers & Ink-Wash Loot Slip     */
+    /* ===================================================================== */
+    #lootDrawer {
+      position: fixed; right: max(18px, env(safe-area-inset-right)); top: 50%;
+      transform: translateY(-50%);
+      width: min(396px, 88vw); padding: 28px 34px 28px 30px; z-index: 45;
+      background: url("/assets/ui/ui_vitals_sketch.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ivory);
+      text-shadow: 0 1px 3px rgba(10, 8, 6, 0.88);
+      filter: drop-shadow(0 14px 30px rgba(14, 10, 8, 0.45));
     }
+    .loot-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px dashed rgba(248, 242, 230, 0.24);
+      font-family: var(--claude-serif); font-size: 14.5px; font-weight: 800; color: var(--ivory);
+    }
+    .loot-grid { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; }
+    .loot-cell {
+      background: none; border: none; border-bottom: 1px dashed rgba(248, 242, 230, 0.16);
+      padding: 5px 6px 6px 14px; font-family: var(--claude-serif); font-size: 12.5px; color: var(--ivory);
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+      cursor: pointer; text-align: left; position: relative; transition: transform 0.12s;
+    }
+    .loot-cell::before {
+      content: "●"; position: absolute; left: 0; top: 5px; font-size: 10px; color: #7ad19c;
+    }
+    .loot-cell:hover { transform: translateX(4px); color: #f4b188; }
+    .loot-cell.r-blue::before { color: #7ac4e6; }
+    .loot-cell.r-purple::before { color: #c79cf2; }
+    .loot-cell.r-gold::before { color: #f2c47e; }
+    .loot-cell.r-red::before { color: #ff7a8a; }
+    .loot-cell.r-red strong { color: #ff7a8a; }
+    .loot-val { color: #f2c47e; font-weight: 800; font-style: italic; margin-left: auto; }
+    .loot-act, .loot-hint { color: rgba(248, 242, 230, 0.72); font-size: 10.5px; white-space: nowrap; }
 
-    /* Interact Prompt & Extraction Banner */
-    #interactPrompt {
-      position: fixed; left: 50%; bottom: 20%; transform: translateX(-50%);
-      background: var(--dc-scan), rgba(14, 19, 25, 0.92);
-      border: 1px solid var(--amber); border-left: 3px solid var(--amber);
-      color: var(--text); padding: 6px 15px; font-family: var(--mono); font-size: 12px; font-weight: 700;
-      z-index: 22; pointer-events: none;
-    }
-    #extractBanner {
-      position: fixed; left: 50%; top: 14%; transform: translateX(-50%);
-      background: var(--dc-scan), rgba(10, 28, 22, 0.92);
-      border: 1.5px solid var(--green); color: #dcffef;
-      padding: 8px 20px; font-family: var(--mono); font-size: 13.5px; font-weight: 800; z-index: 35; pointer-events: none;
-      box-shadow: 0 0 24px rgba(115, 230, 179, 0.32);
-    }
-
-    /* V3.2 16:40 Liminal Radio Voice Subtitle Banner + Live Waveform */
-    @keyframes voiceBarPulse {
-      0%, 100% { transform: scaleY(0.28); }
-      50% { transform: scaleY(1.0); }
-    }
-    #voiceSubtitle {
-      position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%);
-      max-width: min(640px, 86vw);
-      display: flex; align-items: center; gap: 11px;
-      padding: 8px 15px; z-index: 36; pointer-events: none;
-      background: var(--dc-scan), linear-gradient(155deg, rgba(16, 23, 28, 0.92), rgba(10, 15, 20, 0.88));
-      border: 1px solid var(--amber); border-left: 3.5px solid var(--green);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.58), 0 0 16px rgba(115, 230, 179, 0.16);
-      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-    }
-    .voice-bars {
-      display: inline-flex; align-items: flex-end; gap: 2.5px; height: 18px; flex-shrink: 0;
-    }
-    .voice-bars i {
-      display: block; width: 3px; height: 16px; background: var(--green);
-      transform-origin: bottom; animation: voiceBarPulse 0.42s ease-in-out infinite;
-    }
-    .voice-bars i:nth-child(2) { animation-delay: 0.11s; background: var(--accent); }
-    .voice-bars i:nth-child(3) { animation-delay: 0.22s; background: var(--amber); }
-    .voice-bars i:nth-child(4) { animation-delay: 0.31s; background: var(--green); }
-    .voice-speaker {
-      font-family: var(--mono); font-size: 11px; font-weight: 800; color: var(--amber);
-      letter-spacing: 0.6px; white-space: nowrap;
-      padding-right: 9px; border-right: 1px solid var(--dc-hairline);
-    }
-    .voice-text {
-      font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: 0.4px; line-height: 1.4;
-    }
-
-    /* V3.2 Non-Pausing Tab Tactical CRT Scoreboard */
+    /* Tab Non-Pausing 1998 School Roll-Call Ledger (#scoreboardModal) */
     #scoreboardModal {
       position: fixed; inset: 0; z-index: 52; pointer-events: none;
       display: flex; align-items: center; justify-content: center; padding: 18px;
-      background: rgba(8, 12, 16, 0.34);
+      background: rgba(20, 16, 12, 0.26);
     }
     .sb-panel {
-      width: min(760px, 92vw); max-height: 76vh; overflow: hidden;
-      background: var(--dc-scan), rgba(12, 17, 23, 0.92);
-      border: 1px solid var(--dc-border); border-top: 2px solid var(--amber);
-      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.68), 0 0 24px rgba(124, 226, 236, 0.14);
-      padding: 13px 16px;
+      width: min(860px, 94vw); max-height: 82vh; overflow: hidden;
+      background: url("/assets/ui/ui_dossier_sheet.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ink);
+      padding: 72px 72px 58px 74px;
+      transform: none;
+      filter: drop-shadow(0 18px 42px rgba(18, 14, 10, 0.45));
     }
     .sb-head {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      border-bottom: 1px solid var(--dc-hairline); padding-bottom: 8px; margin-bottom: 8px;
+      display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;
+      border-bottom: 1.5px solid rgba(31, 27, 23, 0.30); padding-bottom: 7px; margin-bottom: 8px;
     }
-    .sb-title { font-family: var(--serif); font-size: 15.5px; font-weight: 700; color: var(--amber); letter-spacing: 1px; }
-    .sb-meta { font-family: var(--mono); font-size: 11px; color: var(--accent); }
-    .sb-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    .sb-title { font-family: var(--claude-serif); font-size: 18px; font-weight: 800; color: var(--ink); letter-spacing: 1px; }
+    .sb-meta { font-family: var(--claude-serif); font-style: italic; font-size: 12px; color: var(--terra); }
+    .sb-table { width: 100%; border-collapse: collapse; font-family: var(--claude-serif); font-size: 12.5px; }
     .sb-table th {
-      text-align: left; color: var(--muted); font-weight: 700; padding: 5px 8px;
-      border-bottom: 1px solid rgba(242, 196, 126, 0.25); font-size: 10.5px; letter-spacing: 0.6px;
+      text-align: left; color: var(--ink-soft); font-weight: 700; padding: 5px 8px;
+      border-bottom: 1px dashed rgba(31, 27, 23, 0.30); font-size: 11.5px; letter-spacing: 0.5px;
     }
-    .sb-table td { padding: 5px 8px; border-bottom: 1px solid rgba(243, 238, 226, 0.07); color: var(--text); }
-    .sb-row-self td { background: rgba(124, 226, 236, 0.14); color: #fff; font-weight: 700; }
-    .sb-team-alpha { color: var(--accent); font-weight: 700; }
-    .sb-team-bravo { color: var(--danger); font-weight: 700; }
-    .sb-team-synth { color: var(--amber); font-weight: 700; }
+    .sb-table td { padding: 5px 8px; border-bottom: 1px solid rgba(31, 27, 23, 0.09); color: var(--ink); }
+    .sb-row-self td {
+      background: rgba(201, 100, 66, 0.14); color: var(--ink); font-weight: 800;
+    }
+    .sb-row-self td:first-child::before { content: "✎ "; color: var(--seal); }
+    .sb-team-alpha { color: var(--sage); font-weight: 800; }
+    .sb-team-bravo { color: var(--seal); font-weight: 800; }
+    .sb-team-synth { color: var(--gold); font-weight: 800; }
 
-    /* Hazard Operations Grid Loot Inspection Drawer */
-    #lootDrawer {
-      position: fixed; right: max(14px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%);
-      width: min(326px, 86vw); background: var(--dc-scan), var(--dc-glass-deep);
-      border: 1px solid var(--dc-border); padding: 12px; z-index: 45;
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
-    }
-    .loot-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-family: var(--serif); font-size: 13.5px; font-weight: 700; color: var(--amber); }
-    .loot-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 10px; }
-    .loot-cell {
-      background: rgba(243,238,226,0.04); border: 1px solid var(--dc-hairline);
-      padding: 7px; font-size: 11px; display: flex; flex-direction: column; gap: 2px; cursor: pointer;
-    }
-    .loot-cell.r-blue { border-color: var(--accent); background: rgba(124,226,236,0.10); }
-    .loot-cell.r-purple { border-color: var(--purple-loot); background: rgba(192,132,252,0.12); }
-    .loot-cell.r-gold { border-color: var(--gold); background: rgba(245,208,122,0.14); }
-    .loot-cell.r-red { border-color: var(--red-loot); background: rgba(242,79,104,0.20); box-shadow: 0 0 12px rgba(242,79,104,0.32); }
-    .loot-val { color: var(--gold); font-weight: 800; font-family: var(--mono); }
-
-    /* Dreamcore Archival Modals */
+    /* All Archival Dossier Modals (#mapModal, #vehModal, #lobbyModal — ZERO rectangular cards!) */
     .modal-backdrop {
-      position: fixed; inset: 0; z-index: 60; background: rgba(7, 10, 14, 0.78);
-      backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 14px;
+      position: fixed; inset: 0; z-index: 60; background: rgba(22, 18, 14, 0.54);
+      backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 14px;
     }
     .modal-panel {
-      background: var(--dc-scan), var(--dc-glass-deep);
-      border: 1px solid var(--dc-border); border-top: 2px solid var(--amber);
-      padding: 16px; max-width: 960px; width: 100%; max-height: 92vh; overflow-y: auto;
-      box-shadow: 0 22px 64px rgba(0, 0, 0, 0.70);
+      background: url("/assets/ui/ui_dossier_sheet.webp") center / 100% 100% no-repeat;
+      border: none; box-shadow: none; color: var(--ink);
+      padding: 72px 72px 58px 74px;
+      max-width: 1040px; width: 100%; max-height: 92vh; overflow-y: auto;
+      transform: none;
+      filter: drop-shadow(0 22px 54px rgba(15, 11, 8, 0.52));
     }
-    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; border-bottom: 1px solid var(--dc-hairline); padding-bottom: 8px; gap: 8px; flex-wrap: wrap; }
-    .modal-head h2 { margin: 0; font-family: var(--serif); font-size: 16px; letter-spacing: 1px; color: var(--amber); }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+    .modal-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      margin-bottom: 14px; border-bottom: 1.5px solid rgba(31, 27, 23, 0.28); padding-bottom: 8px; gap: 10px; flex-wrap: wrap;
+    }
+    .modal-head h2 {
+      margin: 0; font-family: var(--claude-serif); font-size: 19px; font-weight: 800;
+      letter-spacing: 0.8px; color: var(--ink);
+    }
+    .grid-2 { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 26px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 22px; }
+
+    /* Editorial Book-Index Entries (100% REPLACES rectangular .card-btn boxes!) */
     .card-btn {
-      background: rgba(243,238,226,0.04); border: 1px solid var(--dc-hairline);
-      padding: 9px 10px; color: var(--text); text-align: left; cursor: pointer;
+      position: relative; background: none; border: none;
+      border-bottom: 1px dashed rgba(31, 27, 23, 0.24);
+      padding: 7px 6px 8px 22px; color: var(--ink); text-align: left; cursor: pointer;
+      font-family: var(--claude-serif); transition: transform 0.14s ease, color 0.14s ease;
     }
-    .card-btn:hover, .card-btn.selected { border-color: var(--amber); background: rgba(242, 196, 126, 0.14); }
-    .card-btn small { display: block; color: var(--muted); margin-top: 3px; font-size: 11px; }
-    .form-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 12.5px; }
+    .card-btn::before {
+      content: "○"; position: absolute; left: 2px; top: 8px; font-size: 13px; color: var(--ink-soft);
+    }
+    .card-btn:hover { color: var(--terra); transform: translateX(4px); }
+    .card-btn:hover::before { content: "◉"; color: var(--terra); }
+    .card-btn.selected {
+      background: linear-gradient(90deg, rgba(201, 100, 66, 0.14), transparent 92%);
+      border-bottom: 2px solid var(--seal);
+    }
+    .card-btn.selected::before { content: "✦"; color: var(--seal); font-weight: 800; }
+    .card-btn strong { font-size: 13.5px; font-weight: 800; letter-spacing: 0.3px; }
+    .card-btn small {
+      display: block; color: var(--ink-soft); margin-top: 2px;
+      font-family: var(--claude-serif); font-style: italic; font-size: 11.5px; line-height: 1.45;
+    }
+
+    .form-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px dotted rgba(31, 27, 23, 0.18);
+      font-family: var(--claude-serif); font-size: 13px; color: var(--ink);
+    }
+    .form-row label { white-space: nowrap; flex-shrink: 0; }
     .form-row select, .form-row input {
-      background: #141c24; color: var(--text); border: 1px solid var(--dc-border);
-      padding: 5px 8px; font-size: 12px; font-family: var(--mono);
+      background: transparent; color: var(--ink); border: none;
+      border-bottom: 1.5px solid var(--terra);
+      padding: 3px 6px; font-size: 12.5px; font-family: var(--claude-serif); font-weight: 700; outline: none;
     }
-    .map-layout { display: grid; grid-template-columns: minmax(280px, 1fr) 265px; gap: 14px; align-items: start; }
+    .form-row select { max-width: 248px; text-overflow: ellipsis; }
+    .form-row select option { background: #f5efe4; color: #1f1b17; }
+
+    /* Unfolded Creased Survey Map Layout */
+    .map-layout { display: grid; grid-template-columns: minmax(280px, 1fr) 260px; gap: 20px; align-items: start; }
     .map-canvas-wrap {
-      position: relative; width: 100%; max-width: 520px; aspect-ratio: 1 / 1; margin: 0 auto;
-      overflow: hidden; border: 1px solid var(--dc-border); background: #0c1218;
+      position: relative; width: 100%; max-width: 490px; aspect-ratio: 1 / 1; margin: 0 auto;
+      overflow: hidden; background: #141c24;
+      clip-path: polygon(1% 2%, 34% 0%, 68% 1.5%, 99% 0.5%, 98.5% 48%, 100% 98%, 62% 99.5%, 28% 98.5%, 0.5% 99.5%, 1.5% 52%);
+      filter: drop-shadow(0 6px 14px rgba(31, 24, 16, 0.26));
     }
     #fullMapCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
-    .stop-list { display: flex; flex-direction: column; gap: 4px; max-height: 500px; overflow-y: auto; }
+    .stop-list { display: flex; flex-direction: column; gap: 2px; max-height: 460px; overflow-y: auto; padding-right: 4px; }
     .stop-item {
-      background: rgba(243,238,226,0.04); border: 1px solid var(--dc-hairline); color: var(--text);
-      padding: 5px 8px; font-size: 11.5px; text-align: left; cursor: pointer;
+      background: none; border: none; border-bottom: 1px dotted rgba(31, 27, 23, 0.22);
+      color: var(--ink); padding: 5px 6px 5px 14px; font-family: var(--claude-serif);
+      font-size: 12px; text-align: left; cursor: pointer; position: relative;
+      transition: transform 0.12s, color 0.12s;
     }
-    .stop-item.indoor { border-left: 3px solid var(--amber); }
-    .stop-item.outer { border-left: 3px solid var(--green); }
-    .stop-item:hover { border-color: var(--accent); background: rgba(124,226,236,0.14); }
+    .stop-item::before { content: "·"; position: absolute; left: 2px; font-weight: 900; color: var(--ink-soft); }
+    .stop-item.indoor::before { content: "◆"; font-size: 8px; top: 8px; color: var(--terra); }
+    .stop-item.outer::before { content: "✦"; font-size: 9px; top: 7px; color: var(--sage); }
+    .stop-item:hover { color: var(--seal); transform: translateX(4px); font-weight: 700; }
 
-    /* Mobile Multi-Touch Dreamcore HUD */
+    /* ===================================================================== */
+    /* ZONE 9: Mobile Touch HUD — Hand-Sketched Organic Chalk Rings & Tabs   */
+    /* ===================================================================== */
     #touchHud { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
     .touch-look-zone { position: fixed; right: 0; top: 44px; bottom: 0; left: 42%; pointer-events: auto; }
     .touch-stick-base {
       position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom));
-      width: 116px; height: 116px; border-radius: 50%; pointer-events: auto;
-      background: rgba(15, 20, 26, 0.48); border: 1.5px solid var(--dc-border);
+      width: 114px; height: 114px; border-radius: 54% 46% 52% 48% / 48% 54% 46% 52%; pointer-events: auto;
+      background: radial-gradient(circle, rgba(245, 239, 228, 0.16), rgba(31, 27, 23, 0.28));
+      border: 2px dashed rgba(245, 239, 228, 0.65);
       display: flex; align-items: center; justify-content: center;
     }
-    .touch-stick-ring { width: 56px; height: 56px; border-radius: 50%; border: 1px dashed rgba(124,226,236,0.52); pointer-events: none; }
+    .touch-stick-ring { width: 54px; height: 54px; border-radius: 48% 52% 46% 54%; border: 1.5px dotted rgba(217, 119, 87, 0.78); pointer-events: none; }
     .touch-stick-nub {
-      position: absolute; width: 44px; height: 44px; border-radius: 50%;
-      background: radial-gradient(circle, rgba(242,196,126,0.9), rgba(124,226,236,0.55));
-      border: 1.5px solid var(--text); pointer-events: none;
+      position: absolute; width: 42px; height: 42px; border-radius: 52% 48% 54% 46%;
+      background: radial-gradient(circle, #f5efe4 15%, #d67652 95%);
+      box-shadow: 0 3px 10px rgba(20, 14, 10, 0.45); pointer-events: none;
     }
     .touch-left-actions {
-      position: fixed; left: max(18px, env(safe-area-inset-left)); top: 32%;
-      display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+      position: fixed; left: max(18px, env(safe-area-inset-left)); top: 34%;
+      display: flex; flex-direction: column; gap: 7px; pointer-events: none;
     }
-    .touch-lean-row { display: flex; gap: 5px; }
+    .touch-lean-row { display: flex; gap: 6px; }
     .touch-right-actions {
       position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
       display: grid; grid-template-columns: repeat(3, 50px); gap: 7px; align-items: center; justify-items: center;
     }
     .tbtn {
-      pointer-events: auto; min-width: 46px; min-height: 46px; border-radius: 50%;
-      border: 1.5px solid var(--dc-border); background: rgba(14, 19, 25, 0.72);
-      color: var(--text); font-family: var(--mono); font-size: 10.5px; font-weight: 700; backdrop-filter: blur(6px);
+      pointer-events: auto; min-width: 46px; min-height: 46px;
+      border-radius: 53% 47% 49% 51% / 47% 52% 48% 53%;
+      border: 1.5px solid rgba(245, 239, 228, 0.68);
+      background: rgba(245, 239, 228, 0.20);
+      color: var(--ivory); font-family: var(--claude-serif); font-size: 11px; font-weight: 700;
+      text-shadow: var(--sky-shadow);
       display: flex; align-items: center; justify-content: center; padding: 3px;
+      transition: transform 0.1s;
     }
-    .tbtn.active, .tbtn:active { background: rgba(124, 226, 236, 0.36); border-color: var(--amber); transform: scale(0.95); }
-    .tbtn-fire { width: 66px; height: 66px; background: rgba(239, 109, 84, 0.76); border-color: #ffd8b8; font-size: 13px; grid-column: 3; grid-row: 2 / span 2; }
-    .tbtn-fire-mini { width: 54px; height: 54px; background: rgba(239, 109, 84, 0.65); border-color: #ffd8b8; }
-    .tbtn-ads { width: 52px; height: 52px; background: rgba(124, 226, 236, 0.28); border-color: var(--accent); }
-    .tbtn-skill { background: rgba(115, 230, 179, 0.28); border-color: var(--green); }
-    .tbtn-sm { width: 44px; height: 32px; border-radius: 2px; min-height: 32px; font-size: 10px; }
+    .tbtn.active, .tbtn:active { background: rgba(201, 100, 66, 0.72); border-color: #fff; transform: scale(0.93); }
+    .tbtn-fire {
+      width: 66px; height: 66px; background: rgba(200, 70, 45, 0.78); border-color: #fcebd4;
+      font-size: 13.5px; grid-column: 3; grid-row: 2 / span 2;
+    }
+    .tbtn-fire-mini { width: 52px; height: 52px; background: rgba(200, 70, 45, 0.66); border-color: #fcebd4; }
+    .tbtn-ads { width: 52px; height: 52px; background: rgba(212, 140, 59, 0.36); border-color: #f6dcb0; }
+    .tbtn-skill { background: rgba(63, 124, 88, 0.45); border-color: #cde8d5; }
+    .tbtn-sm {
+      width: 48px; height: 30px; border-radius: 0; min-height: 30px; font-size: 10.5px;
+      background: #efe5d4; color: var(--ink); border: none; text-shadow: none;
+      clip-path: polygon(5% 10%, 96% 2%, 94% 94%, 2% 90%);
+    }
     .touch-context-bar {
-      position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-      display: flex; gap: 5px; pointer-events: none;
+      position: fixed; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+      display: flex; gap: 6px; pointer-events: none;
     }
-    .tbtn-ctx { min-height: 30px; border-radius: 2px; padding: 3px 10px; font-size: 10.5px; border-color: var(--dc-border); }
+    .tbtn-ctx {
+      min-height: 28px; border-radius: 0; padding: 3px 11px; font-size: 11px;
+      background: linear-gradient(170deg, #f3e9d6, #e5d5b8); color: var(--ink); border: none; text-shadow: none;
+      clip-path: polygon(4% 12%, 52% 0%, 98% 10%, 95% 92%, 48% 100%, 2% 90%);
+      filter: drop-shadow(0 2px 5px rgba(18, 14, 10, 0.36));
+    }
     .touch-veh-left { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); display: flex; gap: 10px; }
     .touch-veh-right { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 74px); gap: 8px; }
-    .tbtn-veh { width: 72px; height: 48px; border-radius: 2px; font-size: 12px; }
-    .tbtn-accent { background: rgba(124, 226, 236, 0.30); border-color: var(--accent); }
-    .tbtn-boost { background: rgba(242, 196, 126, 0.36); border-color: var(--amber); grid-column: span 2; width: 152px; }
+    .tbtn-veh {
+      width: 72px; height: 44px; border-radius: 0; font-size: 12px;
+      background: #efe5d4; color: var(--ink); border: none; text-shadow: none;
+      clip-path: polygon(4% 10%, 97% 2%, 95% 94%, 2% 92%);
+    }
+    .tbtn-accent { background: #e8c79b; }
+    .tbtn-boost { background: #d66f4d; color: #fff; grid-column: span 2; width: 152px; }
 
-    /* Compact responsive adjustments for mobile landscape screens (ZERO overlap!) */
+    /* Compact Mobile Landscape Layout (Zero Overlap on 844x390!) */
     body.touch-mode .dc-frame { inset: 4px; }
-    body.touch-mode .hud-top { top: 4px; left: 6px; right: 6px; gap: 4px; }
-    body.touch-mode .hud-tape-stamp, body.touch-mode .hud-crt-ribbon { padding: 3px 7px; font-size: 10px; gap: 4px; }
-    body.touch-mode .hud-btn { padding: 2px 6px; font-size: 10px; }
+    body.touch-mode .hud-top { top: 4px; left: 8px; right: 8px; gap: 4px; }
+    body.touch-mode .hud-btn { padding: 2px 8px; font-size: 10.5px; }
     body.touch-mode #hudLocation, body.touch-mode #btnFullscreen, body.touch-mode #btnOperator, body.touch-mode #btnWeather, body.touch-mode .compliance-seal, body.touch-mode .vitals-hdr, body.touch-mode .weapon-tape-hdr { display: none; }
-    body.touch-mode .hud-center-top { top: 30px; gap: 2px; }
-    body.touch-mode .compass-wrap { width: 196px; height: 20px; }
-    body.touch-mode .mode-badge { font-size: 9.5px; padding: 1px 7px; }
-    body.touch-mode .radar-box { width: 68px; height: 68px; position: fixed; left: max(8px, env(safe-area-inset-left)); top: 34px; bottom: auto; }
-    body.touch-mode .hud-bottom-left { left: 82px; top: 34px; bottom: auto; align-items: flex-start; }
+    body.touch-mode .hud-center-top { top: 0px; gap: 0; }
+    body.touch-mode .compass-wrap { width: 248px; }
+    body.touch-mode .mode-row { margin-top: -26px; }
+    body.touch-mode .mode-badge { font-size: 10px; padding-bottom: 2px; }
+    body.touch-mode .hud-bottom-left { left: 6px; top: 34px; bottom: auto; align-items: flex-start; gap: 2px; }
+    body.touch-mode .radar-box { width: 88px; height: 88px; }
+    body.touch-mode .radar-loc { font-size: 8.5px; padding: 1px 6px; max-width: 84px; }
+    body.touch-mode .delta-vitals-wrap { width: 198px; min-height: 88px; padding: 12px 18px 12px 16px; gap: 5px; }
+    body.touch-mode #hudOperatorName { white-space: nowrap; font-size: 9.5px; }
     body.touch-mode .doll-frame { width: 28px; height: 48px; }
-    body.touch-mode .body-doll { width: 24px; height: 44px; }
-    body.touch-mode .vitals-col { width: 126px; }
-    body.touch-mode .delta-vitals-wrap { padding: 4px 6px; gap: 5px; }
-    body.touch-mode .bar-row { font-size: 9px; margin-bottom: 2px; }
-    body.touch-mode .skill-pill { font-size: 9px; padding-top: 2px; }
-    body.touch-mode .hud-bottom-right { right: max(8px, env(safe-area-inset-right)); top: 34px; bottom: auto; gap: 3px; }
+    body.touch-mode .body-doll { width: 26px; height: 46px; }
+    body.touch-mode .bar-row { font-size: 9.5px; }
+    body.touch-mode .bar-lbl { width: 22px; font-size: 9.5px; }
+    body.touch-mode .bar-num { font-size: 10px; width: 20px; }
+    body.touch-mode .stance-row, body.touch-mode .skill-pill { font-size: 9px; }
+    body.touch-mode .hud-bottom-right { right: 6px; top: 38px; bottom: auto; gap: 2px; }
     body.touch-mode .slot-strip { display: none; }
-    body.touch-mode #killfeed { top: 108px; left: max(8px, env(safe-area-inset-left)); right: auto; align-items: flex-start; }
-    body.touch-mode .weapon-card { min-width: 142px; padding: 4px 8px; }
-    body.touch-mode .weapon-name { font-size: 11px; }
-    body.touch-mode .weapon-meta { font-size: 9px; }
-    body.touch-mode .ammo-big { font-size: 17px; }
+    body.touch-mode #killfeed { top: 126px; left: 8px; right: auto; align-items: flex-start; }
+    body.touch-mode .weapon-card { width: 208px; min-height: 78px; padding: 10px 16px 12px 24px; }
+    body.touch-mode .weapon-name { font-size: 10.5px; white-space: nowrap; }
+    body.touch-mode .weapon-meta { white-space: normal; font-size: 8px; line-height: 1.25; }
+    body.touch-mode .ammo-big { font-size: 20px; }
+    body.touch-mode #interactPrompt { bottom: 106px; padding: 9px 26px 10px 38px; font-size: 10.5px; }
+    body.touch-mode #voiceSubtitle { bottom: 42px; min-width: 330px; max-width: 500px; padding: 12px 28px 13px 40px; gap: 7px; }
+    body.touch-mode .voice-speaker { font-size: 10px; padding-right: 7px; }
+    body.touch-mode .voice-text { font-size: 10.5px; line-height: 1.32; }
     @media (max-width: 780px) {
       .map-layout { grid-template-columns: 1fr; }
       .grid-2 { grid-template-columns: 1fr; }
+      .modal-panel { padding: 54px 36px 46px 38px; }
     }
   </style>
 </head>
@@ -675,56 +814,61 @@
   <canvas id="view" tabindex="0"></canvas>
   <div class="dc-frame"></div>
 
-  <!-- Splash Screen -->
+  <!-- ZONE 1: Splash Boot Screen (Claude Archival Light-Table + Calligraphic Emblem) -->
   <div id="splash">
-    <div class="splash-badge">TAPE-013 // SDZGTA V3.2 · 16:40 阈限梦核档案</div>
-    <h1 class="splash-title">省丹中 · SDZGTA</h1>
+    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V3.3</div>
+    <img class="splash-emblem" src="/assets/ui/ui_title_emblem.webp" alt="省丹中 · 16:40" />
     <div class="splash-sub">
-      统一第一视角 · 小姨子熊大风搞笑语音包与 3D 唇形眨眼联动 · 载具 1P 座舱与四轮地形物理<br/>
-      真画中画 PiP 双倍镜 · 1:1 Blender 实枪 · 全图 23 模块省丹中 + 1.4km 丹阳外环 · 零真人伤害
+      统一第一视角 · 小姨子熊大风搞笑语音与 3D 唇形眨眼 · 载具 1P 座舱与四轮现实物理<br/>
+      1:1 Blender 实枪与真画中画 PiP 双倍镜 · 全图 23 模块省丹中 + 1.4 km 丹阳外环 · 零真人伤害
     </div>
     <div class="progress-wrap"><div class="progress-fill" id="splashBar"></div></div>
-    <div id="splashMsg">正在加载 1:1 枪械库、44 骨骼解剖角色与省丹中全图数字孪生…</div>
+    <div id="splashMsg">正在展卷省丹中 16:40 全图数字孪生、44 骨骼角色与 1:1 枪械库…</div>
   </div>
 
-  <!-- Top Bar: Panel 3 (Left VHS Broadcast Stamp) & Panel 4 (Right CRT Micro-Terminal) -->
+  <!-- ZONE 2 (Top-Left Frameless Optical Stamp) & ZONE 4 (Top-Right Masking-Tape Index Tabs) -->
   <div class="hud-top">
-    <div class="dc-panel hud-tape-stamp">
-      <span class="rec-chip"><span class="rec-dot"></span>REC 16:40</span>
-      <span class="brand-tag">省丹中<em>013</em></span>
-      <span class="loc-tag" id="hudLocation">新民西路 · 省丹中南门</span>
-      <span class="compliance-seal">虚拟数字孪生 · 零真人伤害</span>
+    <div class="hud-tape-stamp">
+      <span class="rec-chip"><span class="rec-dot"></span>16:40</span>
+      <span class="brand-seal">省丹中·零一三</span>
+      <div class="loc-stack">
+        <span class="loc-tag" id="hudLocation">新民西路 · 省丹中南门</span>
+        <span class="compliance-seal">虚拟数字孪生演训 · 零真人伤害</span>
+      </div>
     </div>
-    <div class="dc-panel hud-crt-ribbon">
+    <div class="hud-crt-ribbon">
       <div class="crt-telemetry">
         <span id="hudPerf">60 FPS</span>
-        <span id="hudNet">CH:连接中</span>
+        <span id="hudNet">连接中</span>
       </div>
-      <button type="button" class="hud-btn" id="btnWeather">梦核 16:40</button>
-      <button type="button" class="hud-btn" id="btnOperator" title="切换干员身份 (O)">身份 O</button>
-      <button type="button" class="hud-btn" id="btnMap">舆图 M</button>
-      <button type="button" class="hud-btn" id="btnVehMenu">载具 J</button>
-      <button type="button" class="hud-btn" id="btnLobby">档案 Esc</button>
-      <button type="button" class="hud-btn" id="btnFullscreen">全屏</button>
+      <div class="tape-tab-row">
+        <button type="button" class="hud-btn" id="btnWeather">梦核 16:40</button>
+        <button type="button" class="hud-btn" id="btnOperator" title="切换干员身份 (O)">身份 O</button>
+        <button type="button" class="hud-btn" id="btnMap">舆图 M</button>
+        <button type="button" class="hud-btn" id="btnVehMenu">载具 J</button>
+        <button type="button" class="hud-btn" id="btnLobby">档案 Esc</button>
+        <button type="button" class="hud-btn" id="btnFullscreen">全屏</button>
+      </div>
     </div>
   </div>
 
-  <!-- Top-Center Dreamcore Ruler Compass & Mode Telemetry -->
+  <!-- ZONE 3: Top-Center Nano Banana Curved Brass Astrolabe Compass & Literary Mode Ribbon -->
   <div class="hud-center-top">
     <div class="compass-wrap">
-      <canvas id="compassCanvas" width="370" height="28"></canvas>
+      <img class="compass-arch-art" id="compassArchArt" src="/assets/ui/ui_compass_arch.webp" alt="" />
+      <canvas id="compassCanvas" width="460" height="116"></canvas>
       <div class="compass-caret"></div>
     </div>
     <div class="mode-row">
       <div class="mode-badge" id="hudModeStats">烽火地带 · 资产 ₩0 · 淘汰 0</div>
       <div class="havoc-bar" id="havocBar" hidden>
-        <span style="color:var(--accent)" id="havocAlphaTkt">300</span>
+        <span style="color:#8bd4c6" id="havocAlphaTkt">300</span>
         <span class="sec-pip" data-sec="A">A</span>
         <span class="sec-pip" data-sec="B">B</span>
         <span class="sec-pip" data-sec="C">C</span>
         <span class="sec-pip" data-sec="D">D</span>
         <span class="sec-pip" data-sec="E">E</span>
-        <span style="color:var(--danger)" id="havocBravoTkt">300</span>
+        <span style="color:#e67c63" id="havocBravoTkt">300</span>
       </div>
       <div class="wanted-stars" id="hudWanted"></div>
     </div>
@@ -734,7 +878,7 @@
   <div id="noticeToast" hidden></div>
   <div id="extractBanner" hidden>正在绿烟撤离… 10.0s</div>
 
-  <!-- CS:GO Crisp Dynamic Crosshair & Hit Marker -->
+  <!-- Dynamic Crosshair & Hit Marker -->
   <div id="crosshair">
     <div class="ch-bar ch-t"></div>
     <div class="ch-bar ch-b"></div>
@@ -744,7 +888,7 @@
   </div>
   <div id="hitMarker"></div>
 
-  <!-- Precision Etched Optical Scope Overlay (PMII 5-25x56 / QMK-152 3x) -->
+  <!-- Precision Etched Optical Scope Overlay -->
   <div id="scopeOverlay" hidden>
     <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice">
       <line x1="180" y1="500" x2="472" y2="500" stroke="#0d1117" stroke-width="2.2" />
@@ -753,17 +897,18 @@
       <line x1="500" y1="528" x2="500" y2="820" stroke="#0d1117" stroke-width="2.2" />
       <line x1="472" y1="500" x2="528" y2="500" stroke="#f2c47e" stroke-width="1.2" opacity="0.85" />
       <line x1="500" y1="472" x2="500" y2="528" stroke="#f2c47e" stroke-width="1.2" opacity="0.85" />
-      <circle cx="500" cy="500" r="2.6" fill="#ef6d54" />
+      <circle cx="500" cy="500" r="2.6" fill="#c8462d" />
       <line x1="482" y1="538" x2="518" y2="538" stroke="#0d1117" stroke-width="1.8" />
       <line x1="487" y1="574" x2="513" y2="574" stroke="#0d1117" stroke-width="1.8" />
       <line x1="491" y1="610" x2="509" y2="610" stroke="#0d1117" stroke-width="1.8" />
-      <text x="524" y="542" fill="#f2c47e" font-size="13" font-family="monospace">200M</text>
-      <text x="524" y="578" fill="#7ce2ec" font-size="13" font-family="monospace">400M</text>
-      <circle cx="500" cy="500" r="348" fill="none" stroke="#070a0e" stroke-width="22" />
-      <circle cx="500" cy="500" r="336" fill="none" stroke="rgba(242,196,126,0.22)" stroke-width="1.2" />
+      <text x="524" y="542" fill="#f2c47e" font-size="13" font-family="Georgia,serif">200M</text>
+      <text x="524" y="578" fill="#f8f2e6" font-size="13" font-family="Georgia,serif">400M</text>
+      <circle cx="500" cy="500" r="348" fill="none" stroke="#0b0908" stroke-width="22" />
+      <circle cx="500" cy="500" r="336" fill="none" stroke="rgba(242,196,126,0.28)" stroke-width="1.2" />
     </svg>
   </div>
 
+  <!-- ZONE 7: Frameless PiP Etching & Torn Parchment Radio Voice Ribbon -->
   <div id="pipRangeBadge" hidden>OPTIC 3.2× · RNG --.-M · SHIFT 屏息</div>
   <div id="voiceSubtitle" hidden>
     <span class="voice-bars"><i></i><i></i><i></i><i></i></span>
@@ -772,11 +917,11 @@
   </div>
   <div id="interactPrompt" hidden>按 F 交互</div>
 
-  <!-- V3.2 Non-Pausing Tab Tactical CRT Scoreboard -->
+  <!-- ZONE 8A: Non-Pausing Tab 1998 School Roll-Call Ledger (#scoreboardModal) -->
   <div id="scoreboardModal" hidden>
     <div class="sb-panel">
       <div class="sb-head">
-        <div class="sb-title">TAPE-013 // 省丹中演训战绩总览（按住 Tab 查看）</div>
+        <div class="sb-title">省丹中演训名册 · 实时战绩总览（按住 Tab 查看）</div>
         <div class="sb-meta" id="sbMeta">模式：烽火地带 · 房间 sdz-main</div>
       </div>
       <table class="sb-table">
@@ -788,29 +933,31 @@
     </div>
   </div>
 
-  <!-- Hazard Operations Grid Loot Inspection Drawer -->
+  <!-- ZONE 8B: Hanging Torn-Paper Field Inventory Clipboard (#lootDrawer) -->
   <div id="lootDrawer" hidden>
     <div class="loot-head">
       <span id="lootBoxTitle">梦核档案物资箱</span>
-      <button type="button" class="hud-btn" id="lootTakeAllBtn" style="padding:2px 8px;font-size:11px;">一键收纳 F</button>
+      <button type="button" class="hud-btn" id="lootTakeAllBtn" style="padding:2px 9px;font-size:11px;">一键收纳 F</button>
     </div>
     <div class="loot-grid" id="lootGrid"></div>
-    <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--muted);">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);">
       <span id="lootBagTotal">安全箱估值：₩0</span>
-      <button type="button" class="hud-btn" id="lootCloseBtn" style="padding:1px 7px;font-size:10px;">关闭</button>
+      <button type="button" class="hud-btn" id="lootCloseBtn" style="padding:2px 9px;font-size:10.5px;">合上</button>
     </div>
   </div>
 
-  <!-- Panel 2 (Bottom-Left): CRT Viewfinder Minimap + 省丹中 013 解剖体征档案卡 -->
+  <!-- ZONE 5 (Bottom-Left): Torn Circular Compass Radar + Torn 5mm Graph-Paper Bio Sketch -->
   <div class="hud-bottom-left">
-    <div class="radar-box" id="radarBox" title="打开 1.4km 省丹中舆图 (M)">
-      <img id="radarImg" src="/assets/map.jpg" alt="省丹中雷达" />
-      <div id="radarPlayer"></div>
+    <div class="radar-box" id="radarBox" title="展开 1.4km 省丹中舆图 (M)">
+      <div class="radar-viewport">
+        <img id="radarImg" src="/assets/map.jpg" alt="省丹中雷达" />
+        <div id="radarPlayer"></div>
+      </div>
+      <img class="radar-frame-art" src="/assets/ui/ui_radar_polaroid.webp" alt="" />
       <div class="radar-loc" id="radarLoc">新民西路 · 省丹中南门</div>
     </div>
-    <div class="dc-panel delta-vitals-wrap">
+    <div class="delta-vitals-wrap">
       <div class="doll-frame">
-        <!-- High-Detail Anatomical Human Silhouette SVG (6 live bone-capsule hit zones!) -->
         <svg class="body-doll" id="bodyDoll" viewBox="0 0 60 100" aria-label="人体部位完整度">
           <path id="partHead" class="body-part" d="M30 4 C24.5 4 22 8.5 22.5 14 C23 18.5 25.5 21 27 22 L27 25 L33 25 L33 22 C34.5 21 37 18.5 37.5 14 C38 8.5 35.5 4 30 4 Z" />
           <path id="partChest" class="body-part" d="M21 26 L39 26 L42 32 L39 46 L38 56 L22 56 L21 46 L18 32 Z" />
@@ -822,29 +969,29 @@
       </div>
       <div class="vitals-col">
         <div class="vitals-hdr">
-          <span>ID // SDZ-013</span>
-          <span>BIO-SYNC</span>
+          <span>卷宗 · 零一三</span>
+          <span>体征手记</span>
         </div>
-        <div class="bar-row"><span class="bar-lbl" style="color:var(--green)">体征</span><div class="bar-track"><div class="bar-hp" id="hpBar"></div></div><span class="bar-num" id="hpVal">100</span></div>
-        <div class="bar-row"><span class="bar-lbl" style="color:var(--accent)">护甲</span><div class="bar-track"><div class="bar-armor" id="armorBar"></div></div><span class="bar-num" id="armorVal">100</span></div>
+        <div class="bar-row"><span class="bar-lbl">体征</span><div class="bar-track"><div class="bar-hp" id="hpBar"></div></div><span class="bar-num" id="hpVal">100</span></div>
+        <div class="bar-row"><span class="bar-lbl">护甲</span><div class="bar-track"><div class="bar-armor" id="armorBar"></div></div><span class="bar-num" id="armorVal">100</span></div>
         <div class="stance-row">
           <span id="hudStance">站立</span>
           <span id="hudThrow">脉冲×3 · 药×3</span>
         </div>
         <div class="skill-pill">
-          <span id="hudOperatorName" style="color:var(--text);font-weight:700;">省丹中少年·013</span>
-          <span id="hudSkillStatus" style="color:var(--green);font-family:var(--mono);font-size:10px;"><span class="skill-key">X</span> 声呐就绪</span>
+          <span id="hudOperatorName">省丹中少年·013</span>
+          <span id="hudSkillStatus"><span class="skill-key">X</span> 声呐就绪</span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Panel 1 (Bottom-Right): VFD Ballistic Counter + Cassette Weapon Rack -->
+  <!-- ZONE 6 (Bottom-Right): Die-Cut Kraft Inspection Tag Ammo + Frameless Diagonal Callouts -->
   <div class="hud-bottom-right">
-    <div class="dc-panel weapon-card" id="weaponCard">
+    <div class="weapon-card" id="weaponCard">
       <div class="weapon-tape-hdr">
-        <span>NO.013 // BALLISTIC_TAPE</span>
-        <span>1:1 SPEC</span>
+        <span>枪械检签 · 1:1 SPEC</span>
+        <span>NO.013</span>
       </div>
       <div class="weapon-name" id="hudWeaponName">QBZ-191 · 雨后晚晴 16:40</div>
       <div class="weapon-meta" id="hudWeaponMeta">5.56×45mm · 全自动 · Q切枪 · Shift静步 · F检视</div>
@@ -856,24 +1003,24 @@
       <button type="button" class="slot-chip" data-slot="3">03 AWM</button>
       <button type="button" class="slot-chip" data-slot="4">04 S12K</button>
       <button type="button" class="slot-chip" data-slot="5">05 MP5K</button>
-      <button type="button" class="slot-chip" id="btnInspect">检视 F</button>
-      <button type="button" class="slot-chip" id="btnLaser">激光 U</button>
-      <button type="button" class="slot-chip" id="btnVoice" title="播放小姨子熊大风搞笑语音 (V)">语音 V</button>
+      <button type="button" class="slot-chip action-stamp" id="btnInspect">检视 F</button>
+      <button type="button" class="slot-chip action-stamp" id="btnLaser">激光 U</button>
+      <button type="button" class="slot-chip action-stamp" id="btnVoice" title="播放小姨子熊大风搞笑语音 (V)">语音 V</button>
     </div>
   </div>
 
-  <!-- Mobile Multi-Touch Layer -->
+  <!-- ZONE 9: Mobile Multi-Touch Layer -->
   <div id="touchHud" hidden></div>
 
-  <!-- Dual-Zoom 1.4km Full-Map Tactical Modal (M) -->
+  <!-- ZONE 8C: Unfolded 1.4km Survey Map Dossier (M) -->
   <div class="modal-backdrop" id="mapModal" hidden>
     <div class="modal-panel">
       <div class="modal-head">
-        <h2>省丹中全图 1.4km 阈限舆图（28 处部署点 / 练湖 / 撤离点 / A-E 战区）</h2>
-        <div style="display:flex;gap:6px;">
+        <h2>省丹中全图 1.4 km 阈限测绘舆图（28 处部署点 / 练湖 / 撤离点）</h2>
+        <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn active" id="btnMapZoomFull">全图 1.4km</button>
           <button type="button" class="hud-btn" id="btnMapZoomCampus">校园核心</button>
-          <button type="button" class="hud-btn" id="closeMapBtn">关闭 M</button>
+          <button type="button" class="hud-btn" id="closeMapBtn">合上 M</button>
         </div>
       </div>
       <div class="map-layout">
@@ -885,59 +1032,59 @@
     </div>
   </div>
 
-  <!-- Vehicle Deployment Modal (J) -->
+  <!-- ZONE 8D: Four-Domain Vehicle Dispatch Dossier (J) -->
   <div class="modal-backdrop" id="vehModal" hidden>
-    <div class="modal-panel" style="max-width:720px;">
+    <div class="modal-panel" style="max-width:860px;">
       <div class="modal-head">
-        <h2>陆 · 水 · 空 · 天 全图四域载具部署（第一人称座舱驾驶）</h2>
-        <button type="button" class="hud-btn" id="closeVehBtn">关闭 J</button>
+        <h2>陆 · 水 · 空 · 天 四域载具调度卷宗（1P 动态座舱驾驶）</h2>
+        <button type="button" class="hud-btn" id="closeVehBtn">合上 J</button>
       </div>
       <div class="grid-3">
-        <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆] 猛士 CTV 4×4 突击车</strong><small>四轮悬挂 · 穿越南门驶入新民西路外环</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆] 猎影 GT 高速轿跑</strong><small>极速 150km/h · 1.4km 丹阳环线狂飙</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆] 猛士 CTV 4×4 突击车</strong><small>四轮悬挂地形贴合 · 穿越南门驶入新民西路</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆] 猎影 GT 高速轿跑</strong><small>极速 150 km/h · 1.4 km 丹阳环线狂飙</small></button>
         <button type="button" class="card-btn" data-spawn-veh="boat"><strong>[水] 蛟龙 RIB 砚池快艇</strong><small>校内砚池水面停泊 · 碧波尾流</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="boat_lake" style="border-color:var(--accent);"><strong>[水] 练湖高速战术快艇</strong><small>直达西侧 680m 练湖开阔水域与湿地码头</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空] 蜂鸟 MH-6 直升机</strong><small>悬停起降体育馆 / 东环停机坪 / 成达4F</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空] 苍穹 VTOL 喷气战机</strong><small>高速巡航 1.4km 丹阳老城与练湖上空</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水] 练湖高速战术快艇</strong><small>直达西侧 680m 练湖开阔水域与湿地码头</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空] 蜂鸟 MH-6 直升机</strong><small>翡翠全息座舱 HUD · 悬停起降体育馆与东环</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空] 苍穹 VTOL 喷气战机</strong><small>高速巡航 1.4 km 丹阳老城与练湖上空</small></button>
         <button type="button" class="card-btn" data-spawn-veh="shuttle"><strong>[天] 天梭 SSTO 空天穿梭机</strong><small>垂直冲出大气层飞抵近地轨道空间站</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="orbit_insert" style="border-color:var(--accent);"><strong>[太空] 一键直达 SDZ-LEO 空间站</strong><small>直接入轨 y=2,100m 俯瞰地球大气弧线</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="halo_drop" style="border-color:var(--green);"><strong>[伞降] HALO 380m 高空跳伞</strong><small>全图上空开伞精准空降任意建筑屋顶</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="orbit_insert"><strong>[太空] 直抵 SDZ-LEO 空间站</strong><small>一键入轨 y=2,100m 俯瞰地球大气弧线</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="halo_drop"><strong>[伞降] HALO 380m 高空跳伞</strong><small>全图上空开伞精准空降任意建筑屋顶</small></button>
       </div>
     </div>
   </div>
 
-  <!-- Command Lobby & Settings Modal (Esc) -->
+  <!-- ZONE 8E: Command Archive & Settings Dossier (Esc) -->
   <div class="modal-backdrop" id="lobbyModal" hidden>
-    <div class="modal-panel" style="max-width:780px;">
+    <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>SDZGTA V3.2 · 16:40 梦核演训档案与终端设置</h2>
-        <button type="button" class="hud-btn" id="closeLobbyBtn">返回战斗 Esc</button>
+        <h2>省丹中 · SDZGTA V3.3 演训总卷与终端配置</h2>
+        <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
       </div>
       <div class="grid-2">
         <div>
-          <h3 style="margin:0 0 8px;font-size:13px;color:var(--amber);">1. 选择演训模式（五大模式）</h3>
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <button type="button" class="card-btn selected" data-mode="hazard"><strong>[三角洲] 烽火地带 · 搜打撤 (Hazard)</strong><small>全图24处梦核高价值物资箱 · 格检大红「16:40阈限磁芯」· 3处绿烟撤离点</small></button>
-            <button type="button" class="card-btn" data-mode="havoc"><strong>[三角洲] 全面战场 · A-E 五区征服 (Havoc)</strong><small>1.4km 大战场五点争夺 · 载具协同 · 双阵营300兵力拉锯战</small></button>
-            <button type="button" class="card-btn" data-mode="sandbox"><strong>[GTA5] 全图开放世界战术沙盒</strong><small>23模块室内外 + 1.4km 丹阳外环与练湖 · 四域载具 · 穿环与星级警戒</small></button>
+          <h3 style="margin:0 0 8px;font-family:var(--claude-serif);font-size:14px;color:var(--terra);letter-spacing:0.6px;">一、选择演训模式（五大玩法）</h3>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <button type="button" class="card-btn selected" data-mode="hazard"><strong>[三角洲] 烽火地带 · 搜打撤 (Hazard)</strong><small>全图 24 处梦核高价值物资箱 · 格检大红「16:40 阈限磁芯」· 3 处绿烟撤离点</small></button>
+            <button type="button" class="card-btn" data-mode="havoc"><strong>[三角洲] 全面战场 · A-E 五区征服 (Havoc)</strong><small>1.4 km 大战场五点争夺 · 载具协同 · 双阵营 300 兵力拉锯战</small></button>
+            <button type="button" class="card-btn" data-mode="sandbox"><strong>[GTA5] 全图开放世界战术沙盒</strong><small>23 模块室内外 + 1.4 km 丹阳外环与练湖 · 四域载具 · 穿环与星级警戒</small></button>
             <button type="button" class="card-btn" data-mode="pubg"><strong>[PUBG] 战术竞技缩圈</strong><small>电磁蓝圈缩圈 · 超级空投箱 · 真实弹道压枪 · 决战省丹中</small></button>
-            <button type="button" class="card-btn" data-mode="pve"><strong>[L4D2] 梦核守卫狂潮 PVE</strong><small>3名AI队友协同 · 白瓷监考官/逆时挂钟巨像 · 卷子与齿轮解构 · 4F撤离</small></button>
+            <button type="button" class="card-btn" data-mode="pve"><strong>[L4D2] 梦核守卫狂潮 PVE</strong><small>3 名 AI 队友协同 · 白瓷监考官 / 逆时挂钟巨像 · 卷子与齿轮解构 · 4F 撤离</small></button>
           </div>
         </div>
         <div>
-          <h3 style="margin:0 0 8px;font-size:13px;color:var(--amber);">2. 干员身份、联机频道与画质策略</h3>
-          <div class="form-row"><label>选择干员身份 (O 键快切)</label>
+          <h3 style="margin:0 0 8px;font-family:var(--claude-serif);font-size:14px;color:var(--terra);letter-spacing:0.6px;">二、干员身份、联机频道与画质</h3>
+          <div class="form-row"><label>干员身份 (O 键快切)</label>
             <select id="optOperator">
-              <option value="student" selected>省丹中少年 · 013 做旧校服眼镜 (44骨骼解剖)</option>
-              <option value="xiaoyizi_human">小姨子 · 人形态（墨绿卫衣/真人脸 · X 变身奶蛙）</option>
-              <option value="xiaoyizi_frog">小姨子 · 奶蛙形态（金黄大眼/墨绿卫衣 · X 形态归位）</option>
-              <option value="watcher">守望者 · 云影013面罩 (X 声呐扫描)</option>
-              <option value="crt">旧校广播员 · 复古CRT头 (X 外骨骼滑铲)</option>
+              <option value="student" selected>省丹中少年 · 013 做旧校服眼镜 (44 骨骼)</option>
+              <option value="xiaoyizi_human">小姨子 · 人形态（墨绿卫衣/真人脸 · X 变奶蛙）</option>
+              <option value="xiaoyizi_frog">小姨子 · 奶蛙形态（金黄大眼/墨绿卫衣 · X 归位）</option>
+              <option value="watcher">守望者 · 云影 013 面罩 (X 声呐扫描)</option>
+              <option value="crt">旧校广播员 · 复古 CRT 头 (X 外骨骼滑铲)</option>
               <option value="porcelain">砚池巡礼者 · 青花医疗机 (X 纳米烟疗)</option>
               <option value="lens">微机室架构师 · 单反头冠 (X 能量防爆盾)</option>
             </select>
           </div>
-          <div class="form-row"><label>AI 机器人数量</label><input id="optBots" type="number" min="0" max="28" value="14" style="width:76px;" /></div>
+          <div class="form-row"><label>AI 机器人数量</label><input id="optBots" type="number" min="0" max="28" value="14" style="width:72px;" /></div>
           <div class="form-row"><label>AI 难度</label><select id="optDiff"><option value="recruit">新兵</option><option value="standard" selected>标准</option><option value="ace">王牌</option></select></div>
           <div class="form-row"><label>光影天气</label>
             <select id="optWeather">
@@ -951,14 +1098,14 @@
           <div class="form-row"><label>渲染画质策略</label><select id="optQuality"><option value="auto" selected>自适应 60FPS（推荐）</option><option value="ultra">极致写实 Ultra (UE5+CAS)</option><option value="perf">电竞高帧 Performance</option></select></div>
           <div class="form-row"><label>手机触屏操控 HUD</label><select id="optTouch"><option value="auto" selected>自动识别设备</option><option value="on">强制开启（预览/平板）</option><option value="off">仅键鼠</option></select></div>
           <div class="form-row"><label>多人联机房间号</label><input id="optRoom" type="text" value="sdz-main" style="width:128px;" /></div>
-          <div style="display:flex;gap:8px;margin-top:8px;">
-            <button type="button" class="hud-btn active" id="applyLobbyBtn" style="flex:1;padding:8px;">应用并部署演训</button>
-            <button type="button" class="hud-btn" id="btnMute" style="padding:8px;">声音：开</button>
+          <div style="display:flex;gap:12px;margin-top:12px;">
+            <button type="button" class="hud-btn active" id="applyLobbyBtn" style="flex:1;justify-content:center;padding:8px 14px;font-size:13.5px;">盖章确认 · 部署演训</button>
+            <button type="button" class="hud-btn" id="btnMute" style="padding:8px 14px;">声音：开</button>
           </div>
         </div>
       </div>
-      <div style="margin-top:11px;padding-top:9px;border-top:1px solid var(--dc-hairline);font-family:var(--mono);font-size:10.5px;color:var(--muted);line-height:1.65;">
-        <strong>统一 1P 键位速查：</strong>WASD 移动 · Shift 静步架枪 · Ctrl 下蹲急停 · Q 快速切枪 · V 小姨子搞笑语音 · 长按 G 手雷弹道预瞄 · Tab 战绩面板 · F 交互/检视 · U 激光 · X 干员技能/奶蛙变身 · O 切身份 · M 1.4km 舆图 · J 四域载具 · L 天气
+      <div style="margin-top:12px;padding-top:8px;border-top:1px dashed rgba(31,27,23,0.24);font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);line-height:1.7;">
+        <strong>统一 1P 键位手记：</strong>WASD 移动 · Shift 静步 · Ctrl 下蹲急停 · Q 秒切枪 · V 小姨子搞笑语音 · 长按 G 手雷弹道预瞄 · Tab 演训名册 · F 交互或检视 · U 激光 · X 干员技能/奶蛙变身 · O 切身份 · M 1.4 km 舆图 · J 四域载具 · L 天气
       </div>
     </div>
   </div>

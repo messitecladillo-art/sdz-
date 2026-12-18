@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 17,
+  "passed": 18,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
@@ -67,9 +67,13 @@
       "ok": true
     },
     {
+      "name": "V3.3 7 freeform WebP UI plates + 4 Claude editorial webfonts present & card-free HTML",
+      "ok": true
+    },
+    {
       "name": "4-client WebSocket relay + compact delta state (-69% WS bandwidth: 204B -> 63B) + Gzip verified",
       "ok": true
     }
   ],
-  "elapsedSec": 3.96
+  "elapsedSec": 5.21
 }

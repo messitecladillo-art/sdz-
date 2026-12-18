@@ -128,3 +128,21 @@
 - 构建 1P 动态座舱 `CockpitViewRig`：地面/水面配备低矮引擎盖、16:40 CRT 时速/RPM 仪表盘、三辐转向盘与动态连杆双臂（自动匹配校服袖/小姨子墨绿卫衣与奶蛙金黄手，并通过实时 `setFromUnitVectors` 锁死手腕至驾驶员肘部，经实机视觉复查彻底消除转向穿镜）；空/天配备翡翠绿全息俯仰水平仪 HUD、动态周期变距杆与总距油门杆。
 - 新增按住 `Tab` 非暂停 16:40 CRT 实时战绩总览表与长按 `G` 32 步同源物理手雷发光珠串弹道 + 落点双环预瞄（松手按相同初速与反弹参数投出）。
 - **V3.2 最终验收**：`npm run test:sim` **17/17 PASS**、`scripts/restore_assets.py` 全 12 组资产校验通过、`npm run check:git-size` 全部 `< 45 MB`、RTX 4060 实机 `node scripts/qa_v32_voice_vehicle_physics.mjs` **6/6 张 1080p 高清截图视觉复查通过（0 报错、桌面 59–83 FPS）**。
+
+---
+
+## V3.3 视觉与字体革命：全板块脱离 AI 卡片式设计 × 自由异形底板 × 自托管 Claude 字体
+
+### 1. 自托管 Anthropic Claude 编排字体体系 (`scripts/build_claude_fonts.py` → `public/assets/fonts/`)
+- 内置 **Source Serif 4 Variable**（Roman `claude-serif-latin.woff2` 50.9 KB + Italic `claude-serif-latin-italic.woff2` 51.6 KB，零外链 CDN 依赖）并按全仓库字符串 + GB2312 一级汉字表子集化本地 **Noto Serif SC**（`claude-serif-sc.ttf` 1.09 MB）与 **Noto Sans SC**（`claude-sans-sc.ttf` 794.6 KB），统一通过 `@font-face` 注册为 `"Claude Serif"` 与 `"Claude Sans"`；`server/index.mjs` 增补 `.webp/.woff2/.woff/.ttf` MIME 与强缓存头。
+
+### 2. 7 块自由异形真透明 Alpha WebP 底板 (`docs/ui_sources/nanobanana_compass_arch.jpg`, `scripts/build_freeform_ui_plates.py` → `public/assets/ui/`)
+- **Nano Banana 复古黄铜弧形星盘罗盘 (`ui_compass_arch.webp`, 22.4 KB)**：由 Nano Banana 生成并精准透明抠图（后续批量调用因 1 小时 `429 RESOURCE_EXHAUSTED` 配额冷却，其余 6 块底板改由本地 2× 超采样真透明管线高质量合制，零白底残留与零光晕）。
+- **「实战低眩光暗烟墨羽 × 档案 0° 暖棉纸卷宗」双轨美学**：
+  - 实战 1P HUD（`ui_radar_polaroid.webp` 古铜细环圆盘、`ui_vitals_sketch.webp` 暗墨羽+朱砂竖笔、`ui_ammo_tag.webp` 右锚点炭墨羽+陶土底笔、`ui_radio_ribbon.webp` 电影级两端渐隐墨羽字幕带）兼顾 0 矩形边框与强光路面 >8:1 暖象牙字对比度，彻底消除角落刺眼白块。
+  - `src/game/main.js` 重写 `drawCompass()`：按 `ui_compass_arch.webp` 实测抛物线 `y = h*(0.202 + 0.635*nx^2)` 逐刻度切线旋转渲染 Claude Serif 方位标与 3D 声纹/撤离点标记。
+  - 启动页与全套弹窗（`#splash`, `#lobbyModal`, `#vehModal`, `#mapModal`, `#scoreboardModal`）采用 `ui_title_emblem.webp` 与 0° 端正 `ui_dossier_sheet.webp` 双层暖棉纸卷宗，所有模式/载具/舆图选项全面改为书册虚线索引行（零 `.card-btn` 矩形卡片）。
+
+### 3. V3.3 最终验收与全量视觉复查
+- **18/18 无头 CLI 仿真 QA PASS**（新增第 18 项校验 7 块 WebP 底板、4 份 Claude 字体、HTTP MIME 与无卡片 HTML）；`scripts/restore_assets.py` 全部 **14 组资产校验通过**；`npm run check:git-size` 扫描 **494 个文件全部严格 `< 45 MB`**。
+- **7 机位 RTX 4060 真机 GPU 视觉自检（`scripts/qa_v33_freeform_ui.mjs`）全部通过并逐张 `read_file` 人工复查**：覆盖启动光桌、1P 全实战 HUD+小姨子奶蛙语音、Esc 演训总卷、J 四域载具卷宗、M 1.4km 舆图、Tab 演训名册+F 墨羽搜刮单、以及 844×390 手机横屏无重叠触控 HUD（**4 份 Claude 字体全部 `loaded`，`compassArchWidth=760`，桌面 60–68 FPS，手机 43 FPS，0 报错**）。

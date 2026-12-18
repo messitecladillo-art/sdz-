@@ -127,7 +127,48 @@ def main():
         total_voice_kb += mp3_path.stat().st_size / 1024.0
     print(f"[OK] public/assets/voices/ ({len(clips)} MP3 clips + manifest.json, {total_voice_kb:.1f} KB)")
 
-    print("[SDZGTA V3.2] All full-campus, 44-bone characters (incl. Xiaoyizi Human & Frog w/ Blink/Talk), 17 voice clips & 1:1 weapon 3D assets verified and ready!")
+    fonts_dir = PUB_ASSETS / "fonts"
+    req_fonts = (
+        "claude-serif-sc.ttf",
+        "claude-sans-sc.ttf",
+        "claude-serif-latin.woff2",
+        "claude-serif-latin-italic.woff2",
+    )
+    if any(not (fonts_dir / f).exists() for f in req_fonts):
+        print("[BUILD] Building self-hosted Claude editorial webfonts...")
+        subprocess.check_call([sys.executable, str(ROOT / "scripts" / "build_claude_fonts.py")])
+    total_font_mb = 0.0
+    for f in req_fonts:
+        fp = fonts_dir / f
+        if not fp.exists() or fp.stat().st_size < 10000:
+            print(f"[ERROR] Missing or invalid font: {fp}")
+            sys.exit(1)
+        total_font_mb += fp.stat().st_size / (1024 * 1024)
+    print(f"[OK] public/assets/fonts/ ({len(req_fonts)} Claude editorial webfonts, {total_font_mb:.2f} MB)")
+
+    ui_dir = PUB_ASSETS / "ui"
+    req_ui = (
+        "ui_compass_arch.webp",
+        "ui_title_emblem.webp",
+        "ui_radar_polaroid.webp",
+        "ui_vitals_sketch.webp",
+        "ui_ammo_tag.webp",
+        "ui_radio_ribbon.webp",
+        "ui_dossier_sheet.webp",
+    )
+    if any(not (ui_dir / u).exists() for u in req_ui):
+        print("[BUILD] Building 7 freeform alpha WebP UI art plates...")
+        subprocess.check_call([sys.executable, str(ROOT / "scripts" / "build_freeform_ui_plates.py")])
+    total_ui_kb = 0.0
+    for u in req_ui:
+        up = ui_dir / u
+        if not up.exists() or up.stat().st_size < 2048:
+            print(f"[ERROR] Missing or invalid freeform UI art plate: {up}")
+            sys.exit(1)
+        total_ui_kb += up.stat().st_size / 1024.0
+    print(f"[OK] public/assets/ui/ ({len(req_ui)} freeform WebP UI art plates, {total_ui_kb:.1f} KB)")
+
+    print("[SDZGTA V3.3] All full-campus, 44-bone characters, 17 voice clips, 1:1 weapons, Claude fonts & freeform UI plates verified!")
 
 
 if __name__ == "__main__":

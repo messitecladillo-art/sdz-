@@ -1,0 +1,10 @@
+{
+  "format": "ttf",
+  "files": {
+    "serif_sc": "assets/fonts/claude-serif-sc.ttf",
+    "sans_sc": "assets/fonts/claude-sans-sc.ttf",
+    "serif_latin": "assets/fonts/claude-serif-latin.woff2",
+    "serif_latin_italic": "assets/fonts/claude-serif-latin-italic.woff2"
+  },
+  "latinSource": "Source Serif 4 Variable (Claude Editorial Serif)"
+}

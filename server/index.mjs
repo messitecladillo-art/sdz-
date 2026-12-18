@@ -21,7 +21,11 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
@@ -98,7 +102,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     const ext = path.extname(filePath).toLowerCase();
     const stat = fs.statSync(filePath);
     const mime = MIME[ext] || 'application/octet-stream';
-    const isImmutable = ext === '.glb' || ext === '.bin' || ext === '.jpg' || ext === '.png' || ext === '.mp3';
+    const isImmutable = ext === '.glb' || ext === '.bin' || ext === '.jpg' || ext === '.png' || ext === '.webp' || ext === '.woff2' || ext === '.woff' || ext === '.ttf' || ext === '.mp3';
     const headers = {
       'Content-Type': mime,
       'Cache-Control': isImmutable ? 'public, max-age=604800' : 'no-cache',
@@ -280,7 +284,10 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     }),
     close: () => new Promise((resolve) => {
       for (const client of wss.clients) client.terminate();
-      wss.close(() => server.close(resolve));
+      wss.close(() => {
+        server.closeAllConnections?.();
+        server.close(resolve);
+      });
     }),
   };
 }

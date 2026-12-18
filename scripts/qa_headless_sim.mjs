@@ -444,6 +444,33 @@ async function run() {
     assert.ok(pred.landingPoint && Number.isFinite(pred.landingPoint.y), 'Grenade prediction must yield valid landingPoint');
   });
 
+  // 7f. V3.3 Freeform Die-Cut UI Art Plates (incl. Nano Banana Astrolabe) + Self-Hosted Claude Editorial Webfonts
+  check('V3.3 7 freeform WebP UI plates + 4 Claude editorial webfonts present & card-free HTML', () => {
+    const reqUi = [
+      'ui_compass_arch.webp',
+      'ui_title_emblem.webp',
+      'ui_radar_polaroid.webp',
+      'ui_vitals_sketch.webp',
+      'ui_ammo_tag.webp',
+      'ui_radio_ribbon.webp',
+      'ui_dossier_sheet.webp',
+    ];
+    for (const u of reqUi) {
+      const p = path.join(ROOT, 'public/assets/ui', u);
+      assert.ok(fs.existsSync(p), `Missing freeform UI art plate: ${u}`);
+      const st = fs.statSync(p);
+      assert.ok(st.size > 4096 && st.size < 3 * 1024 * 1024, `Unexpected UI WebP size for ${u}: ${st.size}B`);
+    }
+    for (const f of ['claude-serif-sc.ttf', 'claude-sans-sc.ttf', 'claude-serif-latin.woff2', 'claude-serif-latin-italic.woff2']) {
+      const p = path.join(ROOT, 'public/assets/fonts', f);
+      assert.ok(fs.existsSync(p), `Missing Claude webfont: ${f}`);
+      const st = fs.statSync(p);
+      assert.ok(st.size > 20000 && st.size < 4 * 1024 * 1024, `Unexpected webfont size for ${f}: ${st.size}B`);
+    }
+    const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    assert.ok(html.includes('Claude Serif') && html.includes('ui_compass_arch.webp') && html.includes('ui_dossier_sheet.webp') && html.includes('ui_title_emblem.webp'), 'index.html must load Claude webfonts and freeform UI plates');
+  });
+
   // 8. 4-Client Concurrent WebSocket Multiplayer Server & Gzip HTTP Test
   const srv = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
   const { port } = await srv.listen();
@@ -455,10 +482,27 @@ async function run() {
     const assetHead = await fetch(`http://127.0.0.1:${port}/dist/sdzgta.bundle.js`, { headers: { 'Accept-Encoding': 'gzip' } });
     assert.equal(assetHead.status, 200);
     assert.equal(assetHead.headers.get('content-encoding'), 'gzip');
+    await assetHead.body?.cancel?.();
 
     const mp3Head = await fetch(`http://127.0.0.1:${port}/assets/voices/taunt_1.mp3`);
     assert.equal(mp3Head.status, 200);
     assert.equal(mp3Head.headers.get('content-type'), 'audio/mpeg');
+    await mp3Head.body?.cancel?.();
+
+    const webpHead = await fetch(`http://127.0.0.1:${port}/assets/ui/ui_compass_arch.webp`);
+    assert.equal(webpHead.status, 200);
+    assert.equal(webpHead.headers.get('content-type'), 'image/webp');
+    await webpHead.body?.cancel?.();
+
+    const fontHead = await fetch(`http://127.0.0.1:${port}/assets/fonts/claude-serif-latin.woff2`);
+    assert.equal(fontHead.status, 200);
+    assert.equal(fontHead.headers.get('content-type'), 'font/woff2');
+    await fontHead.body?.cancel?.();
+
+    const ttfHead = await fetch(`http://127.0.0.1:${port}/assets/fonts/claude-serif-sc.ttf`);
+    assert.equal(ttfHead.status, 200);
+    assert.equal(ttfHead.headers.get('content-type'), 'font/ttf');
+    await ttfHead.body?.cancel?.();
 
     const clients = [];
     const receivedByClient0 = [];
@@ -499,7 +543,7 @@ async function run() {
   }
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.2 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.3 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }
