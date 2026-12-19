@@ -14,6 +14,7 @@ import {
 } from '../src/engine/CampusCoords.js';
 import { CampusCollider, openTacticalPortals } from '../src/engine/physics/CampusCollider.js';
 import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
+import { WEAPON_DEFS, THROWABLE_DEFS } from '../src/game/weapons/WeaponDefs.js';
 import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
 import { VehicleSystem } from '../src/game/vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
@@ -868,8 +869,116 @@ async function run() {
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc), 'main.js must remain 100% shadowBlur-free after adding 3D waypoints');
   });
 
+  // 12. V4.0 Anti-Stuck Physics, Sidearm (Slot 6), Karambit Melee (Slot 7), 4 Throwables (Slot 8), Smoke LOS, Thermite & Tiered Armor Plates
+  check('V4.0 anti-stuck depenetration + QSZ-92G sidearm + Karambit melee/backstab + 4 throwables/smoke LOS/thermite + tiered armor plates', () => {
+    // 12a. Anti-stuck 4-layer physics: ornamental hedge is walkable, acute V-corner depenetrates & unstuckNearest always finds clear ground
+    const testCollider = new CampusCollider();
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial());
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.updateMatrixWorld(true);
+    testCollider._ingestMesh(floorMesh, '总图｜测试地面', false);
+    const hedgeMesh = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 2.0), new THREE.MeshBasicMaterial());
+    hedgeMesh.position.set(0, 0.7, 0);
+    hedgeMesh.updateMatrixWorld(true);
+    testCollider._addProxy(hedgeMesh, 'hedge');
+    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.2, 1.0), new THREE.MeshBasicMaterial());
+    wallMesh.position.set(-1.2, 1.1, -1.2);
+    wallMesh.updateMatrixWorld(true);
+    testCollider._addProxy(wallMesh, 'car');
+    assert.equal(testCollider.blocked(0, 0, 0, 1.68), false, 'Ornamental hedge proxy must NOT hard-block/trap player');
+    const trapped = new THREE.Vector3(-1.2, 0, -1.2);
+    assert.equal(testCollider.blocked(trapped.x, trapped.y, trapped.z, 1.68), true, 'Sanity check: inside wall starts blocked');
+    const depOk = testCollider.depenetrateCharacter(trapped, 1.68);
+    assert.equal(depOk, true, 'depenetrateCharacter must escape embedded wall pocket');
+    assert.equal(testCollider.blocked(trapped.x, trapped.y, trapped.z, 1.68), false, 'Post-depenetrate position must be unblocked');
+
+    // Test real campus South Gate corner unstuckNearest
+    const gateStuck = siteToWorld(120.88, 393.1, 0.08);
+    gateStuck.x -= 8.0; // shift toward west guardhouse/barrier pocket
+    const unRes = collider.unstuckNearest(gateStuck, 1.68);
+    assert.equal(unRes, true, 'unstuckNearest must always escape cleanly on real campus geometry');
+    assert.equal(collider.blocked(gateStuck.x, gateStuck.y, gateStuck.z, 1.68), false, 'unstuckNearest target must be unblocked');
+
+    // 12b. Slot 6 (QSZ-92G), Slot 7 (Karambit), Slot 8 (4-type Throwable) & 3D meshes
+    const countMeshes = (root) => { let n = 0; root?.traverse?.((o) => { if (o.isMesh) n++; }); return n; };
+    const cam10 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const vfx10 = new VFXPool(new THREE.Scene());
+    const audio10 = new ProceduralAudio();
+    const w10 = new WeaponSystem(new THREE.Scene(), cam10, testCollider, vfx10, audio10, null);
+
+    // Slot 6: QSZ-92G Pistol
+    w10.equipSlot(6);
+    assert.equal(w10.activeId, 'qsz92', 'Slot 6 must equip QSZ-92G sidearm');
+    const qszMeshes = countMeshes(w10.viewMesh);
+    assert.ok(qszMeshes >= 25, `QSZ-92G must have >=25 sculpted 3D meshes (got ${qszMeshes})`);
+    assert.ok(WEAPON_DEFS.qsz92.moveSpeedMult >= 1.15, 'QSZ-92G must provide light mobility speed boost');
+    const before92 = w10.activeState.ammo;
+    const shot92 = w10.fire(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+    assert.ok(shot92 && w10.activeState.ammo === before92 - 1, 'QSZ-92G must fire and consume ammo');
+    assert.ok(vfx10.shellItems.length >= 1, 'QSZ-92G must eject brass shell casing');
+    assert.equal(w10.startReload(), true, 'QSZ-92G must reload cleanly');
+
+    // Slot 7: Karambit Tactical Knife (1.24x speed, light slash + 210 heavy backstab)
+    w10.equipSlot(7);
+    assert.equal(w10.activeId, 'karambit', 'Slot 7 must equip Karambit tactical melee');
+    const karMeshes = countMeshes(w10.viewMesh);
+    assert.ok(karMeshes >= 20, `Karambit must have >=20 sculpted 3D meshes (got ${karMeshes})`);
+    assert.ok(WEAPON_DEFS.karambit.moveSpeedMult >= 1.22, 'Karambit must provide >=1.22x knife-run speed');
+    assert.equal(w10.startReload(), false, 'Melee weapon must NOT trigger reload');
+    const targetBack = { id: 'bot_back', team: 'bravo', pos: new THREE.Vector3(0, 0, -1.6), yaw: 0, crouch: false, alive: true, scale: 1.0 };
+    w10.fireCooldown = 0;
+    let meleeHitEv = null;
+    const backRes = w10.meleeAttack(new THREE.Vector3(0, 1.25, 0), new THREE.Vector3(0, 0, -1), [targetBack], null, (ev) => { meleeHitEv = ev; }, { heavy: true, ownerId: 'local', team: 'alpha' });
+    assert.ok(backRes && backRes.hit && backRes.isBackstab && backRes.damage >= 200, `Heavy backstab must deal >=200 dmg (got ${JSON.stringify(backRes)})`);
+    assert.ok(meleeHitEv && meleeHitEv.isMelee && meleeHitEv.isBackstab, 'Melee hit callback must receive isMelee & isBackstab');
+    assert.ok(audio10.meleeSwingCount >= 1, 'Melee attack must trigger playMeleeSwing audio');
+
+    // Slot 8: 4 Throwables (frag / smoke / stun / thermite) + underhand lob + Smoke LOS blocking + Thermite zone
+    assert.equal(THROWABLE_DEFS.length, 4, 'Must define all 4 throwable types (frag, smoke, stun, thermite)');
+    w10.equipSlot(8);
+    assert.equal(w10.activeId, 'throwable', 'Slot 8 must equip active throwable in hand');
+    const farPred = w10.predictGrenadeTrajectory(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0.2, -1).normalize(), 24, 0.05, 1.0);
+    const lobPred = w10.predictGrenadeTrajectory(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0.2, -1).normalize(), 24, 0.05, 0.52);
+    assert.ok(lobPred.landingPoint.length() < farPred.landingPoint.length(), 'Right-click underhand lob must land significantly closer than overhand throw');
+
+    // Smoke cloud must block AI/player LOS segment
+    vfx10.spawnSmokeCloud(new THREE.Vector3(0, 0.5, -10), 12.0, 0xd8dfe3);
+    assert.equal(vfx10.isLineBlockedBySmoke(new THREE.Vector3(0, 1.4, 0), new THREE.Vector3(0, 1.4, -20)), true, 'Smoke cloud must block LOS segment passing through it');
+    assert.equal(vfx10.isLineBlockedBySmoke(new THREE.Vector3(15, 1.4, 0), new THREE.Vector3(15, 1.4, -20)), false, 'Smoke cloud must NOT block unrelated clear sightlines');
+
+    // Thermite impact detonation + DoT fire zone + armor-shredding
+    w10.throwableIdx = THROWABLE_DEFS.findIndex((t) => t.id === 'thermite');
+    const thG = w10.throwGrenade(new THREE.Vector3(0, 0.6, 0), new THREE.Vector3(0, -1, 0), 'local', 'alpha', 0.52);
+    assert.ok(thG && thG.def.id === 'thermite', 'Must throw thermite grenade');
+    thG.fuse = 0.01;
+    let thermiteHits = 0;
+    const burnVictim = { id: 'bot_burn', team: 'bravo', pos: thG.pos.clone(), yaw: 0, crouch: false, alive: true, scale: 1.0 };
+    w10.update(0.05, [burnVictim], (ev) => { if (ev.isThermite) thermiteHits++; }, () => {}, null, null);
+    assert.ok(w10.thermiteZones.length >= 1, 'Thermite detonation must spawn active ground burn zone');
+    burnVictim.pos.copy(w10.thermiteZones[0].pos);
+    w10.update(0.40, [burnVictim], (ev) => { if (ev.isThermite) thermiteHits++; }, () => {}, null, null);
+    assert.ok(thermiteHits >= 1, 'Active thermite zone must deal periodic armor-melting burn ticks');
+
+    // Armor plates & audio counters + shader LOD + responsive HUD checks
+    assert.equal(w10.armorPlates, 4, 'Player must start with 4 ceramic armor plates');
+    w10.startPlateInsert();
+    audio10.playArmorPlateInsert();
+    audio10.playStunConcussion(0.9);
+    assert.ok(audio10.plateInsertCount >= 1 && audio10.stunCount >= 1, 'Plate insert & stun concussion audio counters must increment');
+
+    const mainSrc4 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    const surfSrc4 = fs.readFileSync(path.join(ROOT, 'src/engine/render/CampusSurfaces.js'), 'utf8');
+    const perfSrc4 = fs.readFileSync(path.join(ROOT, 'src/engine/render/PerformanceOptimizer.js'), 'utf8');
+    const html4 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    assert.ok(mainSrc4.includes('ARMOR_TIERS') && mainSrc4.includes('triggerUseArmorPlate') && mainSrc4.includes('triggerPlayerUnstuck'), 'main.js must wire tiered armor, plates & anti-stuck');
+    assert.ok(surfSrc4.includes('surfDist2>3844.0') && surfSrc4.includes('sdzgta-surface-6'), 'CampusSurfaces must apply 62m zero-loss micro-relief LOD');
+    assert.ok(perfSrc4.includes('rawZ >= 0.9995'), 'DeltaPostPipeline must early-out CAS & non-sun Bloom on pure sky pixels');
+    assert.ok(html4.includes('data-slot="6"') && html4.includes('data-slot="7"') && html4.includes('data-slot="8"') && html4.includes('id="hudArmorTier"'), 'index.html must expose Slots 6/7/8 and tiered armor HUD');
+    assert.ok(!/\.shadowBlur\s*=/.test(mainSrc4), 'main.js must remain 100% shadowBlur-free in V4.0');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.9 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V4.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

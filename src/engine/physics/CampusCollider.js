@@ -3,10 +3,11 @@ import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIM
 
 const CELL = 4;
 const RADIUS = 0.28;
-const STEP_HEIGHT = 0.38;
+const STEP_HEIGHT = 0.42;
 const STAND_HEAD = 1.68;
 const CROUCH_HEAD = 1.15;
 const DIR_EPS = 1e-7;
+const DEFLECT_ANGLES = [0.48, -0.48, 0.96, -0.96, 1.38, -1.38];
 
 const cellKey = (i, j) => i + j * 65536;
 
@@ -25,6 +26,8 @@ const _localMat = new THREE.Matrix4();
 const _clipA = new Float64Array(18);
 const _clipB = new Float64Array(18);
 const _contact = { x: 0, z: 0 };
+const _tmpContact = { x: 0, z: 0 };
+const _escPush = { x: 0, z: 0 };
 const _upOrig = new THREE.Vector3();
 const _upDir = new THREE.Vector3(0, 1, 0);
 const _upHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
@@ -709,6 +712,8 @@ export class CampusCollider {
     const proxies = bucket.proxy;
     for (let i = 0; i < proxies.length; i++) {
       const p = proxies[i];
+      // Soft ornamental foliage (shrubs/hedges) is walk-through so players never get wedged between bushes, walls & barriers!
+      if (p.kind === 'hedge') continue;
       if (bottom >= p.hi || top <= p.lo) continue;
       const dx = x - p.x, dz = z - p.z;
       const u = dx * p.ux + dz * p.uz;
@@ -751,6 +756,147 @@ export class CampusCollider {
     return winding > 0;
   }
 
+  /**
+   * 统计角色周围同时接触的刚性障碍物数量（用于识别墙角/栏杆/桌椅多面夹死）
+   */
+  countContacts(x, y, z, headHeight = STAND_HEAD, radius = RADIUS + 0.09) {
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return 0;
+    let hits = 0;
+    const bottom = y + STEP_HEIGHT + 0.02;
+    const top = y + headHeight;
+    const proxies = bucket.proxy;
+    for (let i = 0; i < proxies.length; i++) {
+      const p = proxies[i];
+      if (p.kind === 'hedge' || bottom >= p.hi || top <= p.lo) continue;
+      const dx = x - p.x, dz = z - p.z;
+      const u = dx * p.ux + dz * p.uz;
+      const v = dx * p.vx + dz * p.vz;
+      if (p.round) {
+        const ru = p.rx + radius, rv = p.rz + radius;
+        if ((u / ru) ** 2 + (v / rv) ** 2 < 1) hits++;
+      } else {
+        const du = u - Math.max(-p.rx, Math.min(p.rx, u));
+        const dv = v - Math.max(-p.rz, Math.min(p.rz, v));
+        if (du * du + dv * dv < radius * radius) hits++;
+      }
+      if (hits >= 3) return hits;
+    }
+    const walls = bucket.wall;
+    for (let i = 0; i < walls.length; i++) {
+      if (intersectsBody(walls[i], x, z, bottom, top, radius, _tmpContact)) {
+        hits++;
+        if (hits >= 3) return hits;
+      }
+    }
+    return hits;
+  }
+
+  _computeEscapePush(x, y, z, headHeight, radius, outVec) {
+    outVec.x = 0;
+    outVec.z = 0;
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return 0;
+    let count = 0;
+    const bottom = y + STEP_HEIGHT + 0.02;
+    const top = y + headHeight;
+
+    const proxies = bucket.proxy;
+    for (let i = 0; i < proxies.length; i++) {
+      const p = proxies[i];
+      if (p.kind === 'hedge' || bottom >= p.hi || top <= p.lo) continue;
+      const dx = x - p.x, dz = z - p.z;
+      const u = dx * p.ux + dz * p.uz;
+      const v = dx * p.vx + dz * p.vz;
+      let du, dv;
+      if (p.round) {
+        const ru = p.rx + radius, rv = p.rz + radius;
+        if ((u / ru) ** 2 + (v / rv) ** 2 >= 1) continue;
+        du = u / (ru * ru);
+        dv = v / (rv * rv);
+      } else {
+        du = u - Math.max(-p.rx, Math.min(p.rx, u));
+        dv = v - Math.max(-p.rz, Math.min(p.rz, v));
+        if (du * du + dv * dv >= radius * radius) continue;
+      }
+      const len = Math.hypot(du, dv) || 1;
+      outVec.x += (du * p.ux + dv * p.vx) / len;
+      outVec.z += (du * p.uz + dv * p.vz) / len;
+      count++;
+    }
+
+    const walls = bucket.wall;
+    for (let i = 0; i < walls.length; i++) {
+      if (intersectsBody(walls[i], x, z, bottom, top, radius, _tmpContact)) {
+        outVec.x += _tmpContact.x;
+        outVec.z += _tmpContact.z;
+        count++;
+        if (count >= 10) break;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * V4.0 多接触面迭代脱嵌求解器（彻底消除落地嵌墙、锐角夹角与道具重叠导致的地区卡死！）
+   */
+  depenetrateCharacter(pos, headHeight = STAND_HEAD, radius = RADIUS) {
+    if (!this.blocked(pos.x, pos.y, pos.z, headHeight, radius)) return false;
+
+    for (let iter = 0; iter < 6; iter++) {
+      const cnt = this._computeEscapePush(pos.x, pos.y, pos.z, headHeight, radius, _escPush);
+      const len = Math.hypot(_escPush.x, _escPush.z);
+      if (cnt === 0 || len < 1e-5) break;
+      const nx = pos.x + (_escPush.x / len) * 0.095;
+      const nz = pos.z + (_escPush.z / len) * 0.095;
+      const fy = this.floorAt(nx, nz, pos.y + 0.55, pos.y - 0.65);
+      pos.x = nx;
+      pos.z = nz;
+      if (fy !== null) pos.y = fy;
+      if (!this.blocked(pos.x, pos.y, pos.z, headHeight, radius)) return true;
+    }
+
+    // Still wedged (e.g. deep V-corner or closed shell overlap): spiral probe on the SAME story
+    for (let r = 0.25; r <= 2.6; r += 0.25) {
+      for (let i = 0; i < 12; i++) {
+        const ang = (Math.PI * 2 * i) / 12;
+        const xx = pos.x + Math.cos(ang) * r;
+        const zz = pos.z + Math.sin(ang) * r;
+        const fy = this.floorAt(xx, zz, pos.y + 0.65, pos.y - 0.85);
+        if (fy !== null && !this.blocked(xx, fy, zz, headHeight, radius)) {
+          pos.x = xx;
+          pos.y = fy;
+          pos.z = zz;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * V4.0 主动脱困（把被锐角栏杆/多面杂物困住的角色平滑移至同楼层最近开阔安全点，绝不穿层）
+   */
+  unstuckNearest(pos, headHeight = STAND_HEAD, radius = RADIUS) {
+    for (let r = 0.4; r <= 5.6; r += 0.4) {
+      for (let i = 0; i < 16; i++) {
+        const ang = (Math.PI * 2 * i) / 16;
+        const xx = pos.x + Math.cos(ang) * r;
+        const zz = pos.z + Math.sin(ang) * r;
+        const fy = this.floorAt(xx, zz, pos.y + 0.95, pos.y - 1.25);
+        if (fy !== null && !this.blocked(xx, fy, zz, headHeight, radius) && this.countContacts(xx, fy, zz, headHeight, radius + 0.14) === 0) {
+          pos.x = xx;
+          pos.y = fy;
+          pos.z = zz;
+          return true;
+        }
+      }
+    }
+    const safe = this.spawn(pos.x, pos.z, pos.y);
+    pos.copy(safe);
+    return true;
+  }
+
   heightAt(x, z, maxY = Infinity) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const y = this.floorAt(x, z, maxY);
@@ -790,6 +936,11 @@ export class CampusCollider {
     const radius = opts.radius ?? RADIUS;
     const airborne = !!opts.airborne;
     if (!Number.isFinite(dx) || !Number.isFinite(dz)) return { grounded: !airborne, inWater: false };
+
+    // V4.0 Auto-depenetrate before moving so characters NEVER stay frozen inside walls, corners or props!
+    if (!airborne) {
+      this.depenetrateCharacter(pos, head, radius);
+    }
 
     const length = Math.hypot(dx, dz);
     if (length >= DIR_EPS) {
@@ -845,6 +996,17 @@ export class CampusCollider {
           if (Math.abs(sz) > DIR_EPS && tryStep(0, sz)) continue;
           if (Math.abs(sx) > DIR_EPS && tryStep(sx, 0)) continue;
         }
+        // V4.0 6-angle crease deflection fan glides smoothly out of acute V-corners & railings
+        let escapedCorner = false;
+        for (let ai = 0; ai < DEFLECT_ANGLES.length; ai++) {
+          const ang = DEFLECT_ANGLES[ai];
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const scale = Math.max(0.42, ca);
+          const rx = (sx * ca - sz * sa) * scale;
+          const rz = (sx * sa + sz * ca) * scale;
+          if (tryStep(rx, rz)) { escapedCorner = true; break; }
+        }
+        if (escapedCorner) continue;
         break;
       }
     }

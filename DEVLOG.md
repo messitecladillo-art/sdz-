@@ -280,7 +280,7 @@
   - 3D PiP 双倍镜实弹开火（60 帧）：**`62.6 → 80.9 FPS`**（`p50 = 12.5ms`, `p95 = 16.8ms`, **`max = 20.8ms`**，**+29.2%**，尖峰 **-37.5%**）；
   - 180 帧综合：**`78.1 → 99.1 FPS`**（`p50 = 8.4ms`, **`p95 = 16.6ms`**，**+26.9%**）；
   - 渲染开销：**Draw Calls `599 → 408 DC`（-31.9%，启动 `676 → 453 DC`）**、南门全校三角面 `4,121,107 → 3,773,772`；
-  - 逐张视觉复检 `v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`（69 FPS · 406 DC）、`v36_ads_akm_kobra_transparent.png`（90 FPS · 407 DC）与实时 `http://localhost:3000` 标签页，确认题字、校徽、灯笼、彩旗、树冠、双倍镜与透明 1× 瞄具 **0% 画质损耗**；`restore_assets.py` 全绿、`check:git-size` 520 文件全部 `< 45 MB`、`zjgta` / `tsk_` 合规扫描均为 `0`。
+  - 逐张视觉复检 `v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`（69 FPS · 406 DC）、`v36_ads_akm_kobra_transparent.png`（90 FPS · 407 DC）与实时 `http://localhost:3000` 标签页，确认题字、校徽、灯笼、彩旗、树冠、双倍镜与透明 1× 瞄具 **0% 画质损耗**；`restore_assets.py` 全绿、`check:git-size` 520 文件全部 `< 45 MB`、旧代号与密钥合规扫描均为 `0`。
 
 ---
 
@@ -306,4 +306,32 @@
 - **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
   - 渲染负载：**`377 DC`**（较 V3.8 `-31 DC`、较 V3.7 `-222 DC`）、南门视野三角面 **`2,323,555`**（较 V3.8 狂降 **`-1,450,217` / -38.4%**，较 V3.7 降 **-43.6%**），`postQuality = 0.85`, `fboResizes = 0`, `errors = []`；
   - 180 帧实测：平视转动 **`101.5 FPS`（`p50 8.4ms / max 16.8ms`）**、穿树行走 **`95.4 FPS`（`p50 8.6ms / max 16.8ms`）**、3D PiP 双倍镜开火 **`73.3 FPS`（`p50 12.6ms / max 20.7ms`）**、180 帧综合 **`88.3 FPS`（`p95 16.7ms / p99 16.9ms / max 20.7ms`）**；
-  - 视觉复检 `v39_interactive_flowchart.png`、`v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`、`v36_ads_akm_kobra_transparent.png`（104 FPS · 394 DC）与实时 `1280×800` 浏览器截图全部通过；`restore_assets.py` 全绿、`check:git-size` 521 文件均 `< 45 MB`、`zjgta` / `tsk_` 合规扫描均为 `0`。
+  - 视觉复检 `v39_interactive_flowchart.png`、`v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`、`v36_ads_akm_kobra_transparent.png`（104 FPS · 394 DC）与实时 `1280×800` 浏览器截图全部通过；`restore_assets.py` 全绿、`check:git-size` 521 文件均 `< 45 MB`、旧代号与密钥合规扫描均为 `0`。
+
+---
+
+## V4.0 零卡死四层脱困物理 × 全武备（副枪/爪刀/4类投掷物） × Lv.1–4 头甲插板 × 零损着色器破 111 FPS
+
+### 1. 根治实机南门 V 型狭角卡死（`src/engine/physics/CampusCollider.js`, `src/game/main.js`）
+- **实机故障根因**：玩家在南门西门卫室墙面、低矮绿化灌木丛（`~hedge`）与白色移动护栏之间跳跃跨越 `0.9m` 障碍后，重力将角色降落回灌木/护栏代理体积内部；一旦起始点 `blocked(pos) === true`，`moveCharacter` 每 `0.19m` 子步四向均判死，导致角色彻底动弹不得。
+- **四层数学防卡死方案**：
+  1. 绿化灌木代理（`p.kind === 'hedge'`）改为自然可穿过软植被，从根源消除灌木与护栏夹角死锁；`STEP_HEIGHT` 提升至 `0.42m`；
+  2. 新增 `countContacts()`、`_computeEscapePush()`、`depenetrateCharacter()`（6 迭代多接触面法线推离 + 同层螺旋脱困）及 `unstuckNearest()`（`0.4..5.6m` 同层无接触开阔面搜索 + `spawn()` 兜底）；
+  3. `moveCharacter()` 在接地移动前主动推离，并为急性 V 型夹角新增 **6 角度滑行偏转扇（`±0.48 / ±0.96 / ±1.38 rad`）**；落地瞬间亦自动执行 `depenetrateCharacter()`；
+  4. `main.js` 新增 **0.55s 主动防卡死看门狗**（按住方向键位移 `<0.06m` 且处于阻塞/双面夹角时自动脱困），并开放顶部 **`脱困`** 按钮与 **`Backspace`** 手动脱困。
+
+### 2. 副武器（Slot 6）、副副武器爪刀（Slot 7）与 4 类可持握投掷物（Slot 8）（`WeaponDefs.js`, `WeaponSystem.js`, `VFXPool.js`, `ProceduralAudio.js`, `HumanoidBiomechanics.js`, `BotAndHordeDirector.js`）
+- **Slot 6 `QSZ-92G · 晚自习银星`（副武器）**：9×19mm DAP92 `15/90` 发、`0.15s` 极速掏枪、`1.16×` 高机动，含往复套筒、氚光三点准星、微型激光、侧置 OLED 弹显、013 校牌挂饰与双手握枪 1P 模组，完整支持开镜射击、弹壳抛射与战术换弹；
+- **Slot 7 `战术爪刀 · 零一三青锋`（副副武器）**：`1.24×` CS 级高速跑刀、左键轻挥 `55` / 右键重刺 `98`（背后 `dot > 0.30` 触发 **`210` 秒杀背刺解构**）、`F` 键食指环 360° 炫酷转刀检视与专属挥砍/击甲/击铁音效；
+- **Slot 8 全 4 类战术投掷物（持握左远投/右低抛 + `G` 快捷投掷 + `T` 切换）**：脉冲破片雷（`frag`）、青墨烟雾弹（`smoke`，14.5s 浓烟 + `VFXPool.isLineBlockedBySmoke` 真实阻断 AI 视线）、闪光震爆弹（`stun`，`4.0s` 震爆瘫痪敌方 Bot + 耳鸣冲击音效）、铝热燃烧弹（`thermite`，触地瞬爆 + 6.5s 零额外 DC 熔甲火区 `1.45×` 碎甲 DoT + AI 主动规避火区）；同步修复 `WeaponSystem.equip()` 重置 `autoReloadOnEmpty` 的隐蔽缺陷。
+
+### 3. Lv.1–4 分级头甲、陶瓷防弹插板与全链路战斗补给（`main.js`, `BotAndHordeDirector.js`, `MobileTouchHUD.js`, `public/index.html`）
+- **独立头盔 + 护甲四级减伤**：Lv.1 执勤甲 (`75/60`, 55%/45%)、Lv.2 复合甲 (`100/85`, 70%/58%，默认)、Lv.3 青花甲 (`125/105`, 78%/68%)、Lv.4 金钟甲 (`150/130`, 85%/76%)，分段护甲条随等级变色并实时展示头盔值；
+- **陶瓷插板与战斗续航**：初始 4 块防弹插板，按 `K` / `9` / `Shift+H` / 点击 `打甲 K`（手机端 `打甲`）快速插板恢复 `+65` 护甲与 `+45` 头盔，并播放 1P 插板动画与魔术贴+陶瓷落位声效；烽火红箱新增真实功能掉落（Lv.3/Lv.4 头甲、插板×2、医疗包×2、全投掷物+1、弹药箱），淘汰敌人自动补插板/弹药（每 2 杀补医疗包与投掷物），击败巨像 Boss 直升 Lv.4 金钟甲；开启智能辅助时脱战自动补甲与缓慢脱战自愈。
+
+### 4. 零画质损耗着色器提速、窄屏零重叠 HUD 与 V4.0 全量实机验收
+- **零损画质提速（`CampusSurfaces.js`, `PerformanceOptimizer.js`, `main.js`）**：校园非玻璃表面 62m 亚像素微浮雕距离 LOD（`sdzgta-surface-6`）、后处理天空像素 `rawZ >= 0.9995` 早退跳过冗余 4-tap CAS 与非太阳区 HDR Bloom、`WorldPartitionHLOD` 转向阈值调优至 `0.988`、`pipCam.far` 收敛至 `440m` 并隐藏镜内废弹壳；窄屏 `<1380px` 下 `.slot-strip` 自动双行换行且 3D 路标避让右下角弹药签。
+- **无头 CLI QA (`npm run test:sim`)**：**26/26 PASS**（`2.91s`，新增 Check 26 全覆盖防卡死推离/软灌木/南门脱困、QSZ-92G、爪刀背刺 `210`、4 类投掷物/烟雾阻挡 LOS/铝热火区、插板与着色器 LOD 守卫）。
+- **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
+  - 平视转动 **`134.6 FPS`（`avg 7.43ms / p50 8.3ms`）**、穿树行走 **`124.2 FPS`（`p99 12.8ms / max 12.8ms`）**、3D PiP 双倍镜实弹开火 **`88.3 FPS`（`p50 12.4ms / p95 16.6ms`）**、180 帧综合 **`111.9 FPS`（`avg 8.94ms / p50 8.4ms / p95 12.6ms`，较 V3.9 暴涨 `+23.6 FPS` / +26.7%）**；
+  - **7/7 ADS 开镜射击矩阵全绿**（含 `qsz92`）、`fboResizes = 0`、`errors = []`；视觉复检 `v40_qsz92_and_lv4_armor.png`（136 FPS）、`v35_ads_pip_firing_muzzle.png`、`v37_muzzle_flame_and_hit_ink.png`、`v39_interactive_flowchart.png` 与实时 `http://localhost:3000` 浏览器 `1280×800` 零重叠核验全部通过。

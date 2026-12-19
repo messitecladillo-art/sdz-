@@ -19,15 +19,15 @@ const DIFFICULTY_CFG = {
 
 /** 烽火地带梦核高价值物资池（白 / 绿 / 蓝 / 紫 / 金 / 大红） */
 const DREAMCORE_LOOT_TABLE = [
-  { name: '曼德尔 · 16:40阈限磁芯', rarity: 'red', value: 188000, weight: 4 },
-  { name: '省丹中百年金钟微缩座', rarity: 'gold', value: 72000, weight: 10 },
-  { name: '文昌青花瓷纳米医疗核', rarity: 'gold', value: 58000, weight: 12 },
-  { name: '1998复古CRT显像主板', rarity: 'purple', value: 26500, weight: 20 },
-  { name: '高三(013)绝版金墨密卷', rarity: 'purple', value: 19800, weight: 22 },
-  { name: '微机室光学单反镜头组', rarity: 'blue', value: 11200, weight: 32 },
-  { name: '省丹中特勤加密IC卡', rarity: 'blue', value: 8600, weight: 35 },
-  { name: '军规 5.56 穿甲弹盒', rarity: 'green', value: 4200, weight: 45 },
-  { name: '战术纳米修复凝胶', rarity: 'green', value: 3600, weight: 45 },
+  { name: '曼德尔 · 16:40阈限磁芯', rarity: 'red', value: 188000, weight: 4, gear: 'armor4' },
+  { name: '四级金钟满配防弹套组', rarity: 'gold', value: 78000, weight: 9, gear: 'armor4' },
+  { name: '三级青花陶瓷重甲', rarity: 'gold', value: 58000, weight: 14, gear: 'armor3' },
+  { name: '1998复古CRT显像主板', rarity: 'purple', value: 26500, weight: 18 },
+  { name: '高三(013)绝版金墨密卷', rarity: 'purple', value: 19800, weight: 18 },
+  { name: '战术四联投掷补给箱', rarity: 'blue', value: 11800, weight: 28, gear: 'grenades' },
+  { name: '复合陶瓷防弹插板×2', rarity: 'blue', value: 9400, weight: 36, gear: 'plates' },
+  { name: '军规 5.56/9mm 穿甲弹盒', rarity: 'green', value: 4200, weight: 38, gear: 'ammo' },
+  { name: '战术纳米修复急救包×2', rarity: 'green', value: 5600, weight: 42, gear: 'medkit' },
 ];
 
 function rollLootItems(isVault = false) {
@@ -107,6 +107,7 @@ export class BotAndHordeDirector {
     this.extractionZones = [];
     this.bagValue = 0;
     this.bagItems = [];
+    this.pendingGearDrops = [];
     this.extractProgress = 0;
     this.extractActiveZone = null;
     this.hazardExtracted = false;
@@ -295,6 +296,7 @@ export class BotAndHordeDirector {
     this.ringsCleared = 0;
     this.bagValue = 0;
     this.bagItems = [];
+    this.pendingGearDrops = [];
     this.alphaTickets = 300;
     this.bravoTickets = 300;
 
@@ -486,11 +488,19 @@ export class BotAndHordeDirector {
     it.taken = true;
     this.bagValue += it.value;
     this.bagItems.push(it);
+    if (it.gear) this.pendingGearDrops.push(it.gear);
     if (box.items.every((x) => x.taken)) {
       box.opened = true;
       box.beacon.visible = false;
     }
     return it;
+  }
+
+  consumePendingGearDrops() {
+    if (!this.pendingGearDrops.length) return [];
+    const out = this.pendingGearDrops.slice();
+    this.pendingGearDrops.length = 0;
+    return out;
   }
 
   takeAllFromBox(box) {
@@ -557,6 +567,7 @@ export class BotAndHordeDirector {
       strafeDir: Math.random() < 0.5 ? 1 : -1,
       strafeTimer: 2 + Math.random() * 2,
       underFireTimer: 0,
+      stunTimer: 0,
       losBlocked: false,
       stuckAcc: 0,
       bypassTimer: 0,
@@ -596,12 +607,14 @@ export class BotAndHordeDirector {
     }
   }
 
-  damageBot(bot, rawDamage, zone, attackerId, onEliminated, hitDir = null, bodyPart = null) {
+  damageBot(bot, rawDamage, zone, attackerId, onEliminated, hitDir = null, bodyPart = null, opts = null) {
     if (!bot.alive) return { eliminated: false, damage: 0, hitArmor: false, armorBroken: false };
     const prevArmor = bot.armor || 0;
-    const armorMit = prevArmor > 0 ? 0.65 : 1.0;
+    const isThermite = Boolean(opts?.isThermite);
+    const isMelee = Boolean(opts?.isMelee);
+    const armorMit = prevArmor > 0 ? (isMelee ? 0.85 : isThermite ? 0.90 : 0.65) : 1.0;
     const dealt = Math.max(4, Math.round(rawDamage * armorMit));
-    if (prevArmor > 0) bot.armor = Math.max(0, prevArmor - Math.round(dealt * 0.45));
+    if (prevArmor > 0) bot.armor = Math.max(0, prevArmor - Math.round(dealt * (isThermite ? 1.45 : 0.45)));
     const hitArmor = prevArmor > 0 && zone !== 'head';
     const armorBroken = prevArmor > 0 && bot.armor <= 0;
     bot.hp -= dealt;
@@ -849,6 +862,7 @@ export class BotAndHordeDirector {
       if (b.talkTimer > 0) b.talkTimer = Math.max(0, b.talkTimer - dt);
       if (b.underFireTimer > 0) b.underFireTimer = Math.max(0, b.underFireTimer - dt);
       if (b.bypassTimer > 0) b.bypassTimer = Math.max(0, b.bypassTimer - dt);
+      if (b.stunTimer > 0) b.stunTimer = Math.max(0, b.stunTimer - dt);
       const botVoiceLevel = b.talkTimer > 0
         ? Math.min(1, 0.40 + 0.54 * Math.abs(Math.sin(b.talkTimer * 14.5)))
         : 0;
@@ -874,20 +888,28 @@ export class BotAndHordeDirector {
 
       let enemy = null;
       let bestDist = b.team === 'synth' ? 75 : 78;
-      for (let j = 0; j < allTargets.length; j++) {
-        const t = allTargets[j];
-        if (!t.alive || t.id === b.id) continue;
-        if (b.team === t.team && b.team !== 'ffa') continue;
-        if (this.vfx?.isInsideSmoke(t.pos)) continue;
-        const d = b.pos.distanceTo(t.pos);
-        if (d < bestDist) {
-          bestDist = d;
-          enemy = t;
+      if (b.stunTimer <= 0) {
+        for (let j = 0; j < allTargets.length; j++) {
+          const t = allTargets[j];
+          if (!t.alive || t.id === b.id) continue;
+          if (b.team === t.team && b.team !== 'ffa') continue;
+          if (this.vfx?.isInsideSmoke(t.pos) || this.vfx?.isLineBlockedBySmoke?.(b.pos, t.pos)) continue;
+          const d = b.pos.distanceTo(t.pos);
+          if (d < bestDist) {
+            bestDist = d;
+            enemy = t;
+          }
         }
       }
 
       let moveX = 0, moveZ = 0, moveSpeed = cfg.speed;
-      if (b.team === 'synth') {
+      if (b.stunTimer > 0) {
+        // V4.0 Flashbang / Stunned state: disoriented stagger & cannot fire!
+        b.yaw += Math.sin(b.stunTimer * 12) * dt * 2.4;
+        b.crouch = true;
+        moveX = Math.cos(b.yaw) * cfg.speed * 0.28;
+        moveZ = Math.sin(b.yaw) * cfg.speed * 0.28;
+      } else if (b.team === 'synth') {
         const chase = enemy || (this.mode === 'pve' ? localPlayer : null);
         if (chase) {
           _toTarget.subVectors(chase.pos, b.pos);
@@ -997,6 +1019,19 @@ export class BotAndHordeDirector {
           b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
           moveX = (_toTarget.x / dist) * (cfg.speed * 0.88);
           moveZ = (_toTarget.z / dist) * (cfg.speed * 0.88);
+        }
+        // Evade active thermite fire zones so AI moves out of molten flames!
+        if (this.weaponSys?.thermiteZones?.length) {
+          for (let zi = 0; zi < this.weaponSys.thermiteZones.length; zi++) {
+            const z = this.weaponSys.thermiteZones[zi];
+            const fx = b.pos.x - z.pos.x, fz = b.pos.z - z.pos.z;
+            const fd = Math.hypot(fx, fz);
+            if (fd < z.radius + 1.2 && fd > 0.01) {
+              moveX = (fx / fd) * (cfg.speed * 1.25);
+              moveZ = (fz / fd) * (cfg.speed * 1.25);
+              break;
+            }
+          }
         }
       }
 

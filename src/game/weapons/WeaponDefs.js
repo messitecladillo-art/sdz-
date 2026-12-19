@@ -250,15 +250,208 @@ export const WEAPON_DEFS = {
     lcdColor: '#ff70c8',
     laserColor: 0x38e8ff,
   },
+  qsz92: {
+    id: 'qsz92',
+    slot: 6,
+    name: 'QSZ-92G · 晚自习银星',
+    caliber: '9×19mm DAP92 · 副武器',
+    category: 'PISTOL',
+    damage: 36,
+    headMult: 2.45,
+    rpm: 460,
+    magSize: 15,
+    reserveMax: 90,
+    reloadTime: 1.22,
+    muzzleVel: 390,
+    gravityScale: 1.2,
+    spreadHip: 0.013,
+    spreadStand: 0.0024,
+    spreadMove: 0.0075,
+    spreadAds: 0.0016,
+    moveSpeedMult: 1.16,
+    recoilPitch: 0.014,
+    recoilYaw: 0.004,
+    auto: false,
+    optic: 'iron_pistol',
+    adsFov: 60,
+    pellets: 1,
+    bodyColor: 0x252b33,
+    accentColor: 0xc2ccd6,
+    dreamStyle: 'silver92',
+    lcdColor: '#9ee8ff',
+    laserColor: 0x52ff9a,
+  },
+  karambit: {
+    id: 'karambit',
+    slot: 7,
+    name: '战术爪刀 · 零一三青锋',
+    caliber: '钛氮曲刃 · 左轻挥/右重刺背刺',
+    category: 'MELEE',
+    damage: 55,
+    heavyDamage: 98,
+    backstabDamage: 210,
+    headMult: 1.55,
+    rpm: 175,
+    magSize: 1,
+    reserveMax: 0,
+    reloadTime: 0.5,
+    muzzleVel: 0,
+    gravityScale: 0,
+    spreadHip: 0.004,
+    spreadStand: 0.004,
+    spreadMove: 0.004,
+    spreadAds: 0.004,
+    moveSpeedMult: 1.24,
+    recoilPitch: 0.004,
+    recoilYaw: 0.002,
+    auto: true,
+    optic: 'none',
+    adsFov: 74,
+    pellets: 0,
+    range: 2.55,
+    bodyColor: 0x213542,
+    accentColor: 0x4de6d4,
+    dreamStyle: 'titanium',
+    lcdColor: '#7ce2ec',
+    laserColor: 0x38e8ff,
+  },
+  throwable: {
+    id: 'throwable',
+    slot: 8,
+    name: '战术投掷 · 手持预瞄',
+    caliber: '左键远投 · 右键低抛 · T切4种雷',
+    category: 'THROWABLE',
+    damage: 0,
+    headMult: 1.0,
+    rpm: 90,
+    magSize: 1,
+    reserveMax: 0,
+    reloadTime: 0.4,
+    muzzleVel: 22.5,
+    gravityScale: 1.0,
+    spreadHip: 0.006,
+    spreadStand: 0.006,
+    spreadMove: 0.006,
+    spreadAds: 0.006,
+    moveSpeedMult: 1.14,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    auto: false,
+    optic: 'none',
+    adsFov: 74,
+    pellets: 0,
+    bodyColor: 0x334036,
+    accentColor: 0xff9438,
+    dreamStyle: 'ordnance',
+    lcdColor: '#ffbe64',
+    laserColor: 0xff9438,
+  },
 };
 
 export const WEAPON_LIST = Object.values(WEAPON_DEFS);
 
 export const THROWABLE_DEFS = [
-  { id: 'frag', name: '脉冲破片雷', color: 0xff9438, fuse: 2.3, radius: 9.5, damage: 115 },
-  { id: 'smoke', name: '体积烟雾弹', color: 0x9fb8c7, fuse: 1.6, radius: 6.5, damage: 0 },
-  { id: 'stun', name: '战术震爆弹', color: 0x45e6ff, fuse: 1.5, radius: 8.5, damage: 22 },
+  { id: 'frag', short: '破片', name: '脉冲破片雷', color: 0xff9438, accent: 0x3f523a, fuse: 2.2, radius: 10.0, damage: 125, impactDetonate: false },
+  { id: 'smoke', short: '浓烟', name: '砚池体积烟雾弹', color: 0x9fb8c7, accent: 0x3d8f73, fuse: 1.4, radius: 7.5, damage: 0, impactDetonate: false },
+  { id: 'stun', short: '震爆', name: '战术震爆闪光弹', color: 0x45e6ff, accent: 0x26313d, fuse: 1.35, radius: 11.5, damage: 24, impactDetonate: false },
+  { id: 'thermite', short: '铝热', name: '铝热破甲燃烧罐', color: 0xff5436, accent: 0xc98a2c, fuse: 3.2, radius: 4.6, damage: 34, impactDetonate: true },
 ];
+
+/**
+ * 构建 4 类高精度 3D 战术投掷物模型（供 Slot 8 手持 1P 视模与投出后的飞行雷体共用！）
+ */
+export function buildGrenade3DMesh(thDef = THROWABLE_DEFS[0], scale = 1.0) {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: thDef.accent || 0x3d4f3a,
+    roughness: 0.44,
+    metalness: 0.42,
+  });
+  const bandMat = new THREE.MeshStandardMaterial({
+    color: thDef.color || 0xff9438,
+    emissive: thDef.color || 0xff9438,
+    emissiveIntensity: thDef.id === 'thermite' ? 0.85 : 0.35,
+    roughness: 0.32,
+    metalness: 0.45,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.28, metalness: 0.85 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xdfb454, roughness: 0.24, metalness: 0.90 });
+
+  if (thDef.id === 'frag') {
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.044, 14, 12), bodyMat);
+    core.scale.set(0.95, 1.18, 0.95);
+    g.add(core);
+    for (let r = -1; r <= 1; r++) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.041 - Math.abs(r) * 0.005, 0.0038, 6, 14), steelMat);
+      rib.rotation.x = Math.PI / 2;
+      rib.position.y = r * 0.017;
+      g.add(rib);
+    }
+    const glowBand = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.0032, 6, 14), bandMat);
+    glowBand.rotation.x = Math.PI / 2;
+    glowBand.position.y = 0.008;
+    g.add(glowBand);
+  } else if (thDef.id === 'smoke') {
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.124, 14), bodyMat);
+    g.add(cyl);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0375, 0.0375, 0.026, 14), bandMat);
+    band.position.y = 0.014;
+    g.add(band);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.008, 8), steelMat);
+      vent.position.set(Math.cos(a) * 0.020, 0.064, Math.sin(a) * 0.020);
+      g.add(vent);
+    }
+  } else if (thDef.id === 'stun') {
+    const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.128, 6), bodyMat);
+    g.add(hex);
+    for (const py of [-0.034, 0.034]) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.014, 12), steelMat);
+      collar.position.y = py;
+      g.add(collar);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.012, 8), bandMat);
+      port.rotation.z = Math.PI / 2;
+      port.rotation.y = a;
+      port.position.set(Math.cos(a) * 0.031, 0, Math.sin(a) * 0.031);
+      g.add(port);
+    }
+  } else {
+    // Thermite armor-melting incendiary canister with glowing molten plasma window
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.037, 0.132, 12), steelMat);
+    g.add(cyl);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.0372, 0.0372, 0.056, 12), bandMat);
+    g.add(core);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.082, 0.008), bodyMat);
+      bar.position.set(Math.cos(a) * 0.036, 0, Math.sin(a) * 0.036);
+      g.add(bar);
+    }
+  }
+
+  // Fuse head, striker spoon lever & brass pull-ring pin (common to all 4 tactical ordnance types)
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.020, 0.024, 10), steelMat);
+  cap.position.y = 0.068;
+  g.add(cap);
+  const fuseHead = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.018, 0.032), steelMat);
+  fuseHead.position.set(0, 0.084, 0.004);
+  g.add(fuseHead);
+  const spoon = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.095, 0.005), steelMat);
+  spoon.position.set(0, 0.036, 0.040);
+  spoon.rotation.x = 0.14;
+  g.add(spoon);
+  const pinRing = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.0026, 6, 14), brassMat);
+  pinRing.position.set(-0.024, 0.080, 0.002);
+  pinRing.rotation.y = 0.35;
+  g.add(pinRing);
+
+  g.scale.setScalar(scale);
+  return g;
+}
 
 function addOrientedLimb(parent, pStart, pEnd, rTop, rBot, mat, isCapsule = false) {
   const dir = pEnd.clone().sub(pStart);
@@ -880,12 +1073,319 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
  * - isViewModel=true: 克隆完整 1:1 武器（含可动复进枪机 Bolt、独立弹匣 Mag、真画中画 PiP 目镜圆盘、侧置 VFD 弹药屏、PEQ 激光束与落点、摇摆 013 IC 卡挂饰与角色联动 3 指节双手）
  * - isViewModel=false (3P Bot/联机): 材质合批为 2–4 Draw Call 并附带精确 GripSocket / ForeSocket 供 2-Bone 骨骼 IK 抓握！
  */
-export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'student') {
-  if (!isViewModel && WEAPON_3P_CACHE.has(weaponId)) {
-    return WEAPON_3P_CACHE.get(weaponId).clone();
+export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'student', subVariant = null) {
+  const cacheKey3P = subVariant ? `${weaponId}:${subVariant}` : weaponId;
+  if (!isViewModel && WEAPON_3P_CACHE.has(cacheKey3P)) {
+    return WEAPON_3P_CACHE.get(cacheKey3P).clone();
   }
   const def = WEAPON_DEFS[weaponId] || WEAPON_DEFS.qbz191;
   const tex = getDreamcoreTextures();
+
+  // =========================================================================
+  // V4.0 Dedicated High-Craft Builders for Slot 6 (QSZ-92G Sidearm), Slot 7 (Karambit Melee) & Slot 8 (Equippable Throwables)
+  // =========================================================================
+  if (def.id === 'qsz92') {
+    const g = new THREE.Group();
+    const slideMat = new THREE.MeshStandardMaterial({ color: 0xbcc6d0, map: tex.gunmetal || null, metalness: 0.86, roughness: 0.24 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1c2128, map: tex.nylon || null, metalness: 0.26, roughness: 0.56 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x161a20, metalness: 0.88, roughness: 0.22 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdce4ec, metalness: 0.94, roughness: 0.14 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xe3b84f, metalness: 0.88, roughness: 0.22 });
+    const tritiumMat = new THREE.MeshBasicMaterial({ color: 0x62ff9e });
+    const smokeMagMat = new THREE.MeshStandardMaterial({ color: 0x1e262e, transparent: true, opacity: 0.54, roughness: 0.18 });
+
+    // Sculpted polymer dustcover + beaver-tail lower frame + under-barrel Picatinny rail
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.026, 0.195), frameMat);
+    frame.position.set(0, -0.004, -0.026);
+    g.add(frame);
+    const dustRail = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.008, 0.068), steelMat);
+    dustRail.position.set(0, -0.019, -0.088);
+    g.add(dustRail);
+    for (let i = 0; i < 4; i++) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.004, 0.007), frameMat);
+      slot.position.set(0, -0.022, -0.064 - i * 0.015);
+      g.add(slot);
+    }
+
+    // Reciprocating Brushed-Silver Slide (bolt ref kicks back on every shot!)
+    const bolt = new THREE.Group();
+    const slideMain = new THREE.Mesh(new THREE.BoxGeometry(0.031, 0.030, 0.198), slideMat);
+    slideMain.position.set(0, 0.021, -0.028);
+    bolt.add(slideMain);
+    const slideTop = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.006, 0.194), slideMat);
+    slideTop.position.set(0, 0.037, -0.028);
+    bolt.add(slideTop);
+    // Front & rear cocking serrations
+    for (let s = 0; s < 6; s++) {
+      const ser = new THREE.Mesh(new THREE.BoxGeometry(0.0325, 0.020, 0.003), steelMat);
+      ser.position.set(0, 0.021, 0.020 + s * 0.0075);
+      bolt.add(ser);
+    }
+    // Tritium 3-dot iron sights (rear notch + front post)
+    const rearSightL = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.010, 0.012), steelMat);
+    rearSightL.position.set(-0.0075, 0.044, 0.056);
+    const rearSightR = rearSightL.clone();
+    rearSightR.position.x = 0.0075;
+    bolt.add(rearSightL, rearSightR);
+    for (const sx of [-0.0075, 0.0075]) {
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0018, 8), tritiumMat);
+      dot.position.set(sx, 0.044, 0.0625);
+      bolt.add(dot);
+    }
+    const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.011, 0.010), steelMat);
+    frontPost.position.set(0, 0.044, -0.118);
+    bolt.add(frontPost);
+    const frontDot = new THREE.Mesh(new THREE.CircleGeometry(0.0020, 8), new THREE.MeshBasicMaterial({ color: 0xff5a38 }));
+    frontDot.position.set(0, 0.045, -0.1125);
+    bolt.add(frontDot);
+    g.add(bolt);
+
+    // Chrome chamber barrel hood & muzzle crown
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0076, 0.135, 12), chromeMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.022, -0.068);
+    g.add(barrel);
+    const chamberHood = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.012, 0.036), chromeMat);
+    chamberHood.position.set(0.003, 0.034, -0.018);
+    g.add(chamberHood);
+    const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.016, 0.014), steelMat);
+    hammer.position.set(0, 0.022, 0.072);
+    hammer.rotation.x = -0.35;
+    g.add(hammer);
+
+    // Ergonomic Grip, Trigger Guard, Curved Trigger & Removably Animated 15-rd Magazine!
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.112, 0.046), frameMat);
+    grip.position.set(0, -0.066, 0.038);
+    grip.rotation.x = 0.24;
+    g.add(grip);
+    const trigGuardB = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.005, 0.056), frameMat);
+    trigGuardB.position.set(0, -0.044, -0.016);
+    const trigGuardF = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.032, 0.005), frameMat);
+    trigGuardF.position.set(0, -0.028, -0.044);
+    const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.022, 0.007), brassMat);
+    trigger.position.set(0, -0.028, -0.012);
+    trigger.rotation.x = 0.28;
+    g.add(trigGuardB, trigGuardF, trigger);
+
+    const mag = new THREE.Group();
+    mag.position.set(0, -0.074, 0.040);
+    mag.rotation.x = 0.24;
+    const magBody = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.110, 0.032), smokeMagMat);
+    mag.add(magBody);
+    const magPlate = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.010, 0.040), steelMat);
+    magPlate.position.y = -0.056;
+    mag.add(magPlate);
+    for (let r = 0; r < 4; r++) {
+      const rd = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.024, 6), brassMat);
+      rd.rotation.x = Math.PI / 2;
+      rd.position.set(r % 2 ? 0.003 : -0.003, 0.034 - r * 0.018, 0);
+      mag.add(rd);
+    }
+    g.add(mag);
+
+    // Compact under-barrel tactical micro-laser module
+    const laserMod = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.020, 0.054), steelMat);
+    laserMod.position.set(0, -0.030, -0.088);
+    g.add(laserMod);
+
+    const muzzlePos = new THREE.Vector3(0, 0.022, -0.140);
+    if (!isViewModel) {
+      const batched = mergeGroupByMaterial(g);
+      batched.userData = { muzzleZ: -0.145, gripSockets: WEAPON_GRIP_SOCKETS.qsz92 };
+      WEAPON_3P_CACHE.set(cacheKey3P, batched);
+      return batched.clone();
+    }
+
+    // 1P Laser Pivot, Side Mini-OLED Counter, 013 Charm, 1P Two-Handed Pistol Grip & Muzzle Flame
+    const laserPivot = new THREE.Group();
+    laserPivot.position.set(0, -0.030, -0.116);
+    const beamGeo = new THREE.CylinderGeometry(0.0012, 0.0012, 1.0, 6);
+    beamGeo.rotateX(Math.PI / 2);
+    beamGeo.translate(0, 0, -0.5);
+    const laserBeam = new THREE.Mesh(
+      beamGeo,
+      new THREE.MeshBasicMaterial({ color: def.laserColor, transparent: true, opacity: 0.36, depthWrite: false })
+    );
+    laserBeam.scale.z = 26;
+    const laserDot = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 5), new THREE.MeshBasicMaterial({ color: def.laserColor }));
+    laserDot.position.set(0, 0, -26);
+    laserPivot.add(laserBeam, laserDot);
+    g.add(laserPivot);
+
+    const ammoLCD = createWeaponAmmoLCD(def.magSize, def.lcdColor);
+    const lcdBezel = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.018, 0.034), steelMat);
+    lcdBezel.position.set(-0.018, 0.021, 0.012);
+    const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.030, 0.015), new THREE.MeshBasicMaterial({ map: ammoLCD.texture || null }));
+    lcdScreen.rotation.y = -Math.PI / 2;
+    lcdScreen.position.set(-0.0215, 0.021, 0.012);
+    g.add(lcdBezel, lcdScreen);
+
+    const charmPivot = new THREE.Group();
+    charmPivot.position.set(-0.016, -0.010, -0.052);
+    const cRing = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0014, 6, 10), brassMat);
+    const cCard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.003, 0.032, 0.022),
+      new THREE.MeshStandardMaterial({ map: tex.icCard || null, emissive: 0x265e78, emissiveIntensity: 0.35, roughness: 0.25 })
+    );
+    cCard.position.set(-0.003, -0.022, 0);
+    charmPivot.add(cRing, cCard);
+    g.add(charmPivot);
+
+    const builtHands = buildFirstPersonHands(
+      tex,
+      true,
+      new THREE.Vector3(0, -0.068, 0.044),
+      new THREE.Vector3(-0.012, -0.072, 0.026),
+      true,
+      operatorId
+    );
+    g.add(builtHands.group);
+
+    const flameRig = createMuzzleFlameRig('mp5k', muzzlePos);
+    g.add(flameRig.muzzleFlame, flameRig.barrelSmoke);
+
+    g.userData = {
+      muzzleZ: -0.145,
+      bolt,
+      boltRestPos: new THREE.Vector3(0, 0, 0),
+      boltRestZ: 0,
+      mag,
+      magRestPos: mag.position.clone(),
+      leftHandGroup: builtHands.leftGroup,
+      rightHandGroup: builtHands.rightGroup,
+      laserPivot,
+      laserBeam,
+      laserDot,
+      ammoLCD,
+      charmPivot,
+      sightPos: new THREE.Vector3(0, 0.045, 0.05),
+      reflexSpec: { adsZ: -0.31 },
+      muzzleFlame: flameRig.muzzleFlame,
+      muzzleBaseScale: 0.11,
+      barrelSmoke: flameRig.barrelSmoke,
+      barrelSmokeMat: flameRig.barrelSmokeMat,
+      muzzleRestPos: muzzlePos.clone(),
+      gripSockets: WEAPON_GRIP_SOCKETS.qsz92,
+    };
+    return g;
+  }
+
+  if (def.id === 'karambit') {
+    const g = new THREE.Group();
+    const bladeMat = new THREE.MeshStandardMaterial({
+      color: 0x62d6dc,
+      map: tex.gunmetal || null,
+      emissive: 0x0d3640,
+      emissiveIntensity: 0.22,
+      metalness: 0.92,
+      roughness: 0.16,
+    });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xeaf7ff, metalness: 0.96, roughness: 0.10 });
+    const g10Mat = new THREE.MeshStandardMaterial({ color: 0x1b2128, map: tex.nylon || null, roughness: 0.62, metalness: 0.18 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xdcb252, metalness: 0.90, roughness: 0.20 });
+
+    const knifePivot = new THREE.Group();
+    knifePivot.position.set(0, -0.015, -0.02);
+    // Ergonomic curved G10 grip handle + finger notches + 3 brass Torx screws + index retention ring
+    for (let i = 0; i < 4; i++) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.032), g10Mat);
+      seg.position.set(0, -0.010 - i * 0.014, 0.028 - i * 0.024);
+      seg.rotation.x = 0.26 - i * 0.14;
+      knifePivot.add(seg);
+    }
+    for (let s = 0; s < 3; s++) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.016, 8), brassMat);
+      screw.rotation.z = Math.PI / 2;
+      screw.position.set(0, -0.014 - s * 0.012, 0.018 - s * 0.022);
+      knifePivot.add(screw);
+    }
+    const fingerRing = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0044, 8, 18), brassMat);
+    fingerRing.rotation.y = Math.PI / 2;
+    fingerRing.position.set(0, -0.006, 0.056);
+    knifePivot.add(fingerRing);
+
+    // Sculpted curved titanium hawkbill blade (6 tapered segments + razor inner bevel + fuller spine!)
+    const bladeCurve = [
+      { y: -0.038, z: -0.054, len: 0.042, h: 0.028, rx: 0.10 },
+      { y: -0.034, z: -0.088, len: 0.042, h: 0.026, rx: 0.34 },
+      { y: -0.020, z: -0.118, len: 0.040, h: 0.023, rx: 0.62 },
+      { y: 0.004,  z: -0.142, len: 0.036, h: 0.019, rx: 0.92 },
+      { y: 0.032,  z: -0.156, len: 0.032, h: 0.014, rx: 1.24 },
+      { y: 0.058,  z: -0.160, len: 0.026, h: 0.008, rx: 1.52 },
+    ];
+    for (const seg of bladeCurve) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.0042, seg.h, seg.len), bladeMat);
+      b.position.set(0, seg.y, seg.z);
+      b.rotation.x = seg.rx;
+      knifePivot.add(b);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.0018, 0.004, seg.len * 1.02), edgeMat);
+      edge.position.set(0, seg.y + seg.h * 0.48, seg.z);
+      edge.rotation.x = seg.rx;
+      knifePivot.add(edge);
+    }
+    g.add(knifePivot);
+
+    if (!isViewModel) {
+      const batched = mergeGroupByMaterial(g);
+      batched.userData = { muzzleZ: -0.16, gripSockets: WEAPON_GRIP_SOCKETS.karambit };
+      WEAPON_3P_CACHE.set(cacheKey3P, batched);
+      return batched.clone();
+    }
+
+    const builtHands = buildFirstPersonHands(
+      tex,
+      true,
+      new THREE.Vector3(0.004, -0.042, 0.024),
+      new THREE.Vector3(-0.24, -0.115, -0.04),
+      true,
+      operatorId
+    );
+    g.add(builtHands.group);
+
+    g.userData = {
+      muzzleZ: -0.16,
+      knifePivot,
+      leftHandGroup: builtHands.leftGroup,
+      rightHandGroup: builtHands.rightGroup,
+      gripSockets: WEAPON_GRIP_SOCKETS.karambit,
+    };
+    return g;
+  }
+
+  if (def.id === 'throwable') {
+    const thDef = THROWABLE_DEFS.find((x) => x.id === subVariant) || THROWABLE_DEFS[0];
+    const g = new THREE.Group();
+    const nadeMesh = buildGrenade3DMesh(thDef, 1.05);
+    nadeMesh.position.set(0.006, -0.020, -0.022);
+    nadeMesh.rotation.set(0.18, -0.35, 0.12);
+    g.add(nadeMesh);
+
+    if (!isViewModel) {
+      const batched = mergeGroupByMaterial(g);
+      batched.userData = { muzzleZ: -0.08, gripSockets: WEAPON_GRIP_SOCKETS.throwable };
+      WEAPON_3P_CACHE.set(cacheKey3P, batched);
+      return batched.clone();
+    }
+
+    const builtHands = buildFirstPersonHands(
+      tex,
+      true,
+      new THREE.Vector3(0.012, -0.045, 0.004),
+      new THREE.Vector3(-0.075, 0.020, -0.016),
+      true,
+      operatorId
+    );
+    g.add(builtHands.group);
+
+    g.userData = {
+      muzzleZ: -0.08,
+      nadeMesh,
+      leftHandGroup: builtHands.leftGroup,
+      rightHandGroup: builtHands.rightGroup,
+      gripSockets: WEAPON_GRIP_SOCKETS.throwable,
+    };
+    return g;
+  }
 
   // =========================================================================
   // Fast-Path A: True 1:1 Blender 4.3.2 CAD Weapon GLB (sdz_weapons.glb!)

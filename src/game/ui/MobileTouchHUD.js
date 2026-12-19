@@ -39,7 +39,7 @@ export class MobileTouchHUD {
         </div>
       </div>
 
-      <!-- 右下步战核心战术动作簇（含三角洲干员技能 X！） -->
+      <!-- 右下步战核心战术动作簇（含三角洲干员技能 X / 补甲插板 / 投掷！） -->
       <div class="touch-right-actions" id="touchCombatRight">
         <button type="button" class="tbtn tbtn-skill" data-tap="skill">技能X</button>
         <button type="button" class="tbtn tbtn-ads" data-tap="ads">开镜</button>
@@ -47,6 +47,7 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-crouch" data-tap="crouch">蹲/滑</button>
         <button type="button" class="tbtn tbtn-reload" data-tap="reload">换弹</button>
         <button type="button" class="tbtn tbtn-grenade" data-tap="grenade">投雷</button>
+        <button type="button" class="tbtn tbtn-plate" data-tap="plate">打甲</button>
         <button type="button" class="tbtn tbtn-heal" data-tap="heal">修复</button>
         <button type="button" class="tbtn tbtn-fire" data-hold="fire">射击</button>
       </div>
@@ -64,14 +65,14 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
       </div>
 
-      <!-- 上下车 / 自动火 / 一键召车 / 流程图 / 轮盘 / 载具 悬浮快捷条（统一 1P 第一视角） -->
+      <!-- 上下车 / 自动火 / 副武器与爪刀 / 一键召车 / 流程图 / 轮盘 悬浮快捷条（统一 1P 第一视角） -->
       <div class="touch-context-bar">
         <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互 F</button>
         <button type="button" class="tbtn tbtn-ctx active" id="touchAutoFireBtn" data-tap="toggleAutoFire">自动火:开</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="cycleSub">副/刀/雷</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="quickRide">召车 P</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="guide">流程图</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="voiceWheel">轮盘 Y</button>
-        <button type="button" class="tbtn tbtn-ctx" data-tap="vehMenu">载具 J</button>
       </div>
     `;
 

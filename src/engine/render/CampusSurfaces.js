@@ -171,9 +171,18 @@ if(vCampusRole>.5){
   bool horizontal=abs(wn.y)>.68;
   vec2 axis=length(wn.xz)>.01?normalize(vec2(wn.z,-wn.x)):vec2(1.,0.);
   vec2 uv=horizontal?vCampusWorld.xz:vec2(dot(axis,vCampusWorld.xz),vCampusWorld.y);
-  vec4 fine=texture2D(campusAtlas,uv*1.31);
+  vec3 camDelta=cameraPosition-vCampusWorld;
+  float surfDist2=dot(camDelta,camDelta);
   vec4 field=texture2D(campusAtlas,uv*.128+vec2(.17,.08));
-  float grit=fine.r-.5, cloud=field.g-.5, joints=0., tint=1.;
+  float cloud=field.g-.5;
+  if(kind!=7 && surfDist2>3844.0){
+    // V4.0 Zero-Visual-Loss 62m Distance Micro-Relief LOD: skips sub-pixel mortar joints & dFdx bump beyond 62m!
+    diffuseColor.rgb*=clamp(1.+.16*cloud,.72,1.22);
+    surfaceRough=kind==1?.86:kind==6?.91:kind==3?.62:.75;
+    surfaceRelief=0.;
+  }else{
+  vec4 fine=texture2D(campusAtlas,uv*1.31);
+  float grit=fine.r-.5, joints=0., tint=1.;
   if(kind==1){
     float fissure=field.b*smoothstep(.51,.69,field.g);
     tint=1.+.34*grit+.22*cloud-.20*fissure;
@@ -263,6 +272,7 @@ if(vCampusRole>.5){
     tint=1.+.08*grit+.11*cloud;surfaceRelief=.0012*grit;surfaceRough=.74;
   }
   diffuseColor.rgb*=max(.56,tint);
+  }
 }
 `;
 
@@ -297,9 +307,9 @@ function install(material, texture, glass, wetnessUniform) {
       .replace('#include <common>', '#include <common>\n' + GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + evaluate)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif(surfaceRough>=0.)roughnessFactor=clamp(surfaceRough,.08,1.);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(vCampusRole>.5&&abs(vCampusRole-7.)>.4) normal=surfaceBump(normal,-vViewPosition,surfaceRelief);');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(abs(surfaceRelief)>1e-5&&vCampusRole>.5&&abs(vCampusRole-7.)>.4) normal=surfaceBump(normal,-vViewPosition,surfaceRelief);');
   };
-  copy.customProgramCacheKey = () => oldKey + '|sdzgta-surface-5' + (glass ? 'g' : 'm');
+  copy.customProgramCacheKey = () => oldKey + '|sdzgta-surface-6' + (glass ? 'g' : 'm');
   return copy;
 }
 

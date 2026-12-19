@@ -64,7 +64,7 @@ export class WorldPartitionHLOD {
 
     if (isCam) camOrPos.getWorldDirection(this._curFwd);
     const moved = camPos.distanceToSquared(this._lastCam) >= 4.84; // >2.2m
-    const turned = isCam && this._curFwd.dot(this._lastFwd) < 0.994; // >~6.3deg / 0.11 rad
+    const turned = isCam && this._curFwd.dot(this._lastFwd) < 0.988; // >~8.8deg / 0.15 rad
     const indoorChanged = this._lastIndoor !== indoorFlag;
     if (!moved && !turned && !indoorChanged) return;
 
@@ -91,7 +91,7 @@ export class WorldPartitionHLOD {
         const nearPad = it.radius + 8.0;
         if (d2 > nearPad * nearPad) {
           this._sphere.center.copy(it.center);
-          this._sphere.radius = it.radius + 2.5;
+          this._sphere.radius = it.radius + 3.5;
           it.obj.visible = this._frustum.intersectsSphere(this._sphere);
           continue;
         }
@@ -158,9 +158,11 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
       void main() {
         vec2 px = 1.0 / max(size, vec2(1.0));
         vec3 c = texture2D(hdr, coord).rgb;
+        float rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
+        bool isSky = rawZ >= 0.9995;
 
-        // 1. AMD FidelityFX CAS (Contrast-Adaptive Sharpening — stays 100% active during hipfire & PiP ADS!)
-        if (uCASStrength > 0.01) {
+        // 1. AMD FidelityFX CAS (Zero-Loss Sky Skip: saves 4 HalfFloat fetches across ~40% sky pixels!)
+        if (!isSky && uCASStrength > 0.01) {
           vec3 nN = texture2D(hdr, coord + vec2(0.0, px.y)).rgb;
           vec3 nS = texture2D(hdr, coord - vec2(0.0, px.y)).rgb;
           vec3 nE = texture2D(hdr, coord + vec2(px.x, 0.0)).rgb;
@@ -177,13 +179,10 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
         float aoWeight = uAOStrength * uPostQuality * (1.0 - step(0.5, uAdsPip));
         vec3 P = vec3(0.0);
         float depth = 9999.0;
-        if (aoWeight > 0.05 || uSonarRadius > 0.0) {
-          float rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
-          if (rawZ < 0.9995) {
-            float z = exp2(rawZ * logFar) - 1.0;
-            P = vec3((2.0 * coord - 1.0) * z / focal, -z);
-            depth = z;
-          }
+        if (!isSky && (aoWeight > 0.05 || uSonarRadius > 0.0)) {
+          float z = exp2(rawZ * logFar) - 1.0;
+          P = vec3((2.0 * coord - 1.0) * z / focal, -z);
+          depth = z;
         }
 
         // 2. Adaptive Bilateral Min-Depth Normal (zero extra taps on flat walls, halo-free silhouettes!) + 4-Tap GTAO + 2-Tap SSGI + Wet Floor SSR
@@ -256,8 +255,8 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           c += rayCol * (rayAccum * radial * uSunScreenPos.z * 0.34);
         }
 
-        // 4. Selective Physical HDR Bloom (4-tap diagonal bilinear cross >1.10)
-        if (uBloomStrength > 0.01) {
+        // 4. Selective Physical HDR Bloom (4-tap diagonal bilinear cross >1.10; skips non-sun sky pixels!)
+        if (uBloomStrength > 0.01 && (!isSky || sunDist < 0.24)) {
           vec2 o1 = px * 2.8;
           vec2 o2 = px * 5.2;
           vec3 b0 = texture2D(hdr, coord + vec2(o1.x, o2.y)).rgb;

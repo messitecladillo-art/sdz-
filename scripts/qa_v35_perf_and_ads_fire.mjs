@@ -82,9 +82,11 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V3.9 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '3.9.0', `Expected version 3.9.0, got ${bootMetrics.version}`);
-    assert.equal(bootMetrics.assistMode, true, 'V3.9 zero-barrier smart assist must be ON by default');
+    console.log('[V4.0 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '4.0.0', `Expected version 4.0.0, got ${bootMetrics.version}`);
+    assert.equal(bootMetrics.assistMode, true, 'V4.0 zero-barrier smart assist must be ON by default');
+    assert.equal(bootMetrics.armorTier, 2, 'V4.0 must boot with Lv.2 tiered armor + helmet');
+    assert.equal(bootMetrics.armorPlates, 4, 'V4.0 must boot with 4 ceramic armor plates');
     assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
     assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
 
@@ -109,9 +111,10 @@ async function run() {
         window.__SDZGTA__.testChordedAdsFire('s12k', 'hold'),
         window.__SDZGTA__.testChordedAdsFire('mp5k', 'hold'),
         window.__SDZGTA__.testChordedAdsFire('awm', 'hold'),
+        window.__SDZGTA__.testChordedAdsFire('qsz92', 'hold'),
       ];
     });
-    console.log('[V3.5 ADS FIRE MATRIX]', JSON.stringify(adsResults, null, 2));
+    console.log('[V4.0 ADS FIRE MATRIX]', JSON.stringify(adsResults, null, 2));
     for (const r of adsResults) {
       assert.equal(r.adsAfterRmb, true, `${r.weaponId} (${r.mode}): RMB must enter ADS`);
       assert.equal(r.adsDuringShot, true, `${r.weaponId} (${r.mode}): ADS must remain active during shot`);
@@ -198,6 +201,29 @@ async function run() {
       await page.screenshot({ path: path.join(OUT_DIR, fname) });
       console.log(`[V3.6 1X TRANSPARENT OPTIC] ${wid} -> ${fname} (crosshairOpacity=${crosshairOpacity.toFixed(2)})`);
     }
+
+    // V4.0 Sidearm / Karambit / Armor Plate & Unstuck Runtime Verification + Showcase Screenshot
+    const v4Check = await page.evaluate(() => {
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.05, 0.02);
+      window.__SDZGTA__.triggerDirectionalHit(10, -4, 48);
+      const afterHit = window.__SDZGTA__.getMetrics();
+      const plated = window.__SDZGTA__.useArmorPlate(true);
+      const afterPlate = window.__SDZGTA__.getMetrics();
+      const upg = window.__SDZGTA__.upgradeArmorTier(4, true);
+      const afterUpg = window.__SDZGTA__.getMetrics();
+      const meleeRes = window.__SDZGTA__.meleeAttack(true);
+      const unRes = window.__SDZGTA__.unstuck(false);
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qsz92' });
+      return { afterHit, plated, afterPlate, upgName: upg?.name, afterUpg, meleeHit: Boolean(meleeRes), unEscaped: Boolean(unRes) };
+    });
+    console.log('[V4.0 ARMOR/MELEE/UNSTUCK CHECK]', JSON.stringify(v4Check));
+    assert.equal(v4Check.plated, true, 'useArmorPlate must insert ceramic plate after taking armor damage');
+    assert.ok(v4Check.afterPlate.armor > v4Check.afterHit.armor, 'Armor plate must restore armor points');
+    assert.equal(v4Check.afterUpg.armorTier, 4, 'upgradeArmorTier(4) must upgrade to Lv.4 金钟甲');
+    assert.equal(v4Check.afterUpg.maxArmor, 150, 'Lv.4 金钟甲 must grant 150 max armor');
+    assert.equal(v4Check.unEscaped, true, 'unstuck() must cleanly resolve position');
+    await settleFrames(page, 45);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v40_qsz92_and_lv4_armor.png') });
 
     await page.evaluate(() => {
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });

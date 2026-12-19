@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 25,
+  "passed": 26,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
@@ -101,7 +101,11 @@
     {
       "name": "V3.9 3-tier per-tree frustum HLOD + far canopy LOD + auto-reload on empty + interactive SVG flowchart & zero-barrier assist",
       "ok": true
+    },
+    {
+      "name": "V4.0 anti-stuck depenetration + QSZ-92G sidearm + Karambit melee/backstab + 4 throwables/smoke LOS/thermite + tiered armor plates",
+      "ok": true
     }
   ],
-  "elapsedSec": 4.51
+  "elapsedSec": 2.91
 }

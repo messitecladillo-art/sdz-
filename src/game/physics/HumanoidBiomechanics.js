@@ -33,11 +33,14 @@ const _hitBuf = { point: new THREE.Vector3(), normal: new THREE.Vector3(), dista
 // Default per-weapon grip & forend sockets in weapon local coordinates (-Z forward, +Y up, +X right)
 // Automatically overridden whenever sdz_weapons.glb sockets are loaded!
 export const WEAPON_GRIP_SOCKETS = {
-  qbz191: { grip: new THREE.Vector3(0, -0.078, 0.088), fore: new THREE.Vector3(0, -0.018, -0.235), verticalFore: false },
-  akm:    { grip: new THREE.Vector3(0, -0.084, 0.094), fore: new THREE.Vector3(0, -0.026, -0.212), verticalFore: false },
-  awm:    { grip: new THREE.Vector3(0, -0.078, 0.118), fore: new THREE.Vector3(0, -0.032, -0.215), verticalFore: false },
-  s12k:   { grip: new THREE.Vector3(0, -0.086, 0.095), fore: new THREE.Vector3(0, -0.026, -0.245), verticalFore: false },
-  mp5k:   { grip: new THREE.Vector3(0, -0.086, 0.064), fore: new THREE.Vector3(0, -0.066, -0.162), verticalFore: true  },
+  qbz191:    { grip: new THREE.Vector3(0, -0.078, 0.088), fore: new THREE.Vector3(0, -0.018, -0.235), verticalFore: false },
+  akm:       { grip: new THREE.Vector3(0, -0.084, 0.094), fore: new THREE.Vector3(0, -0.026, -0.212), verticalFore: false },
+  awm:       { grip: new THREE.Vector3(0, -0.078, 0.118), fore: new THREE.Vector3(0, -0.032, -0.215), verticalFore: false },
+  s12k:      { grip: new THREE.Vector3(0, -0.086, 0.095), fore: new THREE.Vector3(0, -0.026, -0.245), verticalFore: false },
+  mp5k:      { grip: new THREE.Vector3(0, -0.086, 0.064), fore: new THREE.Vector3(0, -0.066, -0.162), verticalFore: true  },
+  qsz92:     { grip: new THREE.Vector3(0, -0.072, 0.048), fore: new THREE.Vector3(-0.014, -0.076, 0.032), verticalFore: true  },
+  karambit:  { grip: new THREE.Vector3(0, -0.048, 0.025), fore: new THREE.Vector3(-0.18, -0.08, -0.04), verticalFore: true  },
+  throwable: { grip: new THREE.Vector3(0, -0.042, 0.010), fore: new THREE.Vector3(-0.06, -0.02, -0.02), verticalFore: true  },
 };
 
 /**

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WEAPON_DEFS, WEAPON_LIST, THROWABLE_DEFS, buildWeaponMesh } from './WeaponDefs.js';
+import { WEAPON_DEFS, WEAPON_LIST, THROWABLE_DEFS, buildWeaponMesh, buildGrenade3DMesh } from './WeaponDefs.js';
 import { isInsideOpenZone } from '../../engine/CampusCoords.js';
 import { raycastAnatomicalCapsules } from '../physics/HumanoidBiomechanics.js';
 
@@ -33,8 +33,16 @@ export class WeaponSystem {
     this.lastWeaponId = 'awm';
     this.operatorId = 'student';
     this.throwableIdx = 0;
-    this.throwableCounts = { frag: 3, smoke: 3, stun: 2 };
+    this.throwableCounts = { frag: 3, smoke: 3, stun: 2, thermite: 2 };
     this.medkits = 3;
+    this.armorPlates = 4;
+    this.plateInsertTimer = 0;
+    this.plateInsertDuration = 1.05;
+    this.meleeSwingTimer = 0;
+    this.meleeSwingDuration = 0.28;
+    this.meleeCombo = 0;
+    this.meleeHeavy = false;
+    this.thermiteZones = [];
 
     this.fireCooldown = 0;
     this.reloading = false;
@@ -113,9 +121,10 @@ export class WeaponSystem {
     this.reloading = false;
     this.reloadTimer = 0;
     this.reloadStage = 0;
-    this.autoReloadOnEmpty = true;
     this.boltActionTimer = 0;
     this.inspectTimer = 0;
+    this.meleeSwingTimer = 0;
+    this.drawDuration = weaponId === 'qsz92' ? 0.15 : (weaponId === 'karambit' || weaponId === 'throwable') ? 0.18 : 0.26;
     this.drawTimer = this.drawDuration;
     this.sprayCount = 0;
     this._rfAcc = 0.05;
@@ -124,10 +133,11 @@ export class WeaponSystem {
     this.rangefinderOnTarget = false;
     this.charmSwing = Math.min(0.45, this.charmSwing + 0.30);
     if (this.viewMesh) this.viewModelPivot.remove(this.viewMesh);
-    const cacheKey = `${this.operatorId}:${weaponId}`;
+    const subVar = weaponId === 'throwable' ? this.activeThrowable.id : null;
+    const cacheKey = subVar ? `${this.operatorId}:${weaponId}:${subVar}` : `${this.operatorId}:${weaponId}`;
     let cached = this._viewCache.get(cacheKey);
     if (!cached) {
-      cached = buildWeaponMesh(weaponId, true, this.operatorId);
+      cached = buildWeaponMesh(weaponId, true, this.operatorId, subVar);
       this._viewCache.set(cacheKey, cached);
     }
     this.viewMesh = cached;
@@ -227,14 +237,24 @@ export class WeaponSystem {
     return this.activeState.auto;
   }
 
-  cycleThrowable() {
-    this.throwableIdx = (this.throwableIdx + 1) % THROWABLE_DEFS.length;
+  cycleThrowable(step = 1) {
+    this.throwableIdx = (this.throwableIdx + step + THROWABLE_DEFS.length) % THROWABLE_DEFS.length;
+    if (this.activeId === 'throwable') {
+      this.equip('throwable');
+    }
     return this.activeThrowable;
+  }
+
+  startPlateInsert() {
+    this.plateInsertTimer = this.plateInsertDuration;
+    this.inspectTimer = 0;
+    return true;
   }
 
   startReload() {
     const def = this.activeDef;
     const st = this.activeState;
+    if (def.category === 'MELEE' || def.category === 'THROWABLE') return false;
     if (this.reloading || st.ammo >= def.magSize || st.reserve <= 0) return false;
     this.reloading = true;
     this.inspectTimer = 0;
@@ -277,7 +297,9 @@ export class WeaponSystem {
     this.throwableCounts.frag = Math.max(this.throwableCounts.frag, 3);
     this.throwableCounts.smoke = Math.max(this.throwableCounts.smoke, 3);
     this.throwableCounts.stun = Math.max(this.throwableCounts.stun, 2);
+    this.throwableCounts.thermite = Math.max(this.throwableCounts.thermite, 2);
     this.medkits = Math.max(this.medkits, 3);
+    this.armorPlates = Math.max(this.armorPlates, 4);
     this._refreshLCD();
   }
 
@@ -404,33 +426,130 @@ export class WeaponSystem {
     }
   }
 
-  throwGrenade(origin, dir, ownerId = 'local', team = 'alpha') {
+  /**
+   * V4.0 副副武器（Slot 7 战术爪刀）近战轻挥 / 重刺背刺判定
+   */
+  meleeAttack(origin, aimDir, actors, vehicleSys, onActorHit, opts = {}) {
+    const def = WEAPON_DEFS.karambit;
+    if (this.fireCooldown > 0) return null;
+    const heavy = !!opts.heavy;
+    const ownerId = opts.ownerId || 'local';
+    const team = opts.team || 'alpha';
+    this.fireCooldown = heavy ? 0.64 : 0.33;
+    this.meleeSwingDuration = heavy ? 0.44 : 0.28;
+    this.meleeSwingTimer = this.meleeSwingDuration;
+    this.meleeHeavy = heavy;
+    this.meleeCombo = (this.meleeCombo + 1) & 1;
+    this.inspectTimer = 0;
+
+    const range = heavy ? 2.65 : 2.45;
+    const dir = aimDir.clone().normalize();
+    let hitActor = null;
+    let hitZone = 'torso';
+    let hitBodyPart = 'chest';
+    let hitDist = range;
+    let hitPoint = null;
+
+    if (actors) {
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i];
+        if (!a || !a.alive || a.id === ownerId) continue;
+        if (a.team === team && team !== 'ffa') continue;
+        const cap = raycastAnatomicalCapsules(a, origin, dir, hitDist);
+        if (cap && cap.distance < hitDist) {
+          hitDist = cap.distance;
+          hitActor = a;
+          hitZone = cap.zone;
+          hitBodyPart = cap.bodyPart;
+          hitPoint = cap.point;
+          continue;
+        }
+        const cx = a.pos.x - origin.x;
+        const cy = (a.pos.y + (a.crouch ? 0.85 : 1.18)) - origin.y;
+        const cz = a.pos.z - origin.z;
+        const d = Math.hypot(cx, cy, cz);
+        if (d > 0.15 && d < hitDist) {
+          const dot = (cx * dir.x + cy * dir.y + cz * dir.z) / d;
+          if (dot > 0.92) {
+            hitDist = d;
+            hitActor = a;
+            hitZone = cy > 0.28 ? 'head' : 'torso';
+            hitBodyPart = hitZone === 'head' ? 'head' : 'chest';
+            hitPoint = new THREE.Vector3(a.pos.x, a.pos.y + 1.15, a.pos.z);
+          }
+        }
+      }
+    }
+
+    if (hitActor) {
+      const targetFwdX = -Math.sin(hitActor.yaw || 0);
+      const targetFwdZ = -Math.cos(hitActor.yaw || 0);
+      const isBackstab = heavy && (dir.x * targetFwdX + dir.z * targetFwdZ) > 0.30;
+      const baseDmg = isBackstab ? def.backstabDamage : heavy ? def.heavyDamage : def.damage;
+      const rawDamage = hitZone === 'head' && !isBackstab ? baseDmg * def.headMult : baseDmg;
+      this.vfx?.spawnImpact(hitPoint, dir.clone().negate(), isBackstab ? 'shield' : 'armor');
+      this.audio?.playMeleeSwing?.(heavy, 'armor');
+      if (onActorHit) {
+        onActorHit({
+          attackerId: ownerId,
+          attackerTeam: team,
+          target: hitActor,
+          weaponId: 'karambit',
+          zone: isBackstab ? 'head' : hitZone,
+          bodyPart: hitBodyPart,
+          dir,
+          rawDamage,
+          point: hitPoint,
+          isMelee: true,
+          isBackstab,
+        });
+      }
+      return { hit: true, kind: 'actor', isBackstab, heavy, damage: rawDamage, target: hitActor };
+    }
+
+    const vHit = vehicleSys?.raycastVehicles?.(origin, dir, range);
+    if (vHit) {
+      vHit.vehicle.hp = Math.max(0, vHit.vehicle.hp - (heavy ? 45 : 22));
+      this.vfx?.spawnImpact(vHit.point, vHit.normal, 'metal', 1.1);
+      this.audio?.playMeleeSwing?.(heavy, 'metal');
+      return { hit: true, kind: 'vehicle', heavy };
+    }
+
+    const wHit = this.collider?.raycastWorld?.(origin, dir, range, _hit);
+    if (wHit) {
+      this.vfx?.spawnImpact(wHit.point, wHit.normal, wHit.role, 0.9);
+      this.audio?.playMeleeSwing?.(heavy, wHit.role);
+      return { hit: true, kind: 'world', heavy, role: wHit.role };
+    }
+
+    this.audio?.playMeleeSwing?.(heavy, null);
+    return { hit: false, kind: 'air', heavy };
+  }
+
+  throwGrenade(origin, dir, ownerId = 'local', team = 'alpha', speedScale = 1.0) {
     const def = this.activeThrowable;
     if ((this.throwableCounts[def.id] || 0) <= 0) return null;
     this.throwableCounts[def.id]--;
 
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 0.14, 10),
-      new THREE.MeshStandardMaterial({ color: def.color, metalness: 0.4, roughness: 0.4, emissive: def.color, emissiveIntensity: 0.35 })
-    );
+    const mesh = buildGrenade3DMesh(def, 1.15);
     mesh.position.copy(origin);
     this.scene.add(mesh);
 
-    const vel = dir.clone().normalize().multiplyScalar(21.5);
-    vel.y += 5.2;
+    const vel = dir.clone().normalize().multiplyScalar(21.5 * speedScale);
+    vel.y += 5.2 * (0.62 + 0.38 * speedScale);
     const item = { def, ownerId, team, pos: origin.clone(), vel, fuse: def.fuse, mesh };
     this.grenades.push(item);
     return item;
   }
 
   /**
-   * 32 步真实物理弹道手雷落点与反弹轨迹预测（与 throwGrenade / update 物理完全同源）
+   * 32 步真实物理弹道手雷落点与反弹轨迹预测（支持左键远投 speedScale=1.0 与右键低抛 speedScale=0.52）
    */
-  predictGrenadeTrajectory(origin, dir, steps = 32, stepDt = 0.055) {
+  predictGrenadeTrajectory(origin, dir, steps = 32, stepDt = 0.055, speedScale = 1.0) {
     const pts = [origin.clone()];
     const pos = origin.clone();
-    const vel = dir.clone().normalize().multiplyScalar(21.5);
-    vel.y += 5.2;
+    const vel = dir.clone().normalize().multiplyScalar(21.5 * speedScale);
+    vel.y += 5.2 * (0.62 + 0.38 * speedScale);
     const tmpStep = new THREE.Vector3();
     const tmpDir = new THREE.Vector3();
     const hitOut = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
@@ -509,6 +628,9 @@ export class WeaponSystem {
     if (ud?.rightHandGroup) {
       ud.rightHandGroup.position.set(0, 0, 0);
       ud.rightHandGroup.rotation.set(0, 0, 0);
+    }
+    if (ud?.knifePivot) {
+      ud.knifePivot.rotation.set(0, 0, 0);
     }
 
     if (ud?.charmPivot) {
@@ -841,8 +963,42 @@ export class WeaponSystem {
       rz += env * (isAds ? 0.06 : 0.24);
       ry += env * (isAds ? 0.02 : -0.14);
       tz += pull * 0.022;
+    } else if (this.plateInsertTimer > 0) {
+      // V4.0 1.05s Ceramic Armor Plate Insertion Animation
+      this.plateInsertTimer = Math.max(0, this.plateInsertTimer - dt);
+      const p = 1 - this.plateInsertTimer / this.plateInsertDuration;
+      const env = Math.sin(p * Math.PI);
+      tx = THREE.MathUtils.lerp(tx, 0.10, env * 0.85);
+      ty = THREE.MathUtils.lerp(ty, -0.34, env * 0.90);
+      tz = THREE.MathUtils.lerp(tz, -0.36, env * 0.65);
+      rx -= env * 0.55;
+      rz += env * 0.48;
+      if (ud?.leftHandGroup) {
+        const slide = Math.sin(Math.min(1, Math.max(0, (p - 0.25) / 0.55)) * Math.PI);
+        ud.leftHandGroup.position.set(0.10 * env, 0.08 * slide, 0.06 * env);
+      }
+    } else if (this.meleeSwingTimer > 0 && def.category === 'MELEE') {
+      // V4.0 Karambit Light Dual-Combo Slash & Heavy Forward Backstab Lunge!
+      this.meleeSwingTimer = Math.max(0, this.meleeSwingTimer - dt);
+      const p = 1 - this.meleeSwingTimer / Math.max(0.05, this.meleeSwingDuration);
+      const strike = Math.sin(Math.min(1, p * 1.35) * Math.PI);
+      if (this.meleeHeavy) {
+        tz -= strike * 0.22;
+        tx -= strike * 0.14;
+        ty += strike * 0.05;
+        rx -= strike * 0.45;
+        ry += strike * 0.55;
+        rz -= strike * 0.72;
+      } else {
+        const dirSign = this.meleeCombo === 0 ? 1 : -1;
+        tx -= dirSign * (p - 0.38) * 0.34 * strike;
+        ty -= strike * 0.06;
+        tz -= strike * 0.14;
+        ry += dirSign * strike * 0.92;
+        rz += dirSign * strike * 0.65;
+      }
     } else if (this.inspectTimer > 0 && !isAds) {
-      // 3.2s Cinematic Weapon Inspect
+      // 3.2s Cinematic Weapon Inspect (with iconic CS:GO Karambit finger-ring spin!)
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       const p = 1 - this.inspectTimer / this.inspectDuration;
       const env = Math.sin(p * Math.PI);
@@ -853,6 +1009,9 @@ export class WeaponSystem {
       ry = env * 0.88 + twist * 0.14;
       rz = env * -0.15 + twist * 0.12;
       rx = env * 0.12;
+      if (ud?.knifePivot) {
+        ud.knifePivot.rotation.x = p * Math.PI * 6;
+      }
     }
 
     // CS:GO Figure-8 Lissajous walk bob
@@ -895,6 +1054,8 @@ export class WeaponSystem {
       }
     } else if (
       this.autoReloadOnEmpty &&
+      this.activeDef.category !== 'MELEE' &&
+      this.activeDef.category !== 'THROWABLE' &&
       this.boltActionTimer <= 0 &&
       this.fireCooldown <= 0.01 &&
       this.activeState &&
@@ -1015,9 +1176,13 @@ export class WeaponSystem {
         const hit = this.collider.raycastWorld(g.pos, step.clone().divideScalar(len), len + 0.08, _hit);
         if (hit) {
           g.pos.copy(hit.point).addScaledVector(hit.normal, 0.08);
-          const vn = g.vel.dot(hit.normal);
-          g.vel.addScaledVector(hit.normal, -1.55 * vn);
-          g.vel.multiplyScalar(0.68);
+          if (g.def.impactDetonate) {
+            g.fuse = 0;
+          } else {
+            const vn = g.vel.dot(hit.normal);
+            g.vel.addScaledVector(hit.normal, -1.55 * vn);
+            g.vel.multiplyScalar(0.68);
+          }
         } else {
           g.pos.add(step);
         }
@@ -1027,13 +1192,35 @@ export class WeaponSystem {
 
       if (g.fuse <= 0) {
         this.scene.remove(g.mesh);
-        g.mesh.geometry.dispose();
-        g.mesh.material.dispose();
+        g.mesh.traverse?.((ch) => {
+          if (ch.isMesh) {
+            ch.geometry?.dispose?.();
+            ch.material?.dispose?.();
+          }
+        });
+        const distCam = this.camera ? g.pos.distanceTo(this.camera.position) : 10;
         if (g.def.id === 'smoke') {
-          this.vfx?.spawnSmokeCloud(g.pos, 14.0, 0xd8dfe3);
+          this.vfx?.spawnSmokeCloud(g.pos, 14.5, 0xd8dfe3);
+          this.audio?.playBreathHold?.(false);
+        } else if (g.def.id === 'stun') {
+          this.vfx?.spawnExplosion(g.pos, 3.8);
+          this.audio?.playStunConcussion?.(Math.max(0.2, 1 - distCam / 22));
+          if (onExplosion) onExplosion(g);
+        } else if (g.def.id === 'thermite') {
+          this.vfx?.spawnThermiteBurst?.(g.pos, g.def.radius, true);
+          this.audio?.playExplosion?.(distCam);
+          this.thermiteZones.push({
+            pos: g.pos.clone(),
+            radius: g.def.radius,
+            life: 6.5,
+            tickAcc: 0,
+            ownerId: g.ownerId,
+            team: g.team,
+          });
+          if (onExplosion) onExplosion(g);
         } else {
           this.vfx?.spawnExplosion(g.pos, g.def.radius);
-          this.audio?.playExplosion(g.pos.distanceTo(this.camera.position));
+          this.audio?.playExplosion?.(distCam);
           // Radial physical shockwave impulse onto nearby actors' anatomical skeletons!
           if (actors) {
             const blastR = g.def.radius * 1.45;
@@ -1051,6 +1238,40 @@ export class WeaponSystem {
           if (onExplosion) onExplosion(g);
         }
         this.grenades.splice(i, 1);
+      }
+    }
+
+    // V4.0 Active Thermite Armor-Melting Ground Zones (6.5s DoT + zero-DC ember puffs)
+    for (let i = this.thermiteZones.length - 1; i >= 0; i--) {
+      const z = this.thermiteZones[i];
+      z.life -= dt;
+      if (z.life <= 0) { this.thermiteZones.splice(i, 1); continue; }
+      z.tickAcc += dt;
+      if (z.tickAcc >= 0.35) {
+        z.tickAcc = 0;
+        this.vfx?.spawnThermiteBurst?.(z.pos, z.radius, false);
+        if (actors && onActorHit) {
+          for (let k = 0; k < actors.length; k++) {
+            const a = actors[k];
+            if (!a || !a.alive) continue;
+            if (Math.abs(a.pos.y - z.pos.y) > 2.2) continue;
+            const d = Math.hypot(a.pos.x - z.pos.x, a.pos.z - z.pos.z);
+            if (d <= z.radius) {
+              onActorHit({
+                attackerId: z.ownerId,
+                attackerTeam: z.team,
+                target: a,
+                weaponId: 'thermite',
+                zone: 'torso',
+                bodyPart: 'chest',
+                dir: new THREE.Vector3(0, 1, 0),
+                rawDamage: 12,
+                point: new THREE.Vector3(a.pos.x, a.pos.y + 0.9, a.pos.z),
+                isThermite: true,
+              });
+            }
+          }
+        }
       }
     }
   }

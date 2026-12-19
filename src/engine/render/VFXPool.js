@@ -393,10 +393,76 @@ export class VFXPool {
   isInsideSmoke(pos) {
     for (let i = 0; i < this.smokeItems.length; i++) {
       const s = this.smokeItems[i];
+      if (s.isThermiteEmber) continue;
       const dx = pos.x - s.x, dz = pos.z - s.z;
       if (dx * dx + dz * dz < (s.baseRadius + 1.2) ** 2) return true;
     }
     return false;
+  }
+
+  /**
+   * V4.0 真实烟雾弹视线阻断检测：检测两点连线是否穿过任意激活中的浓烟球体（AI 无法穿烟锁头！）
+   */
+  isLineBlockedBySmoke(pA, pB) {
+    if (!this.smokeItems.length || !pA || !pB) return false;
+    const abx = pB.x - pA.x;
+    const aby = pB.y - pA.y;
+    const abz = pB.z - pA.z;
+    const lenSq = abx * abx + aby * aby + abz * abz;
+    if (lenSq < 1e-4) return this.isInsideSmoke(pA);
+    for (let i = 0; i < this.smokeItems.length; i++) {
+      const s = this.smokeItems[i];
+      if (s.life <= 0.35 || s.isThermiteEmber) continue;
+      const t = Math.max(0, Math.min(1, ((s.x - pA.x) * abx + (s.y - pA.y) * aby + (s.z - pA.z) * abz) / lenSq));
+      const cx = pA.x + abx * t - s.x;
+      const cy = pA.y + aby * t - s.y;
+      const cz = pA.z + abz * t - s.z;
+      const r = s.baseRadius + 1.2;
+      if (cx * cx + cy * cy + cz * cz < r * r) return true;
+    }
+    return false;
+  }
+
+  /**
+   * V4.0 铝热破甲燃烧弹火花与灼烧火云（复用既有 InstancedMesh 池，0 额外 Draw Call！）
+   */
+  spawnThermiteBurst(pos, radius = 4.2, initial = false) {
+    if (initial) {
+      this.flashLight.position.copy(pos);
+      this.flashLight.intensity = 34;
+      this.flashTimer = 0.16;
+    }
+    const count = initial ? 26 : 10;
+    for (let i = 0; i < count; i++) {
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * radius * 0.86;
+      this.sparkItems.push({
+        x: pos.x + Math.cos(a) * r,
+        y: pos.y + 0.12 + Math.random() * 0.25,
+        z: pos.z + Math.sin(a) * r,
+        vx: (Math.random() - 0.5) * (initial ? 6.5 : 1.4),
+        vy: (initial ? 3.2 : 1.4) + Math.random() * (initial ? 5.2 : 2.6),
+        vz: (Math.random() - 0.5) * (initial ? 6.5 : 1.4),
+        scale: (initial ? 1.5 : 1.15) + Math.random() * 1.1,
+        color: i % 3 === 0 ? 0xffe066 : i % 2 === 0 ? 0xff5a28 : 0xff9438,
+        life: 0.42 + Math.random() * 0.34,
+        maxLife: 0.76,
+      });
+    }
+    if (initial || Math.random() < 0.45) {
+      if (this.smokeItems.length >= 64) this.smokeItems.shift();
+      this.smokeItems.push({
+        x: pos.x + (Math.random() - 0.5) * radius * 0.5,
+        y: pos.y + 0.45,
+        z: pos.z + (Math.random() - 0.5) * radius * 0.5,
+        baseRadius: 1.45 + Math.random() * 0.7,
+        color: 0xff6e30,
+        life: 1.05,
+        maxLife: 1.05,
+        isThermiteEmber: true,
+      });
+    }
   }
 
   update(dt, collider = null, audio = null) {

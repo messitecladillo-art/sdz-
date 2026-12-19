@@ -21,6 +21,9 @@ export class ProceduralAudio {
     this.reloadStageCount = 0;
     this.whizCount = 0;
     this.armorBreakCount = 0;
+    this.meleeSwingCount = 0;
+    this.plateInsertCount = 0;
+    this.stunCount = 0;
     this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
@@ -425,6 +428,7 @@ export class ProceduralAudio {
       awm: { freq: 520, punch: 66, dur: 0.36, gain: 0.88, click: 1900 },
       s12k: { freq: 600, punch: 78, dur: 0.25, gain: 0.80, click: 2100 },
       mp5k: { freq: 1520, punch: 192, dur: 0.095, gain: 0.44, click: 3800 },
+      qsz92: { freq: 1680, punch: 175, dur: 0.09, gain: 0.48, click: 4200 },
     };
     const p = profiles[weaponId] || profiles.qbz191;
     const wetAmt = indoor ? 0.82 : Math.min(0.75, 0.36 + distance * 0.008);
@@ -806,6 +810,119 @@ export class ProceduralAudio {
 
   playReload(weaponId = 'qbz191') {
     this.playReloadStage('magOut', weaponId);
+  }
+
+  /**
+   * V4.0 近战爪刀挥砍破风与命中金属/石墙铿锵声
+   */
+  playMeleeSwing(heavy = false, hitRole = null) {
+    this.meleeSwingCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 640 : 980, t);
+    bp.frequency.exponentialRampToValueAtTime(heavy ? 1850 : 2400, t + (heavy ? 0.14 : 0.09));
+    bp.Q.value = 2.0;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(heavy ? 0.26 : 0.18, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (heavy ? 0.19 : 0.12));
+    src.connect(bp).connect(g);
+    this._route(g, 0.15);
+    src.start(t);
+    src.stop(t + 0.22);
+
+    if (hitRole) {
+      const o = this.ctx.createOscillator();
+      o.type = hitRole === 'armor' || hitRole === 'metal' ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(hitRole === 'armor' || hitRole === 'metal' ? 2450 : 540, t + 0.02);
+      o.frequency.exponentialRampToValueAtTime(hitRole === 'armor' || hitRole === 'metal' ? 1120 : 180, t + 0.11);
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.28, t + 0.02);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(hg);
+      this._route(hg, 0.25);
+      o.start(t + 0.02);
+      o.stop(t + 0.13);
+    }
+  }
+
+  /**
+   * V4.0 震爆闪光弹爆震与短暂耳鸣高音
+   */
+  playStunConcussion(closeness = 0.7) {
+    this.stunCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const c = Math.max(0.15, Math.min(1, closeness));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2200, t);
+    hp.Q.value = 0.9;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.82 * c, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    src.connect(hp).connect(g);
+    this._route(g, 0.45);
+    src.start(t);
+    src.stop(t + 0.26);
+
+    if (c > 0.45) {
+      const ring = this.ctx.createOscillator();
+      ring.type = 'sine';
+      ring.frequency.setValueAtTime(4200, t + 0.04);
+      const rg = this.ctx.createGain();
+      rg.gain.setValueAtTime(0.08 * c, t + 0.04);
+      rg.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+      ring.connect(rg);
+      this._route(rg, 0.0);
+      ring.start(t + 0.04);
+      ring.stop(t + 1.18);
+    }
+  }
+
+  /**
+   * V4.0 陶瓷防弹插板撕开魔术贴 + 插入胸挂锁止清脆声
+   */
+  playArmorPlateInsert() {
+    this.plateInsertCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    // 1. Velcro rip
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2600, t);
+    bp.Q.value = 1.8;
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.exponentialRampToValueAtTime(0.18, t + 0.025);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    src.connect(bp).connect(g1);
+    this._route(g1, 0.08);
+    src.start(t);
+    src.stop(t + 0.26);
+
+    // 2. Ceramic plate seating clack + strap snap at 0.36s & 0.62s
+    for (const [delay, f0, f1, amp] of [[0.34, 1520, 620, 0.24], [0.62, 2100, 980, 0.20]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f0, t + delay);
+      o.frequency.exponentialRampToValueAtTime(f1, t + delay + 0.07);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(amp, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.08);
+      o.connect(g);
+      this._route(g, 0.12);
+      o.start(t + delay);
+      o.stop(t + delay + 0.09);
+    }
   }
 
   getAcousticDiagnostics() {
