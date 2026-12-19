@@ -214,38 +214,77 @@ export const VEHICLE_SPECS = {
   },
 };
 
+const SHARED_VEHICLE_MATS = {
+  base: null,
+  paint: new Map(),
+  accent: new Map(),
+};
+
+function getSharedVehicleMaterials(type) {
+  if (!SHARED_VEHICLE_MATS.base) {
+    SHARED_VEHICLE_MATS.base = {
+      darkMat: new THREE.MeshStandardMaterial({ color: 0x1a1f25, metalness: 0.62, roughness: 0.46 }),
+      tpsMat: new THREE.MeshStandardMaterial({ color: 0x13161b, metalness: 0.22, roughness: 0.74 }),
+      alloyMat: new THREE.MeshStandardMaterial({ color: 0x9aa6b4, metalness: 0.84, roughness: 0.24 }),
+      seatMat: new THREE.MeshStandardMaterial({ color: 0x2a2623, metalness: 0.10, roughness: 0.78 }),
+      tireMat: new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.88, metalness: 0.04 }),
+      glassMat: new THREE.MeshStandardMaterial({
+        color: 0x9ec8dc,
+        metalness: 0.22,
+        roughness: 0.08,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      headMat: new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xffe8b0, emissiveIntensity: 2.5 }),
+      tailMat: new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.1 }),
+      plumeMat: new THREE.MeshBasicMaterial({ color: 0x4ae8ff, transparent: true, opacity: 0.82 }),
+      turretFlameMat: new THREE.MeshBasicMaterial({
+        color: 0xffd27a,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      turretBrassMat: new THREE.MeshStandardMaterial({ color: 0xc99c4e, metalness: 0.82, roughness: 0.28 }),
+      trimVertexMat: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.42, roughness: 0.54 }),
+      wheelVertexMat: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.52 }),
+    };
+  }
+  if (!SHARED_VEHICLE_MATS.paint.has(type)) {
+    const bodyColor =
+      type === 'suv' ? 0x3e483d :
+      type === 'coupe' ? 0x263549 :
+      type === 'boat' ? 0x3b4854 :
+      type === 'heli' ? 0x2b333a :
+      type === 'vtol' ? 0x4b5560 : 0xe9edf2;
+    SHARED_VEHICLE_MATS.paint.set(type, new THREE.MeshStandardMaterial({
+      color: bodyColor,
+      metalness: type === 'coupe' ? 0.64 : type === 'shuttle' ? 0.36 : 0.38,
+      roughness: type === 'coupe' ? 0.22 : type === 'shuttle' ? 0.32 : 0.44,
+    }));
+  }
+  const accentKey = type === 'shuttle' ? 'shuttle' : 'std';
+  if (!SHARED_VEHICLE_MATS.accent.has(accentKey)) {
+    SHARED_VEHICLE_MATS.accent.set(accentKey, new THREE.MeshStandardMaterial({
+      color: type === 'shuttle' ? 0xc96442 : 0xc8462d,
+      metalness: 0.42,
+      roughness: 0.36,
+    }));
+  }
+  return {
+    ...SHARED_VEHICLE_MATS.base,
+    paintMat: SHARED_VEHICLE_MATS.paint.get(type),
+    accentMat: SHARED_VEHICLE_MATS.accent.get(accentKey),
+  };
+}
+
 function buildVehicleMesh(type) {
   const g = new THREE.Group();
-  const bodyColor =
-    type === 'suv' ? 0x3e483d :
-    type === 'coupe' ? 0x263549 :
-    type === 'boat' ? 0x3b4854 :
-    type === 'heli' ? 0x2b333a :
-    type === 'vtol' ? 0x4b5560 : 0xe9edf2;
-
-  const paintMat = new THREE.MeshStandardMaterial({
-    color: bodyColor,
-    metalness: type === 'coupe' ? 0.64 : type === 'shuttle' ? 0.36 : 0.38,
-    roughness: type === 'coupe' ? 0.22 : type === 'shuttle' ? 0.32 : 0.44,
-  });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1f25, metalness: 0.62, roughness: 0.46 });
-  const tpsMat = new THREE.MeshStandardMaterial({ color: 0x13161b, metalness: 0.22, roughness: 0.74 });
-  const alloyMat = new THREE.MeshStandardMaterial({ color: 0x9aa6b4, metalness: 0.84, roughness: 0.24 });
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0x2a2623, metalness: 0.10, roughness: 0.78 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: type === 'shuttle' ? 0xc96442 : 0xc8462d, metalness: 0.42, roughness: 0.36 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.88, metalness: 0.04 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x9ec8dc,
-    metalness: 0.22,
-    roughness: 0.08,
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xffe8b0, emissiveIntensity: 2.5 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.1 });
-  const plumeMat = new THREE.MeshBasicMaterial({ color: 0x4ae8ff, transparent: true, opacity: 0.82 });
+  const mats = getSharedVehicleMaterials(type);
+  const { paintMat, darkMat, tpsMat, alloyMat, seatMat, accentMat, tireMat, glassMat, headMat, tailMat, plumeMat } = mats;
 
   const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0 };
   const staticBuckets = new Map();
@@ -254,6 +293,19 @@ function buildVehicleMesh(type) {
   const _vPos = new THREE.Vector3();
   const _vScale = new THREE.Vector3();
   const _eul = new THREE.Euler();
+
+  const stampVertexColor = (geo, colorObj) => {
+    const count = geo.attributes.position.count;
+    const arr = new Float32Array(count * 3);
+    const r = colorObj.r, gCol = colorObj.g, b = colorObj.b;
+    for (let i = 0; i < count; i++) {
+      arr[i * 3] = r;
+      arr[i * 3 + 1] = gCol;
+      arr[i * 3 + 2] = b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+  };
 
   const addStatic = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) => {
     const ng = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -268,8 +320,13 @@ function buildVehicleMesh(type) {
     _vScale.set(scale[0], scale[1], scale[2]);
     _m.compose(_vPos, _q, _vScale);
     ng.applyMatrix4(_m);
-    if (!staticBuckets.has(mat)) staticBuckets.set(mat, []);
-    staticBuckets.get(mat).push(ng);
+    let bucketMat = mat;
+    if (mat === darkMat || mat === tpsMat || mat === seatMat || mat === accentMat || mat === tireMat) {
+      stampVertexColor(ng, mat.color);
+      bucketMat = mats.trimVertexMat;
+    }
+    if (!staticBuckets.has(bucketMat)) staticBuckets.set(bucketMat, []);
+    staticBuckets.get(bucketMat).push(ng);
   };
 
   const addSeatUnit = (x, y, z, scale = 1.0) => {
@@ -282,29 +339,44 @@ function buildVehicleMesh(type) {
   };
 
   const buildDetailedWheel = (wheelR, wheelW, spokes = 5) => {
-    const wg = new THREE.Group();
-    const tireGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 18);
+    const wheelParts = [];
+    const tireRaw = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 18);
+    const tireGeo = tireRaw.index ? tireRaw.toNonIndexed() : tireRaw;
+    if (tireGeo !== tireRaw) tireRaw.dispose();
     tireGeo.rotateZ(Math.PI / 2);
-    const tire = new THREE.Mesh(tireGeo, tireMat);
-    tire.castShadow = true;
-    wg.add(tire);
-    const rimParts = [];
-    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.62, wheelR * 0.62, wheelW + 0.014, 14).toNonIndexed();
+    for (const k of Object.keys(tireGeo.attributes)) if (k !== 'position' && k !== 'normal') tireGeo.deleteAttribute(k);
+    if (!tireGeo.attributes.normal) tireGeo.computeVertexNormals();
+    stampVertexColor(tireGeo, tireMat.color);
+    wheelParts.push(tireGeo);
+
+    const rimRaw = new THREE.CylinderGeometry(wheelR * 0.62, wheelR * 0.62, wheelW + 0.014, 14);
+    const rimGeo = rimRaw.index ? rimRaw.toNonIndexed() : rimRaw;
+    if (rimGeo !== rimRaw) rimRaw.dispose();
     rimGeo.rotateZ(Math.PI / 2);
     for (const k of Object.keys(rimGeo.attributes)) if (k !== 'position' && k !== 'normal') rimGeo.deleteAttribute(k);
-    rimParts.push(rimGeo);
+    if (!rimGeo.attributes.normal) rimGeo.computeVertexNormals();
+    stampVertexColor(rimGeo, alloyMat.color);
+    wheelParts.push(rimGeo);
+
     for (let s = 0; s < spokes; s++) {
       const a = (s / spokes) * Math.PI * 2;
-      const sg = new THREE.BoxGeometry(wheelW + 0.024, wheelR * 0.56, 0.048).toNonIndexed();
+      const sgRaw = new THREE.BoxGeometry(wheelW + 0.024, wheelR * 0.56, 0.048);
+      const sg = sgRaw.index ? sgRaw.toNonIndexed() : sgRaw;
+      if (sg !== sgRaw) sgRaw.dispose();
       sg.rotateX(a);
       sg.translate(0, Math.cos(a) * wheelR * 0.28, Math.sin(a) * wheelR * 0.28);
       for (const k of Object.keys(sg.attributes)) if (k !== 'position' && k !== 'normal') sg.deleteAttribute(k);
-      rimParts.push(sg);
+      if (!sg.attributes.normal) sg.computeVertexNormals();
+      stampVertexColor(sg, alloyMat.color);
+      wheelParts.push(sg);
     }
-    const mergedRim = mergeGeometries(rimParts, false);
-    for (const rp of rimParts) rp.dispose();
-    wg.add(new THREE.Mesh(mergedRim, alloyMat));
-    return wg;
+    const mergedWheel = mergeGeometries(wheelParts, false);
+    for (const wp of wheelParts) wp.dispose();
+    mergedWheel.computeBoundingSphere();
+    const wMesh = new THREE.Mesh(mergedWheel, mats.wheelVertexMat);
+    wMesh.castShadow = true;
+    wMesh.receiveShadow = true;
+    return wMesh;
   };
 
   if (type === 'suv') {
@@ -678,21 +750,14 @@ function buildVehicleMesh(type) {
     g.add(mesh);
   }
 
-  // V5.1 Articulated 1P Heavy Turret & 6-Barrel M134 Gatling Weapon Stations (3 merged sub-meshes per turret!)
+  // V5.2 Articulated 1P Heavy Turret & 6-Barrel M134 Gatling Weapon Stations (shared materials + single culled flame mesh!)
   const specDef = VEHICLE_SPECS[type];
   if (specDef?.seats) {
-    const flameMat = new THREE.MeshBasicMaterial({
-      color: 0xffd27a,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc99c4e, metalness: 0.82, roughness: 0.28 });
-    const buildMergedParts = (parts, mat) => {
+    const flameMat = mats.turretFlameMat;
+    const brassMat = mats.turretBrassMat;
+    const buildMergedParts = (parts, mat, useVertexColors = false) => {
       const geos = [];
-      for (const [geo, pos, rot] of parts) {
+      for (const [geo, pos, rot, colorObj] of parts) {
         const baked = geo.index ? geo.toNonIndexed() : geo;
         _vPos.set(pos[0], pos[1], pos[2]);
         _eul.set(rot ? rot[0] : 0, rot ? rot[1] : 0, rot ? rot[2] : 0, 'YXZ');
@@ -702,6 +767,7 @@ function buildVehicleMesh(type) {
         baked.applyMatrix4(_m);
         if (!baked.attributes.normal) baked.computeVertexNormals();
         if (baked.attributes.uv) baked.deleteAttribute('uv');
+        if (useVertexColors) stampVertexColor(baked, colorObj || darkMat.color);
         geos.push(baked);
         if (baked !== geo) geo.dispose();
       }
@@ -753,15 +819,11 @@ function buildVehicleMesh(type) {
         [new THREE.BoxGeometry(0.014, 0.09, 0.014), [-0.068, 0.115, 0.08]],
         [new THREE.BoxGeometry(0.014, 0.09, 0.014), [0.068, 0.115, 0.08]],
         [new THREE.BoxGeometry(0.15, 0.014, 0.014), [0, 0.078, 0.08]],
+        // Brass ammo feed belt & top iron sight rail merged via vertex color (zero extra Draw Call!)
+        [new THREE.BoxGeometry(0.06, 0.024, 0.14), [-0.12, 0.055, 0.06], [0, 0, -0.22], brassMat.color],
+        [new THREE.BoxGeometry(0.14, 0.014, 0.014), [0, 0.158, 0.08], null, brassMat.color],
       ];
-      recoilGroup.add(buildMergedParts(bodyParts, darkMat));
-
-      // Brass ammo feed belt detail strip (visual craft in 1P!)
-      const beltMesh = buildMergedParts([
-        [new THREE.BoxGeometry(0.06, 0.024, 0.14), [-0.12, 0.055, 0.06], [0, 0, -0.22]],
-        [new THREE.BoxGeometry(0.14, 0.014, 0.014), [0, 0.158, 0.08]],
-      ], brassMat);
-      recoilGroup.add(beltMesh);
+      recoilGroup.add(buildMergedParts(bodyParts, mats.trimVertexMat, true));
 
       // 3. Articulated Barrel Cluster (6-Barrel Rotary Gatling / Twin HMG / Fluted Heavy Autocannon)
       const barrelParts = [];
@@ -800,16 +862,15 @@ function buildVehicleMesh(type) {
       barrelGroup.add(buildMergedParts(barrelParts, alloyMat));
       recoilGroup.add(barrelGroup);
 
-      // Muzzle Star-Flame Mesh (scaled to 0 when idle -> 0 GPU cost when not firing)
-      const flameGroup = new THREE.Group();
-      const fCone1 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 6), flameMat);
-      fCone1.rotation.x = -Math.PI / 2;
-      fCone1.position.z = -0.18;
-      const fCross = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), flameMat);
-      fCross.rotation.z = Math.PI / 4;
-      flameGroup.add(fCone1, fCross);
+      // Single Merged Muzzle Star-Flame Mesh (visible=false when idle -> strictly 0 Draw Calls when not firing!)
+      const flameGroup = buildMergedParts([
+        [new THREE.ConeGeometry(0.11, 0.42, 6), [0, 0, -0.18], [-Math.PI / 2, 0, 0]],
+        [new THREE.PlaneGeometry(0.32, 0.32), [0, 0, 0], [0, 0, Math.PI / 4]],
+      ], flameMat);
+      flameGroup.receiveShadow = false;
       flameGroup.position.set(0, 0.01, -1.28);
       flameGroup.scale.setScalar(0);
+      flameGroup.visible = false;
       recoilGroup.add(flameGroup);
 
       pitchPivot.add(recoilGroup);
@@ -1516,6 +1577,8 @@ export class VehicleSystem {
 
     st.fireCd = 60 / spec.rpm;
     st.flashVis = 1.0;
+    st.rig.flameGroup.visible = true;
+    st.rig.flameGroup.scale.setScalar(1.22);
     st.recoilZ = spec.rotary ? 0.028 : 0.062;
     st.shotsFired++;
     this.turretShotsFired++;
@@ -1566,12 +1629,18 @@ export class VehicleSystem {
       }
       if (st.flashVis > 0) {
         st.flashVis = Math.max(0, st.flashVis - dt * 18);
-        const s = st.flashVis > 0.02 ? (0.72 + st.flashVis * 0.55) : 0;
-        st.rig.flameGroup.scale.setScalar(s);
-        st.rig.flameGroup.rotation.z = Math.random() * Math.PI * 2;
+        if (st.flashVis > 0.02) {
+          st.rig.flameGroup.visible = true;
+          st.rig.flameGroup.scale.setScalar(0.72 + st.flashVis * 0.55);
+          st.rig.flameGroup.rotation.z = Math.random() * Math.PI * 2;
+        } else {
+          st.rig.flameGroup.scale.setScalar(0);
+          st.rig.flameGroup.visible = false;
+        }
         anyActive = true;
-      } else if (st.rig.flameGroup.scale.x > 0) {
+      } else if (st.rig.flameGroup.visible || st.rig.flameGroup.scale.x > 0) {
         st.rig.flameGroup.scale.setScalar(0);
+        st.rig.flameGroup.visible = false;
       }
       if (st.recoilZ > 0.0005) {
         st.recoilZ = THREE.MathUtils.lerp(st.recoilZ, 0, Math.min(1, dt * 22));
@@ -1583,6 +1652,22 @@ export class VehicleSystem {
       st.spooling = false;
     }
     return anyActive;
+  }
+
+  pulseRemoteTurretFire(v, seatIdx) {
+    const st = this.getSeatTurret(v, seatIdx);
+    if (!st) return false;
+    st.flashVis = 1.0;
+    st.rig.flameGroup.visible = true;
+    st.rig.flameGroup.scale.setScalar(1.15);
+    st.recoilZ = st.spec.rotary ? 0.028 : 0.052;
+    st.shotsFired++;
+    if (st.spec.spinUpSec > 0) {
+      st.spin = Math.max(st.spin, 0.95);
+      st.spooling = true;
+    }
+    v._settledFrames = 0;
+    return true;
   }
 
   findById(vehicleId) {

@@ -29,6 +29,7 @@ import {
 } from '../src/game/physics/HumanoidBiomechanics.js';
 import { VFXPool } from '../src/engine/render/VFXPool.js';
 import { ProceduralAudio } from '../src/game/audio/ProceduralAudio.js';
+import { MultiplayerClient } from '../src/game/net/MultiplayerClient.js';
 import { createSdzgtaServer } from '../server/index.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -983,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.1.0', `Expected server version 5.1.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.2.0', `Expected server version 5.2.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1308,8 +1309,130 @@ async function run() {
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc51), 'main.js must remain 100% shadowBlur-free in V5.1');
   });
 
+  // 16. V5.2 Zero-Loss Performance Optimization (Shared Vehicle Materials, Culled Flames & VFX Pools) + CS2 Smoke Clearing/Carving + Slide-Lock/Tactical +1 Reload/0.14s Smooth Interrupt/Cookable Grenade + Co-Op Turret Sync
+  await (async () => {
+    const t30 = performance.now();
+    try {
+      // 16a. Shared Vehicle PBR Materials & Single-Mesh Idle-Culled Turret Flames + Idle VFX Pool Visibility Culling
+      const sc52 = new THREE.Scene();
+      const vfx53 = new VFXPool(sc52);
+      const aud53 = new ProceduralAudio();
+      const veh53 = new VehicleSystem(sc52, collider, null, vfx53);
+      veh53.spawnDefaults();
+      const uniqueMats = new Set();
+      for (const vv of veh53.vehicles) {
+        vv.group.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            if (Array.isArray(obj.material)) obj.material.forEach((m) => uniqueMats.add(m.uuid));
+            else uniqueMats.add(obj.material.uuid);
+          }
+        });
+      }
+      assert.ok(veh53.vehicles.length >= 6 && uniqueMats.size <= 24, `Fleet must share immutable PBR materials (got ${uniqueMats.size} materials across ${veh53.vehicles.length} vehicles)`);
+      const suv53 = veh53.findByType('suv');
+      const suvTur53 = veh53.getSeatTurret(suv53, 3);
+      assert.equal(suvTur53.rig.flameGroup.isMesh, true, 'V5.2 turret muzzle star-flame must be merged into a single Mesh');
+      assert.equal(suvTur53.rig.flameGroup.visible, false, 'Idle turret muzzle flame must be hidden (visible=false) for 0 idle Draw Calls');
+      const w53 = new WeaponSystem(sc52, new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000), collider, vfx53, aud53, null);
+      veh53.fireTurret(suv53, 3, w53, vfx53, aud53, 'local', 'alpha', {});
+      assert.equal(suvTur53.rig.flameGroup.visible, true, 'Firing turret must make merged muzzle flame visible');
+      for (let i = 0; i < 6; i++) veh53.updateTurrets(suv53, 0.05);
+      assert.equal(suvTur53.rig.flameGroup.visible, false, 'Expired turret muzzle flame must hide again');
+
+      for (const pool of [vfx53.tracers, vfx53.sparks, vfx53.voxels, vfx53.papers, vfx53.smokes, vfx53.shockwaves]) {
+        assert.equal(pool.visible, false, 'Idle 0-count VFX InstancedMesh pools must stay visible=false');
+      }
+      vfx53.spawnSmokeCloud(new THREE.Vector3(0, 0, -10), 14.5, 0xdce3e8);
+      vfx53.update(0.05, collider, aud53);
+      assert.equal(vfx53.smokes.visible, true, 'Active smoke pool must turn visible=true');
+
+      // 16b. CS2 Dynamic Volumetric-Feel Smoke Interaction (Bullet Carve + HE Grenade Blast-Clear Sightline Parity!)
+      const pLeft = new THREE.Vector3(-6, 1.4, -10);
+      const pRight = new THREE.Vector3(6, 1.4, -10);
+      assert.equal(vfx53.isLineBlockedBySmoke(pLeft, pRight), true, 'Fresh smoke cloud must block line of sight');
+      const carved = vfx53.carveSmokeByRay(pLeft, new THREE.Vector3(1, 0, 0), 12, 0.28);
+      assert.ok(carved >= 1 && vfx53.smokeCarveHits >= 1, 'Bullets firing through smoke must carve smoke puffs');
+      const dispersed = vfx53.disperseSmokeByExplosion(new THREE.Vector3(0, 1.0, -10), 7.5);
+      assert.ok(dispersed >= 4 && vfx53.smokeDispersals >= 1, `HE blast inside smoke must disperse puffs (got ${dispersed})`);
+      assert.equal(vfx53.isLineBlockedBySmoke(pLeft, pRight), false, 'HE blast inside smoke must immediately clear LOS window!');
+      for (let i = 0; i < 52; i++) vfx53.update(0.05, collider, aud53); // 2.6s -> smoke closes back in!
+      assert.equal(vfx53.isLineBlockedBySmoke(pLeft, pRight), true, 'Dispersed smoke must organically refill LOS after ~2.25s');
+
+      // 16c. Empty-Mag Slide/Bolt Lock-Back + Faster 0.82x Tactical +1 Reload + 0.14s Smooth Inspect Interrupt + Cookable Grenade!
+      w53.equip('qsz92');
+      w53.drawTimer = 0;
+      w53.activeState.ammo = 0;
+      w53.updateViewModel(0.016, true, false, false, 0, false, {});
+      assert.ok(w53.viewMesh.userData.bolt.position.z > 0.025, `Empty QSZ-92G must visibly lock silver slide rearward (z=${w53.viewMesh.userData.bolt.position.z.toFixed(4)})`);
+      assert.equal(w53.viewMesh.userData.muzzleFlame.visible, false, 'Idle 1P weapon muzzleFlame must be visible=false');
+      w53.equip('qbz191');
+      w53.drawTimer = 0;
+      w53.activeState.ammo = 29; // chambered round + partial mag -> tactical +1 reload!
+      assert.equal(w53.startReload(), true, 'Tactical reload must start on 29/30 mag');
+      assert.equal(w53.reloadFromEmpty, false, 'Partial mag reload must flag reloadFromEmpty=false');
+      assert.ok(w53.reloadDuration < WEAPON_DEFS.qbz191.reloadTime * 0.85, 'Tactical reload must be ~18% faster than empty reload');
+      for (let i = 0; i < 45; i++) w53.update(0.05, [], null, null, null, null);
+      assert.equal(w53.activeState.ammo, WEAPON_DEFS.qbz191.magSize + 1, `Tactical reload must load +1 chambered round (${WEAPON_DEFS.qbz191.magSize + 1}, got ${w53.activeState.ammo})`);
+
+      // Smooth 0.14s Inspect Interrupt Damper
+      w53.startInspect();
+      for (let i = 0; i < 20; i++) w53.updateViewModel(0.03, true, false, false, 0, false, {});
+      w53.fireCooldown = 0;
+      w53.fire(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+      const intMag0 = Math.hypot(w53._interruptRot.x, w53._interruptRot.y, w53._interruptRot.z);
+      assert.ok(intMag0 > 0.05, `Interrupting mid-inspect with fire() must capture smooth residual rotation damper (got ${intMag0.toFixed(4)})`);
+      for (let i = 0; i < 12; i++) w53.updateViewModel(0.02, true, false, false, 0, false, {});
+      const intMag1 = Math.hypot(w53._interruptRot.x, w53._interruptRot.y, w53._interruptRot.z);
+      assert.ok(intMag1 < intMag0 * 0.15, `Smooth interrupt damper must exponentially settle over ~0.14s (${intMag0.toFixed(3)} -> ${intMag1.toFixed(3)})`);
+
+      // Cookable Frag Grenade (R while holding -> early spoon pop + ticking fuse + shortened airburst fuse!)
+      w53.equip('throwable');
+      w53.throwableIdx = 0; // frag (fuse=2.4s)
+      w53.setThrowPrepare(true, 'high');
+      const shellsBeforeCook = vfx53.shellItems.length;
+      assert.equal(w53.cookHeldGrenade(), true, 'Pressing R while holding frag must begin live fuse cooking');
+      assert.equal(w53.throwCookingLive, true, 'throwCookingLive must be active');
+      assert.ok(vfx53.shellItems.length > shellsBeforeCook, 'Cooking grenade must immediately eject striker spoon casing');
+      for (let i = 0; i < 24; i++) w53.update(0.05, [], null, null, null, null); // cook 1.2s
+      assert.ok(aud53.grenadeCookTickCount >= 2, `Cooking grenade must tick audible countdown clicks (got ${aud53.grenadeCookTickCount})`);
+      const cookedG = w53.throwGrenade(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, 0.2, -1).normalize(), 'local', 'alpha', 1.0);
+      assert.ok(cookedG && cookedG.cooked === true && cookedG.fuse < 1.35 && cookedG.fuse > 0.9, `Thrown cooked frag must inherit shortened airburst fuse (got ${cookedG?.fuse?.toFixed(2)}s)`);
+
+      // 16d. Multiplayer Co-Op Mounted Turret Aim & Fire Sync (WebSocket server + MultiplayerClient + VehicleSystem)
+      const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
+      const { port: port52 } = await srv52.listen();
+      const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
+      assert.equal(health52.version, '5.2.0', `Server /api/health must report version 5.2.0 (got ${health52.version})`);
+      const net52 = new MultiplayerClient(sc52, {});
+      net52._applyCompactPeer({
+        id: 'p_gunner',
+        p: [suv53.pos.x, suv53.pos.y, suv53.pos.z, 0.95, 0.22, 0],
+        f: 4,
+        tm: 'alpha',
+        w: 'turret_hmg_127',
+        v: suv53.id,
+        vs: 3,
+      });
+      const yawBeforeSync = suvTur53.yaw;
+      net52.update(0.05, null, null, suv53.pos, collider, veh53);
+      assert.ok(Math.abs(suvTur53.yaw - yawBeforeSync) > 0.25, `Remote seated turret gunner must rotate mounted turret yaw in real time (${yawBeforeSync.toFixed(2)} -> ${suvTur53.yaw.toFixed(2)})`);
+      assert.equal(veh53.pulseRemoteTurretFire(suv53, 3), true, 'Remote peer_fire on turret seat must pulse turret flash/recoil');
+      assert.equal(suvTur53.rig.flameGroup.visible, true, 'pulseRemoteTurretFire must ignite remote turret flame');
+      await srv52.close();
+
+      report.passed++;
+      report.checks.push({ name: 'V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync', ok: true, ms: +(performance.now() - t30).toFixed(1) });
+      console.log(`  [PASS] V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync (${(performance.now() - t30).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed++;
+      report.checks.push({ name: 'V5.2 check 30', ok: false, error: err.message });
+      console.error('  [FAIL] V5.2 check 30:', err.message);
+      throw err;
+    }
+  })();
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.1 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.2 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

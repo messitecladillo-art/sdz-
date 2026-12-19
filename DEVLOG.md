@@ -394,3 +394,25 @@
 - **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
   - 平视转动 **`137.2 FPS`**（`avg 7.29ms`）、穿树行走 **`113.4 FPS`**（`avg 8.82ms`）、3D PiP 双倍镜开火 **`75.8 FPS`**（`avg 13.2ms`）、180 帧综合 **`102.4 FPS`（`avg 9.77ms / p50 8.4ms / p99 20.7ms / max 20.9ms`）**；
   - `7/7` ADS 开镜射击全绿、`fboResizes = 0`、`errors = []`；逐张视觉复检 `v51_weapon_inspect_1p.png`（117 FPS）、`v51_grenade_pinpull_throw_vfx.png`、`v51_suv_roof_turret_1p.png`（136 FPS）、`v51_heli_door_gatling_1p.png`（194 FPS）、`v51_map_nav_autopilot.png` 及实时 `http://localhost:3000/` 实机浏览器 DOM/键鼠全链路验收集均零报错通过；`build_claude_fonts.py`（4,258 字形）、`restore_assets.py` 全绿、`check:git-size` 532 文件全部 `< 45 MB`、合规扫描 `0` 命中。
+
+---
+
+## V5.2 `-60 DC` 零损合批与 18° PiP 剔除 × CS2 破片清烟/子弹穿烟 × 闪光弹视网膜残像 × 战术 `+1` 速换弹/空仓挂机/弹片温雷 × 联机共乘炮塔同步
+
+### 1. 零画质损耗 `-60 DC` GPU/CPU 减负（`VehicleSystem.js`, `VFXPool.js`, `WeaponSystem.js`, `main.js`）
+- **共享载具 PBR 材质池与线性顶点色无损合批**：将 `buildVehicleMesh()` 的全舰队 ~168 份重复材质收敛为 **`<= 21` 份模块级共享 PBR 材质**；暗饰/防撞杠/座椅/红条经 `stampVertexColor` 合并至单 `trimVertexMat` 网格（保留车漆、铬合金、玻璃与发光车灯独立材质），`buildDetailedWheel` 将轮胎与五辐合金轮毂合并为单网格（每车省 4 DC），炮塔 `bodyParts` 与黄铜弹链合并为单网格，炮口星焰合并为单网格并在闲置时置 `visible = false`。
+- **闲置池与 1P 枪焰剔除 + 30Hz 测距仪节流 + `18°` PiP 窄视锥剔除**：8 大 `VFXPool` InstancedMesh 闲置 `count === 0` 及 1P `muzzleFlame`/`barrelSmoke` 全程 `visible = false`；修复 `WeaponSystem.updateViewModel` 中 `|| _dir.distanceToSquared` 绕过节流导致每帧旋转触发 162 骨骼胶囊射线的 CPU 热点，统一收敛为 30Hz 且仅在 `isAds || usePip || laserVis` 时执行；3D PiP 渲染前按 `pipCam` 18°/12° 窄视锥临时隐藏视锥外 Bot 与非乘载具，零损耗保持 `384×384` 原生画质。
+
+### 2. CS2 级动态体积烟雾交互 × 闪光弹视网膜残影截帧（`VFXPool.js`, `WeaponSystem.js`, `ProceduralAudio.js`, `main.js`）
+- **`disperseSmokeByExplosion` 与 `carveSmokeByRay`**：脉冲破片雷或 `25mm`/`30mm` 机炮在浓烟内引爆时将烟团径向吹散压缩 `2.25s` 并暂抑周边喷烟罐 `1.4s`；步枪/重机枪/加特林子弹穿过浓烟时实时削薄烟团开辟视野缝隙；`isLineBlockedBySmoke` / `isInsideSmoke` 同步采用 `_smokeDensityFactor(s)`，实现玩家与 AI 一致的清烟视线博弈。
+- **闪光弹视网膜残像 (`captureStunAfterimage`)**：直视闪爆瞬间单次抓帧至 `320×180` 离屏画布（`0` FBO 重建、零稳态消耗、零 `shadowBlur`），在褪去的白金屏膜下以微偏移双像渲染灼烧残影，叠加 `ProceduralAudio.playStunConcussion` 的 `2950 Hz + 4200 Hz` 双频耳鸣衰减。
+
+### 3. 硬核 1P 枪械质感与按 `R` 弹片温雷（`WeaponSystem.js`, `ProceduralAudio.js`, `main.js`）
+- **空仓挂机 & `0.82×` 战术 `+1` 速换弹**：`ammo === 0` 时 `QSZ-92G` 银套筒与步枪枪机保持后退锁止；膛内有弹换弹时长缩减至 `0.82×`、跳过拉栓阶段并装填至 `magSize + 1`（`QBZ-191 31/177`、`QSZ-92G 16/89` 等闭膛武器）。
+- **`0.14s` 检视打断阻尼**：`_cancelInspectSmooth()` 捕获当前检视位姿偏移并以 `exp(-dt * 22)` 指数归位，消除检视中途开火/开镜/挥刀瞬切感。
+- **按 `R` 弹片温雷 (`cookHeldGrenade`)**：持雷按住投掷时按 `R` 立即弹飞金属保险握片并启动手内实时引信倒计时（每 `0.5s` `playGrenadeCookTick` 金属滴答 + 右下 HUD 实时秒数），松手继承剩余引信凌空瞬爆，超时 `<=0.08s` 自动前抛。
+
+### 4. 多人联机共乘炮塔实时同步 & V5.2 全量实机验收
+- `MultiplayerClient` 零增字节复用 20Hz 状态包 `yaw/pitch` 驱动同乘炮手 `aimTurretWorld`，收到 `peer_fire` 时触发 `VehicleSystem.pulseRemoteTurretFire` 并传入 `ignoreVehicleId` 防止远端炮弹误击自车 OBB；`server/index.mjs` 升至 `5.2.0`。
+- **无头 CLI QA (`npm run test:sim`)**：**30/30 PASS（`3.86s`）**（新增 Check 30 全覆盖共享载具材质、闲置枪焰/VFX 剔除、破片清烟/实弹穿烟 LOS、空仓挂机/战术 `+1` 换弹/检视平滑打断/按 `R` 温雷及双端联机炮塔同步）。
+- **RTX 4060 实机 1080p 验收 (`docs/qa_v35_perf_report.json`)**：南门 Draw Calls 由 V5.1 `481 DC` 降至 **`421 DC`（`-60 DC` / 低于 V5.0 的 `454 DC`）**、SUV 车顶炮塔 **`111 DC`**、副驾实机 **`130 FPS · 184 DC`**、180 帧中位帧时 **`p50 = 8.4–8.5ms`（`118 FPS`）**、`walkAcrossTrees` 最高 **`126.1 FPS`（`max 12.7–16.4ms`）**、`hipfirePan` **`116.1–133.3 FPS`**、`max = 20.9ms`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜实弹全通；实机浏览器验证 `v52_cs2_smoke_blast_clear_and_cook.png` 及真实键鼠 `4`+长按+`R` 温雷、`F` 检视开火打断、`R` 战术换弹上膛 `31/177` 全通零报错；`restore_assets.py`、`check:git-size` 与合规扫描全绿。

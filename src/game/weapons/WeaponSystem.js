@@ -49,6 +49,8 @@ export class WeaponSystem {
     this.fireCooldown = 0;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.reloadDuration = 2.0;
+    this.reloadFromEmpty = true;
     this.reloadStage = 0;
     this.autoReloadOnEmpty = true;
     this.boltActionTimer = 0;
@@ -74,11 +76,15 @@ export class WeaponSystem {
     this._qaBoltProgress = -1;
     this._qaInspectProgress = -1;
 
-    // CS:GO/CS2 1P Viewmodel Rig + Dreamcore Features: Draw Animation, Organic Idle Breath, Sprint Carry, Multi-Act Inspect (F/I), 3-Mode Pin-Pull Throw!
+    // CS:GO/CS2 1P Viewmodel Rig + Dreamcore Features: Draw Animation, Organic Idle Breath, Sprint Carry, Multi-Act Inspect (F/I), 3-Mode Pin-Pull & Cookable Throw!
     this.laserEnabled = true;
     this.inspectTimer = 0;
     this.inspectDuration = 3.2;
     this.inspectStage = 0;
+    this._interruptPos = new THREE.Vector3();
+    this._interruptRot = new THREE.Euler();
+    this._curInspectPos = new THREE.Vector3();
+    this._curInspectRot = new THREE.Euler();
     this.drawTimer = 0;
     this.drawDuration = 0.26;
     this.swayX = 0;
@@ -90,6 +96,10 @@ export class WeaponSystem {
     this.throwCookMode = 'high';
     this.throwCookBlend = 0;
     this.throwPinPulled = false;
+    this.throwCookingLive = false;
+    this.throwCookFuse = 0;
+    this._cookTickHalf = 0;
+    this._overcookTriggered = false;
     this.throwAnimTimer = 0;
     this.throwAnimDuration = 0.38;
     this.throwAnimMode = 'high';
@@ -141,10 +151,17 @@ export class WeaponSystem {
     this.boltActionTimer = 0;
     this.inspectTimer = 0;
     this.inspectStage = 0;
+    this._interruptPos.set(0, 0, 0);
+    this._interruptRot.set(0, 0, 0);
+    this._curInspectPos.set(0, 0, 0);
+    this._curInspectRot.set(0, 0, 0);
     this.meleeSwingTimer = 0;
     this.throwCookActive = false;
     this.throwCookBlend = 0;
     this.throwPinPulled = false;
+    this.throwCookingLive = false;
+    this.throwCookFuse = 0;
+    this._overcookTriggered = false;
     this.throwAnimTimer = 0;
     this.drawDuration = weaponId === 'qsz92' ? 0.15 : (weaponId === 'karambit' || weaponId === 'throwable') ? 0.18 : 0.26;
     this.drawTimer = this.drawDuration;
@@ -163,8 +180,14 @@ export class WeaponSystem {
       this._viewCache.set(cacheKey, cached);
     }
     this.viewMesh = cached;
-    if (this.viewMesh.userData.muzzleFlame) this.viewMesh.userData.muzzleFlame.scale.setScalar(0);
-    if (this.viewMesh.userData.barrelSmoke) this.viewMesh.userData.barrelSmoke.scale.setScalar(0);
+    if (this.viewMesh.userData.muzzleFlame) {
+      this.viewMesh.userData.muzzleFlame.scale.setScalar(0);
+      this.viewMesh.userData.muzzleFlame.visible = false;
+    }
+    if (this.viewMesh.userData.barrelSmoke) {
+      this.viewMesh.userData.barrelSmoke.scale.setScalar(0);
+      this.viewMesh.userData.barrelSmoke.visible = false;
+    }
     if (this.viewMesh.userData.laserPivot) {
       this.viewMesh.userData.laserPivot.visible = this.laserEnabled;
     } else if (this.viewMesh.userData.laserBeam) {
@@ -262,11 +285,24 @@ export class WeaponSystem {
     }
   }
 
+  _cancelInspectSmooth() {
+    if (this.inspectTimer > 0) {
+      this._interruptPos.add(this._curInspectPos);
+      this._interruptRot.x += this._curInspectRot.x;
+      this._interruptRot.y += this._curInspectRot.y;
+      this._interruptRot.z += this._curInspectRot.z;
+      this._curInspectPos.set(0, 0, 0);
+      this._curInspectRot.set(0, 0, 0);
+      this.inspectTimer = 0;
+      this.inspectStage = 0;
+    }
+  }
+
   setThrowPrepare(active, mode = 'high') {
     const on = Boolean(active);
     if (on) {
       if (!this.throwCookActive) {
-        this.inspectTimer = 0;
+        this._cancelInspectSmooth();
         if (!this.throwPinPulled) {
           this.throwPinPulled = true;
           this.audio?.playGrenadePinPull?.();
@@ -277,7 +313,32 @@ export class WeaponSystem {
     } else {
       this.throwCookActive = false;
       this.throwPinPulled = false;
+      this.throwCookingLive = false;
+      this.throwCookFuse = 0;
+      this._overcookTriggered = false;
     }
+  }
+
+  /**
+   * V5.2 PUBG/Delta-Force Cookable Grenade: press R while holding throw to pop the striker spoon early & tick live fuse!
+   */
+  cookHeldGrenade() {
+    const def = this.activeThrowable;
+    if (this.activeId !== 'throwable' || !this.throwCookActive || this.throwCookingLive || !def || def.impactDetonate) {
+      return false;
+    }
+    this.throwCookingLive = true;
+    this.throwCookFuse = def.fuse;
+    this._cookTickHalf = Math.ceil(this.throwCookFuse * 2);
+    this._overcookTriggered = false;
+    this.audio?.playInspectFoley?.('check');
+    this.audio?.playGrenadeCookTick?.(false);
+    if (this.camera) {
+      this.camera.getWorldDirection(_dir);
+      _right.crossVectors(_dir, new THREE.Vector3(0, 1, 0)).normalize();
+      this.vfx?.spawnShellCasing?.(this.camera.position.clone().addScaledVector(_dir, 0.36).addScaledVector(_right, 0.14), _right, 'qsz92', null, 'metal');
+    }
+    return true;
   }
 
   equipSlot(slotNum) {
@@ -341,7 +402,7 @@ export class WeaponSystem {
 
   startPlateInsert() {
     this.plateInsertTimer = this.plateInsertDuration;
-    this.inspectTimer = 0;
+    this._cancelInspectSmooth();
     return true;
   }
 
@@ -351,9 +412,11 @@ export class WeaponSystem {
     if (def.category === 'MELEE' || def.category === 'THROWABLE') return false;
     if (this.reloading || st.ammo >= def.magSize || st.reserve <= 0) return false;
     this.reloading = true;
-    this.inspectTimer = 0;
+    this._cancelInspectSmooth();
     this.boltActionTimer = 0;
-    this.reloadTimer = def.reloadTime;
+    this.reloadFromEmpty = st.ammo <= 0;
+    this.reloadDuration = this.reloadFromEmpty ? def.reloadTime : def.reloadTime * 0.82;
+    this.reloadTimer = this.reloadDuration;
     this.reloadStage = 0;
     this.audio?.playReloadStage('magOut', def.id);
     return true;
@@ -405,7 +468,7 @@ export class WeaponSystem {
       this.startReload();
       return null;
     }
-    this.inspectTimer = 0;
+    this._cancelInspectSmooth();
     this.drawTimer = 0;
     st.ammo--;
     this._refreshLCD();
@@ -549,7 +612,7 @@ export class WeaponSystem {
     this.meleeSwingTimer = this.meleeSwingDuration;
     this.meleeHeavy = heavy;
     this.meleeCombo = (this.meleeCombo + 1) & 1;
-    this.inspectTimer = 0;
+    this._cancelInspectSmooth();
 
     const range = heavy ? 2.65 : 2.45;
     const dir = aimDir.clone().normalize();
@@ -646,17 +709,24 @@ export class WeaponSystem {
     mesh.position.copy(origin);
     this.scene.add(mesh);
 
-    // Trigger 3-mode 1P throwing whip animation + audio whoosh + flying metallic striker spoon!
+    // Trigger 3-mode 1P throwing whip animation + audio whoosh + flying metallic striker spoon (if not already popped while cooking!)
+    const wasCooked = this.throwCookingLive;
+    const liveFuse = wasCooked ? Math.max(0.08, this.throwCookFuse) : def.fuse;
     this.throwAnimDuration = 0.38;
     this.throwAnimTimer = this.throwAnimDuration;
     this.throwAnimMode = speedScale < 0.64 ? 'low' : speedScale < 0.88 ? 'mid' : 'high';
     this.throwCookActive = false;
     this.throwCookBlend = 0;
     this.throwPinPulled = false;
-    this.inspectTimer = 0;
+    this.throwCookingLive = false;
+    this.throwCookFuse = 0;
+    this._overcookTriggered = false;
+    this._cancelInspectSmooth();
     this.audio?.playGrenadeThrowWhoosh?.(speedScale);
-    _right.crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
-    this.vfx?.spawnShellCasing?.(origin.clone().addScaledVector(_right, 0.14), _right, 'qsz92', null, 'metal');
+    if (!wasCooked) {
+      _right.crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+      this.vfx?.spawnShellCasing?.(origin.clone().addScaledVector(_right, 0.14), _right, 'qsz92', null, 'metal');
+    }
 
     const vel = dir.clone().normalize().multiplyScalar(21.5 * speedScale);
     vel.y += 5.2 * (0.62 + 0.38 * speedScale);
@@ -666,7 +736,8 @@ export class WeaponSystem {
       team,
       pos: origin.clone(),
       vel,
-      fuse: def.fuse,
+      fuse: liveFuse,
+      cooked: wasCooked,
       mesh,
       sparkAcc: 0,
       spinRate: 7.5 + speedScale * 4.5,
@@ -743,11 +814,24 @@ export class WeaponSystem {
     // Reset articulated parts before applying active animation layer (Bolt / Mag / LeftHand / RightHand)
     const restBolt = ud?.boltRestPos;
     const restMag = ud?.magRestPos;
+    const isEmptyHoldOpen = Boolean(
+      this.activeState &&
+      this.activeState.ammo <= 0 &&
+      def.category !== 'MELEE' &&
+      def.category !== 'THROWABLE' &&
+      def.id !== 'awm' &&
+      !this.reloading
+    );
+    const emptyLockZ = isEmptyHoldOpen ? (def.id === 'qsz92' ? 0.036 : 0.052) : 0;
     if (ud?.bolt && restBolt) {
-      ud.bolt.position.set(restBolt.x, restBolt.y, restBolt.z + this.boltKick);
-      ud.bolt.rotation.set(0, 0, 0);
+      ud.bolt.position.set(
+        restBolt.x,
+        restBolt.y + (isEmptyHoldOpen && def.id === 'mp5k' ? 0.008 : 0),
+        restBolt.z + Math.max(this.boltKick, emptyLockZ)
+      );
+      ud.bolt.rotation.set(0, 0, isEmptyHoldOpen && def.id === 'mp5k' ? -0.35 : 0);
     } else if (ud?.bolt) {
-      ud.bolt.position.z = ud.boltRestZ + this.boltKick;
+      ud.bolt.position.z = ud.boltRestZ + Math.max(this.boltKick, emptyLockZ);
     }
     if (ud?.mag && restMag) {
       ud.mag.position.copy(restMag);
@@ -810,22 +894,25 @@ export class WeaponSystem {
       );
     }
 
-    // V3.7 1P Weapon-Specific 3D Star-Flame & Sustained-Fire Barrel Heat Smoke (~65ms crisp flash)
+    // V3.7+V5.2 1P Weapon-Specific 3D Star-Flame & Barrel Smoke (strictly visible=false when idle -> 0 wasted Draw Calls!)
     this.muzzleFlashVis = Math.max(0, this.muzzleFlashVis - dt * 15);
     this.barrelHeat = Math.max(0, this.barrelHeat - dt * 0.52);
     if (ud?.muzzleFlame) {
       if (this.muzzleFlashVis > 0.01) {
         const s = (ud.muzzleBaseScale || 0.16) * (0.72 + 0.42 * this.muzzleFlashVis) * (isAds ? 0.68 : 1.0);
+        ud.muzzleFlame.visible = true;
         ud.muzzleFlame.rotation.z = this.muzzleRoll;
         ud.muzzleFlame.scale.set(s, s, s * (0.85 + 0.35 * this.muzzleFlashVis));
       } else {
         ud.muzzleFlame.scale.setScalar(0);
+        ud.muzzleFlame.visible = false;
       }
     }
     if (ud?.barrelSmoke && ud?.barrelSmokeMat) {
       if (this.barrelHeat > 0.32 && this.muzzleFlashVis <= 0.02) {
         const tSmoke = (this.barrelHeat - 0.32) / 0.68;
         const drift = (performance.now() * 0.0022) % 1.0;
+        ud.barrelSmoke.visible = true;
         ud.barrelSmokeMat.opacity = Math.min(0.32, tSmoke * 0.28 * (1 - drift * 0.55));
         ud.barrelSmoke.scale.setScalar(0.65 + drift * 0.75);
         if (ud.muzzleRestPos) {
@@ -837,18 +924,18 @@ export class WeaponSystem {
         }
       } else {
         ud.barrelSmoke.scale.setScalar(0);
+        ud.barrelSmoke.visible = false;
         ud.barrelSmokeMat.opacity = 0;
       }
     }
 
-    // V3.7 Entity-Aware Raycast Rangefinder + Non-Clipping PEQ-15 Laser Beam & Target Dot (hits Enemies, Vehicles & Campus!)
+    // V3.7+V5.2 Entity-Aware Raycast Rangefinder + PEQ-15 Laser (strictly 30Hz capped when ADS/PiP/Laser is active!)
     const laserVis = Boolean(ud?.laserPivot && ud.laserPivot.visible && ud.laserBeam && ud.laserDot);
-    const hasEntities = Boolean(opts.actors?.length || opts.vehicles);
-    if (this.collider && this.camera && (usePip || laserVis || hasEntities)) {
-      this.camera.getWorldDirection(_dir);
+    if (this.collider && this.camera && (isAds || usePip || laserVis)) {
       this._rfAcc += dt;
-      if (this._rfAcc >= 0.05 || _dir.distanceToSquared(this._rfLastDir) > 0.000144) {
+      if (this._rfAcc >= 0.033) {
         this._rfAcc = 0;
+        this.camera.getWorldDirection(_dir);
         this._rfLastDir.copy(_dir);
         const maxRange = usePip ? 240 : 52;
         const rfHit = this.collider.raycastWorld(this.camera.position, _dir, maxRange, _hit);
@@ -972,23 +1059,29 @@ export class WeaponSystem {
       rz += ease * 0.28;
     }
 
+    if (isAds && this.inspectTimer > 0 && this._qaInspectProgress < 0) {
+      this._cancelInspectSmooth();
+    }
+
     // =========================================================================
-    // Multi-Stage 1P Tactical Reload Animation (Mag Removal -> New Mag Insert -> Bolt/H&K Slap!)
+    // Multi-Stage 1P Tactical Reload Animation (Empty Reload w/ Bolt-Lock & Slap vs 0.82x Faster +1 Tactical Reload!)
     // =========================================================================
     const smooth = (x) => { const c = THREE.MathUtils.clamp(x, 0, 1); return c * c * (3 - 2 * c); };
+    let inspectingThisFrame = false;
     if (this.reloading || this._qaReloadProgress >= 0) {
+      const fullEmptyReload = this._qaReloadProgress >= 0 || this.reloadFromEmpty;
       const prog = this._qaReloadProgress >= 0
         ? this._qaReloadProgress
-        : 1 - Math.max(0, this.reloadTimer / def.reloadTime);
+        : 1 - Math.max(0, this.reloadTimer / Math.max(0.1, this.reloadDuration));
       const isMp5 = def.id === 'mp5k';
       const isAk = def.id === 'akm' || def.id === 's12k';
 
       // Trigger crisp mechanical stage sounds in real time!
       if (this._qaReloadProgress < 0) {
-        if (this.reloadStage < 1 && prog >= 0.54) {
+        if (this.reloadStage < 1 && prog >= (fullEmptyReload ? 0.54 : 0.62)) {
           this.reloadStage = 1;
           this.audio?.playReloadStage('magIn', def.id);
-        } else if (this.reloadStage < 2 && prog >= 0.77) {
+        } else if (fullEmptyReload && this.reloadStage < 2 && prog >= 0.77) {
           this.reloadStage = 2;
           this.audio?.playReloadStage(isMp5 ? 'hkSlap' : def.id === 'awm' ? 'boltCycle' : 'boltRelease', def.id);
         }
@@ -1005,7 +1098,7 @@ export class WeaponSystem {
 
       // Phase 1 (0.00 -> 0.44): Left hand drops to magazine & strips empty mag downward/forward!
       // Phase 2 (0.44 -> 0.70): Fresh magazine rises from pouch & seats firmly with tactile bump!
-      // Phase 3 (0.70 -> 1.00): MP5K iconic H&K Slap on left cocking handle OR bolt-carrier rack!
+      // Phase 3 (0.70 -> 1.00): Empty Reload performs MP5K H&K Slap / Bolt Rack; Tactical Reload smoothly re-grips handguard!
       if (ud?.mag && restMag) {
         if (prog < 0.16) {
           const k = smooth(prog / 0.16);
@@ -1023,8 +1116,9 @@ export class WeaponSystem {
             ud.leftHandGroup.rotation.set(0.18 + 0.22 * k, 0.25, 0.12);
           }
           if (prog > 0.40) ud.mag.visible = false;
-        } else if (prog < 0.68) {
-          const k = smooth((prog - 0.44) / 0.24);
+        } else if (prog < (fullEmptyReload ? 0.68 : 0.80)) {
+          const span = fullEmptyReload ? 0.24 : 0.36;
+          const k = smooth((prog - 0.44) / span);
           const inv = 1 - k;
           const rock = isAk ? inv * 0.52 : inv * 0.16;
           ud.mag.visible = true;
@@ -1034,17 +1128,24 @@ export class WeaponSystem {
             ud.leftHandGroup.position.set(0.02 - 0.02 * inv, -0.095 - 0.22 * inv, (isMp5 ? 0.095 : 0.155) - 0.015 * inv);
             ud.leftHandGroup.rotation.set(0.18 + 0.15 * inv, 0.25, 0.12);
           }
-          // Crisp upward seating jolt right at 0.65
-          if (prog > 0.60) {
-            const tap = Math.sin(((prog - 0.60) / 0.08) * Math.PI);
+          // Crisp upward seating jolt right at magazine lock
+          const tapStart = fullEmptyReload ? 0.60 : 0.70;
+          if (prog > tapStart) {
+            const tap = Math.sin(Math.min(1, (prog - tapStart) / 0.09) * Math.PI);
             ty += tap * 0.016;
             rx += tap * 0.055;
           }
+        } else if (!fullEmptyReload) {
+          // Tactical (+1) Reload: chamber already hot — briskly return left hand to foregrip!
+          const ret = smooth((prog - 0.80) / 0.20);
+          if (ud.leftHandGroup) {
+            ud.leftHandGroup.position.set(0.02 * (1 - ret), -0.095 * (1 - ret), (isMp5 ? 0.095 : 0.155) * (1 - ret));
+            ud.leftHandGroup.rotation.set(0.18 * (1 - ret), 0.25 * (1 - ret), 0.12 * (1 - ret));
+          }
         } else {
-          // Phase 3 (0.68 -> 1.00): Bolt release / iconic MP5K H&K Slap!
+          // Phase 3 (0.68 -> 1.00): Empty Reload Bolt Release / iconic MP5K H&K Slap!
           const p3 = (prog - 0.68) / 0.32;
           if (isMp5) {
-            // Hold MP5K cocking handle locked back until slap impact at p3 = 0.45!
             const slapped = p3 > 0.45;
             if (ud.bolt && restBolt) {
               const lockBack = slapped ? Math.max(0, 1 - (p3 - 0.45) / 0.12) : 1.0;
@@ -1053,12 +1154,10 @@ export class WeaponSystem {
             }
             if (ud.leftHandGroup) {
               if (p3 < 0.45) {
-                // Raise left palm HIGH above left cocking tube, ready for iconic slap!
                 const up = smooth(p3 / 0.34);
                 ud.leftHandGroup.position.set(-0.075 * up, 0.115 * up, 0.035 * up);
                 ud.leftHandGroup.rotation.set(-0.35 * up, 0.20 * up, -0.65 * up);
               } else if (p3 < 0.68) {
-                // FAST downward slap strike across cocking handle!
                 const strike = smooth((p3 - 0.45) / 0.14);
                 ud.leftHandGroup.position.set(-0.075 * (1 - strike * 0.55), 0.115 * (1 - strike * 1.15), 0.035 * (1 - strike * 0.4));
                 ud.leftHandGroup.rotation.set(-0.35 * (1 - strike), 0.20 * (1 - strike), -0.65 * (1 - strike * 0.8));
@@ -1071,7 +1170,6 @@ export class WeaponSystem {
               }
             }
           } else {
-            // Standard rifle / shotgun bolt rack & return
             const rack = Math.sin(Math.min(1, p3 / 0.72) * Math.PI);
             if (ud.bolt && restBolt) {
               ud.bolt.position.z = restBolt.z + rack * 0.068;
@@ -1086,11 +1184,12 @@ export class WeaponSystem {
           }
         }
       }
-      // Keep MP5K bolt locked back during Phases 1-2 before the H&K slap!
-      if (isMp5 && prog <= 0.68 && ud?.bolt && restBolt) {
-        const lock = smooth(Math.min(1, prog / 0.14));
-        ud.bolt.position.set(restBolt.x, restBolt.y + 0.008 * lock, restBolt.z + 0.055 * lock);
-        ud.bolt.rotation.z = -0.35 * lock;
+      // Keep empty bolt/slide locked back visibly during Phases 1-2 of an Empty Reload!
+      if (fullEmptyReload && prog <= 0.68 && ud?.bolt && restBolt && def.id !== 'awm') {
+        const lock = isMp5 ? smooth(Math.min(1, prog / 0.14)) : 1.0;
+        const lockDist = def.id === 'qsz92' ? 0.036 : isMp5 ? 0.055 : 0.052;
+        ud.bolt.position.set(restBolt.x, restBolt.y + (isMp5 ? 0.008 * lock : 0), restBolt.z + lockDist * lock);
+        if (isMp5) ud.bolt.rotation.z = -0.35 * lock;
       }
     } else if ((this.boltActionTimer > 0 || this._qaBoltProgress >= 0) && def.id === 'awm') {
       // =======================================================================
@@ -1229,6 +1328,13 @@ export class WeaponSystem {
         nud.pinRing.rotation.z = cb * 0.85;
         nud.pinRing.visible = cb < 0.72;
       }
+      if (this.throwCookingLive && nud?.spoon) {
+        nud.spoon.visible = false;
+        const urgency = Math.max(0, 1 - this.throwCookFuse / Math.max(0.5, this.activeThrowable.fuse));
+        const shake = (0.0015 + urgency * 0.0042) * Math.sin(performance.now() * 0.055);
+        tx += shake;
+        ty += shake * 0.75;
+      }
       if (ud?.leftHandGroup) {
         const pullPhase = Math.sin(Math.min(1, cb * 1.45) * Math.PI);
         ud.leftHandGroup.position.set(-0.055 * pullPhase - 0.145 * cb, -0.018 * cb, -0.055 * cb);
@@ -1261,7 +1367,9 @@ export class WeaponSystem {
       rz += 0.38 * tuckAmt;
       rx -= 0.28 * tuckAmt;
     } else if ((this.inspectTimer > 0 || this._qaInspectProgress >= 0) && !isAds) {
-      // V5.1 4-Class Choreographed Multi-Act Weapon Inspect (Rifle/SMG Bolt-Check & Watch, Pistol Press-Check, Karambit Ring-Spin, Grenade Palm Toss!)
+      // V5.1+V5.2 4-Class Choreographed Multi-Act Weapon Inspect + Smooth 0.14s Cancel Offset Capture!
+      inspectingThisFrame = true;
+      const baseTx = tx, baseTy = ty, baseTz = tz, baseRx = rx, baseRy = ry, baseRz = rz;
       if (this._qaInspectProgress < 0) this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       const p = this._qaInspectProgress >= 0
         ? this._qaInspectProgress
@@ -1365,7 +1473,27 @@ export class WeaponSystem {
           this.audio?.playInspectFoley?.('cloth');
         }
       }
+      this._curInspectPos.set(tx - baseTx, ty - baseTy, tz - baseTz);
+      this._curInspectRot.set(rx - baseRx, ry - baseRy, rz - baseRz);
     }
+
+    if (!inspectingThisFrame) {
+      this._curInspectPos.set(0, 0, 0);
+      this._curInspectRot.set(0, 0, 0);
+    }
+
+    // V5.2 Buttery 0.14s Exponential Interrupt Damper (zero jarring pop when firing/scoping/reloading mid-inspect!)
+    const intDecay = Math.exp(-dt * 22);
+    this._interruptPos.multiplyScalar(intDecay);
+    this._interruptRot.x *= intDecay;
+    this._interruptRot.y *= intDecay;
+    this._interruptRot.z *= intDecay;
+    tx += this._interruptPos.x;
+    ty += this._interruptPos.y;
+    tz += this._interruptPos.z;
+    rx += this._interruptRot.x;
+    ry += this._interruptRot.y;
+    rz += this._interruptRot.z;
 
     // CS:GO Figure-8 Lissajous walk bob + crisp diagonal sprint carry cadence
     const speedFactor = isMoving ? Math.min(1, speed / 5.4) : 0;
@@ -1398,7 +1526,9 @@ export class WeaponSystem {
       if (this.reloadTimer <= 0) {
         const def = this.activeDef;
         const st = this.activeState;
-        const need = def.magSize - st.ammo;
+        const plusOne = (!this.reloadFromEmpty && st.ammo > 0 && def.id !== 'awm') ? 1 : 0;
+        const cap = def.magSize + plusOne;
+        const need = Math.max(0, cap - st.ammo);
         const take = Math.min(need, st.reserve);
         st.ammo += take;
         st.reserve -= take;
@@ -1416,6 +1546,19 @@ export class WeaponSystem {
       this.activeState.reserve > 0
     ) {
       this.startReload();
+    }
+
+    // V5.2 Live In-Hand Cooked Grenade Fuse Countdown (0.5s metallic ticks + auto-release at <= 0.08s!)
+    if (this.throwCookingLive) {
+      this.throwCookFuse = Math.max(0, this.throwCookFuse - dt);
+      const nextHalf = Math.ceil(this.throwCookFuse * 2);
+      if (nextHalf < this._cookTickHalf && this.throwCookFuse > 0.08) {
+        this._cookTickHalf = nextHalf;
+        this.audio?.playGrenadeCookTick?.(this.throwCookFuse < 1.0);
+      }
+      if (this.throwCookFuse <= 0.08) {
+        this._overcookTriggered = true;
+      }
     }
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -1477,6 +1620,12 @@ export class WeaponSystem {
       const applyAutocannonSplash = (impactPt, skipActorId = null) => {
         if (!(p.splashRadius > 0)) return;
         this.vfx?.spawnExplosion?.(impactPt, p.splashRadius * 0.72);
+        this.vfx?.disperseSmokeByExplosion?.(impactPt, p.splashRadius * 1.15);
+        for (let si = 0; si < this.smokeVents.length; si++) {
+          if (this.smokeVents[si].pos.distanceTo(impactPt) < p.splashRadius * 1.25) {
+            this.smokeVents[si].suppressTimer = Math.max(this.smokeVents[si].suppressTimer || 0, 1.4);
+          }
+        }
         if (!actors || !onActorHit) return;
         for (let sj = 0; sj < actors.length; sj++) {
           const sa = actors[sj];
@@ -1499,6 +1648,13 @@ export class WeaponSystem {
           }
         }
       };
+
+      // V5.2 CS2 Gunfire & Heavy Turret Bullet Smoke Carving (zero cost when smokeItems is empty!)
+      if (this.vfx?.smokeItems?.length > 0) {
+        const segDist = hitActor ? hitDist : vehicleHit ? vehicleHit.distance : worldHit ? worldHit.distance : stepDist;
+        const carveStr = (String(p.weaponId).startsWith('turret_') || p.weaponId === 'awm' || p.weaponId === 's12k') ? 0.34 : 0.16;
+        this.vfx.carveSmokeByRay(_orig, _dir, segDist, carveStr);
+      }
 
       if (hitActor) {
         const hitPt = hitPoint || _orig.clone().addScaledVector(_dir, hitDist);
@@ -1636,6 +1792,12 @@ export class WeaponSystem {
           if (onExplosion) onExplosion(g);
         } else {
           this.vfx?.spawnExplosion(g.pos, g.def.radius);
+          this.vfx?.disperseSmokeByExplosion?.(g.pos, g.def.radius * 1.15);
+          for (let si = 0; si < this.smokeVents.length; si++) {
+            if (this.smokeVents[si].pos.distanceTo(g.pos) < g.def.radius * 1.25) {
+              this.smokeVents[si].suppressTimer = Math.max(this.smokeVents[si].suppressTimer || 0, 1.4);
+            }
+          }
           this.audio?.playExplosion?.(distCam);
           // Radial physical shockwave impulse onto nearby actors' anatomical skeletons!
           if (actors) {
@@ -1657,11 +1819,15 @@ export class WeaponSystem {
       }
     }
 
-    // V5.1 Progressive Billowing Smoke Canister Vent Emitters (2.4s hiss + expanding dense volumetric plume!)
+    // V5.1+V5.2 Progressive Billowing Smoke Canister Vent Emitters (pauses briefly when HE blasts clear the cloud!)
     for (let i = this.smokeVents.length - 1; i >= 0; i--) {
       const sv = this.smokeVents[i];
       sv.life -= dt;
       if (sv.life <= 0) { this.smokeVents.splice(i, 1); continue; }
+      if (sv.suppressTimer > 0) {
+        sv.suppressTimer = Math.max(0, sv.suppressTimer - dt);
+        continue;
+      }
       sv.acc += dt;
       if (sv.acc >= 0.42) {
         sv.acc = 0;

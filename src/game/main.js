@@ -66,6 +66,11 @@ const pipTarget = new THREE.WebGLRenderTarget(pipRes, pipRes, {
   depthBuffer: true,
 });
 const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 440);
+const _pipFrustum = new THREE.Frustum();
+const _pipProjMat = new THREE.Matrix4();
+const _pipSphere = new THREE.Sphere();
+const _pipHiddenBots = [];
+const _pipHiddenVehs = [];
 let pipActiveThisFrame = false;
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
@@ -141,6 +146,7 @@ const player = {
   lastStepHalf: 0,
   damageFlash: 0,
   stunFlashAlpha: 0,
+  stunGhostAlpha: 0,
   skillCd: 0,
   sonarTimer: 0,
   sonarRadius: -1,
@@ -196,6 +202,24 @@ const isLocalTurretGunner = () => Boolean(getLocalTurret());
 const _localSeatPose = { hip: new THREE.Vector3(), eye: new THREE.Vector3(), quat: new THREE.Quaternion(), yaw: 0, pitch: 0, roll: 0, spec: null };
 const _localTurretPose = { eye: new THREE.Vector3(), muzzle: new THREE.Vector3(), forward: new THREE.Vector3() };
 let mapNavPickMode = false;
+
+// V5.2 Single-Snapshot Retinal Afterimage Flashbang Offscreen Buffer (320x180, 0 FBO resize, 0 steady-state cost!)
+const stunGhostCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+if (stunGhostCanvas) {
+  stunGhostCanvas.width = 320;
+  stunGhostCanvas.height = 180;
+}
+const stunGhostCtx = stunGhostCanvas ? stunGhostCanvas.getContext('2d') : null;
+
+function captureStunAfterimage(flashAmt = 0.85) {
+  player.stunFlashAlpha = Math.max(player.stunFlashAlpha, flashAmt);
+  if (flashAmt >= 0.25 && stunGhostCtx && canvas) {
+    try {
+      stunGhostCtx.drawImage(canvas, 0, 0, stunGhostCanvas.width, stunGhostCanvas.height);
+      player.stunGhostAlpha = Math.max(player.stunGhostAlpha, Math.min(0.88, flashAmt * 0.94));
+    } catch {}
+  }
+}
 
 // V3.2 Real-Physics 32-Step Grenade Bounce Trajectory Arc (Glowing 3D Bead Nodes + Landing Ring!)
 const _arcPositions = new Float32Array(33 * 3);
@@ -561,7 +585,7 @@ function drawInkFxCanvas(dt) {
   const hasDamage = damageArcs.length > 0;
   const hasHits = floatingHits.length > 0;
   const activeTurret = !uiPaused ? getLocalTurret() : null;
-  const hasStunFlash = player.stunFlashAlpha > 0.005;
+  const hasStunFlash = player.stunFlashAlpha > 0.005 || player.stunGhostAlpha > 0.005;
   if (!hasSound && !hasDamage && !hasHits && !activeTurret && !hasStunFlash) {
     if (inkCanvasDirty) {
       inkFxCtx.clearRect(0, 0, inkFxCanvas.width, inkFxCanvas.height);
@@ -846,12 +870,23 @@ function drawInkFxCanvas(dt) {
     ctx.restore();
   }
 
-  // 5. V5.1 CS2 Directional Retinal Flashbang White-Gold Afterimage Veil (ZERO shadowBlur!)
+  // 5. V5.2 CS2 Directional Retinal Afterimage Ghost Frame + White-Gold Flashbang Veil (ZERO shadowBlur!)
   if (hasStunFlash) {
-    const a = Math.min(0.94, player.stunFlashAlpha);
     ctx.save();
-    ctx.fillStyle = `rgba(252, 248, 238, ${a.toFixed(3)})`;
-    ctx.fillRect(0, 0, w, h);
+    if (player.stunGhostAlpha > 0.005 && stunGhostCanvas) {
+      const ga = Math.min(0.56, player.stunGhostAlpha * 0.58);
+      const shift = 5.5 * dpr * player.stunGhostAlpha;
+      ctx.globalAlpha = ga;
+      ctx.drawImage(stunGhostCanvas, -shift, 0, w, h);
+      ctx.globalAlpha = ga * 0.62;
+      ctx.drawImage(stunGhostCanvas, shift, shift * 0.35, w, h);
+      ctx.globalAlpha = 1.0;
+    }
+    if (player.stunFlashAlpha > 0.005) {
+      const a = Math.min(0.94, player.stunFlashAlpha);
+      ctx.fillStyle = `rgba(252, 248, 238, ${a.toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
     ctx.restore();
   }
 }
@@ -3195,9 +3230,13 @@ window.addEventListener('keydown', (e) => {
   }
   else if (e.code === 'KeyR') {
     if (!isLocalDriver()) {
-      player.awpZoomStage = 0; player.ads = false;
-      if (weapons?.startReload() && player.operatorId.startsWith('xiaoyizi')) {
-        triggerLocalVoice('reload', { cooldownMs: 6500 });
+      if ((grenadeAiming || weapons?.throwCookActive) && weapons?.cookHeldGrenade?.()) {
+        showNotice(`握片已弹开 · 引信开始倒计时（${weapons.throwCookFuse.toFixed(1)}s）· 松手凌空瞬爆！`, 1800);
+      } else {
+        player.awpZoomStage = 0; player.ads = false;
+        if (weapons?.startReload() && player.operatorId.startsWith('xiaoyizi')) {
+          triggerLocalVoice('reload', { cooldownMs: 6500 });
+        }
       }
     }
   }
@@ -4117,7 +4156,10 @@ function updateHUD(stats) {
       setCachedText('hudWeaponMeta', `${passTag}近战 · 左轻挥55 / 右背刺210 · 1.24×移速 · F转刀`);
       setCachedHtml('hudAmmo', '∞ <span>近战</span>');
     } else if (def.category === 'THROWABLE') {
-      setCachedText('hudWeaponMeta', `${passTag}左远投 / 双键中抛 / 右低抛 · 4切雷 · 5插板`);
+      const throwHint = weapons.throwCookingLive
+        ? `引信 ${weapons.throwCookFuse.toFixed(1)}s · 握片已弹开 · 松手瞬爆!`
+        : `${passTag}左远投 / 双键中抛 / 右低抛 · 按住按R弹片温雷`;
+      setCachedText('hudWeaponMeta', throwHint);
       setCachedHtml('hudAmmo', `${weapons.throwableCounts[th.id] || 0} <span>${th.short || '投掷'}</span>`);
     } else {
       setCachedText('hudWeaponMeta', `${passTag}${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · B武备 · Q切枪 · F检视`);
@@ -4321,7 +4363,7 @@ function animate(now) {
               const lookDot = camFwd.dot(toG);
               const distFall = Math.max(0.25, 1 - dCam / 18.0);
               const flashAmt = lookDot > 0.20 ? (0.66 + 0.32 * lookDot) * distFall : 0.22 * distFall;
-              player.stunFlashAlpha = Math.max(player.stunFlashAlpha, flashAmt);
+              captureStunAfterimage(flashAmt);
               player.hitPunchRoll = THREE.MathUtils.clamp(player.hitPunchRoll + (lookDot > 0.2 ? 0.065 : 0.025), -0.09, 0.09);
             }
           }
@@ -4398,6 +4440,12 @@ function animate(now) {
       }
     );
 
+    if (weapons._overcookTriggered) {
+      weapons._overcookTriggered = false;
+      grenadeAiming = false;
+      triggerThrowGrenade(0.38);
+    }
+
     director.update(dt, player, net.getRemoteActors(), {
       onNotice: showNotice,
       onZoneDamage: (d) => applyPlayerDamage(d, '电磁演训圈', player.pos, 'torso'),
@@ -4463,6 +4511,9 @@ function animate(now) {
   if (player.stunFlashAlpha > 0) {
     player.stunFlashAlpha = Math.max(0, player.stunFlashAlpha - dt * (player.stunFlashAlpha > 0.35 ? 0.38 : 0.55));
   }
+  if (player.stunGhostAlpha > 0) {
+    player.stunGhostAlpha = Math.max(0, player.stunGhostAlpha - dt * 0.25);
+  }
 
   atmosphere.update(camera.position, dt, false);
   world.update(camera, now, dt, governor, pipActiveThisFrame);
@@ -4491,6 +4542,35 @@ function animate(now) {
     camera.updateMatrixWorld(true);
     pipCam.position.copy(camera.position);
     pipCam.quaternion.copy(camera.quaternion);
+    pipCam.updateMatrixWorld(true);
+    _pipProjMat.multiplyMatrices(pipCam.projectionMatrix, pipCam.matrixWorldInverse);
+    _pipFrustum.setFromProjectionMatrix(_pipProjMat);
+    _pipHiddenBots.length = 0;
+    _pipHiddenVehs.length = 0;
+    if (director?.bots) {
+      for (let i = 0; i < director.bots.length; i++) {
+        const b = director.bots[i];
+        if (!b?.avatar?.root?.visible) continue;
+        _pipSphere.center.set(b.pos.x, b.pos.y + 1.0, b.pos.z);
+        _pipSphere.radius = 2.2;
+        if (!_pipFrustum.intersectsSphere(_pipSphere)) {
+          b.avatar.root.visible = false;
+          _pipHiddenBots.push(b.avatar.root);
+        }
+      }
+    }
+    if (vehicles?.vehicles) {
+      for (let i = 0; i < vehicles.vehicles.length; i++) {
+        const vv = vehicles.vehicles[i];
+        if (!vv || vv === player.vehicle || !vv.group?.visible) continue;
+        _pipSphere.center.set(vv.pos.x, vv.pos.y + 1.5, vv.pos.z);
+        _pipSphere.radius = 6.5;
+        if (!_pipFrustum.intersectsSphere(_pipSphere)) {
+          vv.group.visible = false;
+          _pipHiddenVehs.push(vv.group);
+        }
+      }
+    }
     const prevVis = weapons.viewModelPivot.visible;
     const prevShellsVis = vfx.shells ? vfx.shells.visible : false;
     weapons.viewModelPivot.visible = false;
@@ -4498,6 +4578,10 @@ function animate(now) {
     renderer.setRenderTarget(pipTarget);
     renderer.render(scene, pipCam);
     renderer.setRenderTarget(null);
+    for (let i = 0; i < _pipHiddenBots.length; i++) _pipHiddenBots[i].visible = true;
+    for (let i = 0; i < _pipHiddenVehs.length; i++) _pipHiddenVehs[i].visible = true;
+    _pipHiddenBots.length = 0;
+    _pipHiddenVehs.length = 0;
     weapons.viewModelPivot.visible = prevVis;
     if (vfx.shells) vfx.shells.visible = prevShellsVis;
     camera.updateMatrixWorld(true);
@@ -4582,10 +4666,18 @@ async function boot() {
     },
     onRemoteFire: (m) => {
       const orig = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
+      const peer = net.peers.get(m.id);
+      const pVehId = peer?.state?.vehicleId || null;
+      const pSeat = Number(peer?.state?.vehicleSeat ?? -1);
+      if (pVehId && pSeat >= 0) {
+        const pv = vehicles.findById(pVehId);
+        if (pv) vehicles.pulseRemoteTurretFire(pv, pSeat);
+      }
       weapons.spawnExternalShot(
         m.id, m.team || 'bravo', m.weaponId, orig,
         new THREE.Vector3(m.dir.x, m.dir.y, m.dir.z),
-        camera.position
+        camera.position,
+        pVehId
       );
       director.emitSound(orig, 'fire');
     },
@@ -4666,6 +4758,7 @@ async function boot() {
       pool.instanceMatrix.needsUpdate = true;
       if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
       pool.count = 1;
+      pool.visible = true;
     }
 
     updateCamera(0.016);
@@ -4676,12 +4769,14 @@ async function boot() {
     for (const wid of ['akm', 's12k', 'mp5k', 'awm', 'qsz92', 'karambit', 'throwable', 'qbz191']) {
       weapons.equip(wid);
       weapons.muzzleFlashVis = 1.0;
+      weapons.barrelHeat = 0.85;
       weapons.drawTimer = 0;
       weapons.adsBlend = 1.0;
       weapons.updateViewModel(0.016, true, true, false, 0, false, { usePip: wid === 'qbz191' || wid === 'awm', pipTexture: pipTarget.texture });
       renderer.compile(scene, camera);
     }
     weapons.muzzleFlashVis = 0;
+    weapons.barrelHeat = 0;
     weapons.adsBlend = 0;
     weapons.drawTimer = 0;
     weapons.updateViewModel(0.016, true, false, false, 0, false, { usePip: false });
@@ -4708,7 +4803,10 @@ async function boot() {
 
     endNatureWarm?.();
     for (const pool of vfxPools) {
-      if (pool) pool.count = 0;
+      if (pool) {
+        pool.count = 0;
+        pool.visible = false;
+      }
     }
     player.yaw = savedYaw;
     camera.fov = 74;
@@ -4729,9 +4827,15 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.1)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.2)
   window.__SDZGTA__ = {
-    version: '5.1.0',
+    version: '5.2.0',
+    cookHeldGrenade: () => weapons.cookHeldGrenade(),
+    triggerStunAfterimage: (amt = 0.85) => {
+      captureStunAfterimage(amt);
+      return { flash: +player.stunFlashAlpha.toFixed(3), ghost: +player.stunGhostAlpha.toFixed(3) };
+    },
+    disperseSmokeAt: (x, y, z, r = 7.5) => vfx.disperseSmokeByExplosion(new THREE.Vector3(x, y, z), r),
     setNavWaypoint: (wx, wz, label = 'QA 导航终点') => {
       const safe = world.collider.spawn(wx, wz, 1.5);
       const nav = director.setNavWaypoint(safe, label);
@@ -4851,7 +4955,27 @@ async function boot() {
       else closeAllModals();
       return !el.hidden;
     },
-    resetPerfStats: () => { postPipeline?.resetFboResizes?.(); },
+    resetPerfStats: () => {
+      postPipeline?.resetFboResizes?.();
+      if (vfx) {
+        vfx.smokeItems.length = 0;
+        vfx.sparkItems.length = 0;
+        vfx.shockwaveItems.length = 0;
+        vfx.tracerItems.length = 0;
+        vfx.shellItems.length = 0;
+        vfx.update(0.016, world.collider, audio);
+      }
+      if (weapons) {
+        weapons.smokeVents.length = 0;
+        weapons.thermiteZones.length = 0;
+      }
+      if (director) {
+        director.clearNavWaypoint?.();
+        if (vehicles?.vehicles && director.disembarkSquadmates) {
+          for (const vv of vehicles.vehicles) director.disembarkSquadmates(vv, vehicles, world.collider);
+        }
+      }
+    },
     setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
       if (open) openVoiceWheel(sectorIdx);
       else closeVoiceWheel(commit);
@@ -4884,7 +5008,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.1.0',
+      version: '5.2.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -5158,7 +5282,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.1.0',
+      version: '5.2.0',
       vehicleSeat: player.vehicleSeat,
       vehicleOccupants: player.vehicle ? vehicles.countOccupants(player.vehicle) : 0,
       buyModalOpen: Boolean($('buyModal') && !$('buyModal').hidden),

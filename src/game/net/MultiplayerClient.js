@@ -250,7 +250,7 @@ export class MultiplayerClient {
     const prev = this._lastSent;
     const moved = !prev ||
       Math.abs(x - prev.x) > 0.02 || Math.abs(y - prev.y) > 0.02 || Math.abs(z - prev.z) > 0.02 ||
-      Math.abs(yaw - prev.yaw) > 0.02 || flags !== prev.flags ||
+      Math.abs(yaw - prev.yaw) > 0.02 || (state.vehicleId && Math.abs(pitch - (prev.pitch ?? 0)) > 0.02) || flags !== prev.flags ||
       state.weaponId !== prev.weaponId || state.operatorId !== prev.operatorId ||
       state.vehicleId !== prev.vehicleId || state.vehicleSeat !== prev.vehicleSeat ||
       state.team !== prev.team;
@@ -275,7 +275,7 @@ export class MultiplayerClient {
     this.ws.send(raw);
     this.bytesSent += raw.length;
     this.packetsSent++;
-    this._lastSent = { x, y, z, yaw, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, vehicleSeat: state.vehicleSeat, team: state.team };
+    this._lastSent = { x, y, z, yaw, pitch, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, vehicleSeat: state.vehicleSeat, team: state.team };
   }
 
   sendFire(weaponId, origin, dir) {
@@ -375,6 +375,10 @@ export class MultiplayerClient {
           p._boundVehId = wantVehId;
           if (seatIdx === 0 && Array.isArray(p.state.vp)) {
             vehiclesSys.applyRemoteVehiclePose(wantVehId, p.state.vp);
+          }
+          // V5.2 Real-Time Multiplayer Co-Op Turret Yaw/Pitch Aiming (zero extra packet overhead!)
+          if (vehiclesSys.getSeatTurret?.(v, seatIdx)) {
+            vehiclesSys.aimTurretWorld(v, seatIdx, p.state.yaw || 0, p.state.pitch || 0, dt);
           }
           const pose = vehiclesSys.getSeatWorldPose(v, seatIdx);
           p.pos.set(pose.hip.x, pose.hip.y - 0.56, pose.hip.z);

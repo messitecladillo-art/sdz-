@@ -29,7 +29,9 @@ export class ProceduralAudio {
     this.inspectFoleyCount = 0;
     this.grenadePinCount = 0;
     this.grenadeBounceCount = 0;
+    this.grenadeCookTickCount = 0;
     this.smokeHissCount = 0;
+    this.stunConcussionCount = 0;
     this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
@@ -861,6 +863,7 @@ export class ProceduralAudio {
    */
   playStunConcussion(closeness = 0.7) {
     this.stunCount++;
+    this.stunConcussionCount++;
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     const c = Math.max(0.15, Math.min(1, closeness));
@@ -878,17 +881,20 @@ export class ProceduralAudio {
     src.start(t);
     src.stop(t + 0.26);
 
-    if (c > 0.45) {
-      const ring = this.ctx.createOscillator();
-      ring.type = 'sine';
-      ring.frequency.setValueAtTime(4200, t + 0.04);
-      const rg = this.ctx.createGain();
-      rg.gain.setValueAtTime(0.08 * c, t + 0.04);
-      rg.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
-      ring.connect(rg);
-      this._route(rg, 0.0);
-      ring.start(t + 0.04);
-      ring.stop(t + 1.18);
+    if (c > 0.25) {
+      // V5.2 Dual-layer high-Q 2950 Hz + 4200 Hz retinal flashbang tinnitus decay
+      for (const [freq, amp, dur] of [[2950, 0.048, 1.75], [4200, 0.032, 1.25]]) {
+        const ring = this.ctx.createOscillator();
+        ring.type = 'sine';
+        ring.frequency.setValueAtTime(freq, t + 0.04);
+        const rg = this.ctx.createGain();
+        rg.gain.setValueAtTime(amp * c, t + 0.04);
+        rg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        ring.connect(rg);
+        this._route(rg, 0.0);
+        ring.start(t + 0.04);
+        ring.stop(t + dur + 0.04);
+      }
     }
   }
 
@@ -1161,6 +1167,26 @@ export class ProceduralAudio {
     src.stop(t + 1.64);
   }
 
+  /**
+   * V5.2 手雷按 R 弹开保险握片后的金属引信倒计时滴答音
+   */
+  playGrenadeCookTick(urgent = false) {
+    this.grenadeCookTickCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(urgent ? 3200 : 2400, t);
+    o.frequency.exponentialRampToValueAtTime(urgent ? 1800 : 1250, t + 0.026);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(urgent ? 0.19 : 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
+    o.connect(g);
+    this._route(g, 0.06);
+    o.start(t);
+    o.stop(t + 0.038);
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -1174,7 +1200,9 @@ export class ProceduralAudio {
       inspectFoleyCount: this.inspectFoleyCount,
       grenadePinCount: this.grenadePinCount,
       grenadeBounceCount: this.grenadeBounceCount,
+      grenadeCookTickCount: this.grenadeCookTickCount,
       smokeHissCount: this.smokeHissCount,
+      stunConcussionCount: this.stunConcussionCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

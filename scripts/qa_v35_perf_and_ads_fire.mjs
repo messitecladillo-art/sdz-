@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V5.0 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.1.0', `Expected version 5.1.0, got ${bootMetrics.version}`);
+    console.log('[V5.2 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '5.2.0', `Expected version 5.2.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -365,8 +365,26 @@ async function run() {
     await page.screenshot({ path: path.join(OUT_DIR, 'v51_heli_door_gatling_1p.png') });
     console.log('[V5.1 SHOT] captured v51_heli_door_gatling_1p.png');
 
-    await page.evaluate(() => {
+    // (11) V5.2 CS2 HE Blast Smoke Clearing + Cookable Grenade + High-FPS Showcase!
+    const v52ShotDiag = await page.evaluate(() => {
       window.__SDZGTA__.exitVehicle();
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.0, -0.02);
+      window.__SDZGTA__.equipCsSlot(4);
+      window.__SDZGTA__.setThrowPrepare(true, 'high');
+      const cooked = window.__SDZGTA__.cookHeldGrenade();
+      const vfxInfo = window.__SDZGTA__.spawnDemoThrowableVfx(13.5);
+      const pos = window.__SDZGTA__.getMetrics().pos;
+      const dispersed = window.__SDZGTA__.disperseSmokeAt(pos.x - 4.2, pos.y + 0.8, pos.z - 13.5, 6.2);
+      return { cooked, vfxInfo, dispersed };
+    });
+    await settleFrames(page, 4);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v52_cs2_smoke_blast_clear_and_cook.png') });
+    console.log('[V5.2 SHOT] captured v52_cs2_smoke_blast_clear_and_cook.png', JSON.stringify(v52ShotDiag));
+    assert.equal(v52ShotDiag.cooked, true, 'V5.2 cookHeldGrenade must succeed while holding frag');
+    assert.ok(v52ShotDiag.dispersed >= 4, `V5.2 HE blast must clear dense smoke puffs (got ${v52ShotDiag.dispersed})`);
+
+    await page.evaluate(() => {
+      window.__SDZGTA__.setThrowPrepare(false, 'high');
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
       window.__SDZGTA__.resetPerfStats();
     });
@@ -463,7 +481,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.1 GPU QA] ALL ADS FIRING, V5.1 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.2 GPU QA] ALL ADS FIRING, V5.2 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

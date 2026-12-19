@@ -197,9 +197,10 @@ export class VFXPool {
     this.flashLight.visible = true;
     scene.add(this.flashLight);
     this.flashTimer = 0;
+    this.smokeDispersals = 0;
+    this.smokeCarveHits = 0;
 
-    // V3.7+V5.1 Zero-Stutter Pre-Allocation: allocate instanceColor on ALL 8 InstancedMesh pools at construction
-    // so boot renderer.compile() compiles USE_INSTANCING_COLOR PSOs upfront (eliminates first-shot/first-blast recompile hitch!)
+    // V3.7+V5.2 Zero-Stutter Pre-Allocation + Idle Pool Visibility Culling (0 DC & 0 scene traversal when count=0!)
     const initM = new THREE.Matrix4();
     const initC = new THREE.Color(0xffffff);
     for (const pool of [this.tracers, this.sparks, this.shells, this.decals, this.voxels, this.papers, this.smokes, this.shockwaves]) {
@@ -208,6 +209,7 @@ export class VFXPool {
       pool.instanceMatrix.needsUpdate = true;
       if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
       pool.count = 0;
+      pool.visible = false;
     }
   }
 
@@ -510,6 +512,11 @@ export class VFXPool {
       maxLife: duration,
       spin: (Math.random() - 0.5) * 0.75,
       phase: Math.random() * 6.28,
+      carve: 0,
+      disperseTimer: 0,
+      disperseMax: 0,
+      ox: 0,
+      oz: 0,
     });
   }
 
@@ -528,22 +535,98 @@ export class VFXPool {
         maxLife: duration,
         spin: (Math.random() - 0.5) * 0.65,
         phase: Math.random() * 6.28,
+        carve: 0,
+        disperseTimer: 0,
+        disperseMax: 0,
+        ox: 0,
+        oz: 0,
       });
     }
+  }
+
+  _smokeDensityFactor(s) {
+    const disp = (s.disperseTimer > 0 && s.disperseMax > 0)
+      ? Math.sin(Math.min(1, s.disperseTimer / s.disperseMax) * Math.PI * 0.5) * 0.88
+      : 0;
+    return Math.max(0.08, 1 - Math.max(disp, s.carve || 0));
+  }
+
+  /**
+   * V5.2 CS2-Grade HE Explosion Smoke Blast Clearing: blows active tactical smoke puffs radially open for ~2.25s!
+   */
+  disperseSmokeByExplosion(blastPos, blastRadius = 7.5) {
+    if (!this.smokeItems.length || !blastPos) return 0;
+    let dispersed = 0;
+    for (let i = 0; i < this.smokeItems.length; i++) {
+      const s = this.smokeItems[i];
+      if (s.isThermiteEmber || s.isBlastSmoke || s.life <= 0.35) continue;
+      const dx = (s.x + (s.ox || 0)) - blastPos.x;
+      const dy = s.y - blastPos.y;
+      const dz = (s.z + (s.oz || 0)) - blastPos.z;
+      const dist = Math.hypot(dx, dy, dz);
+      const reach = blastRadius + s.baseRadius + 1.6;
+      if (dist < reach) {
+        const horiz = Math.hypot(dx, dz);
+        const rx = horiz > 0.05 ? dx / horiz : Math.cos(i * 1.7);
+        const rz = horiz > 0.05 ? dz / horiz : Math.sin(i * 1.7);
+        const pushScale = (1 - 0.45 * (dist / reach)) * 1.45;
+        s.ox = (s.ox || 0) + rx * pushScale;
+        s.oz = (s.oz || 0) + rz * pushScale;
+        s.disperseMax = 2.25;
+        s.disperseTimer = Math.max(s.disperseTimer || 0, 2.25 * (1 - 0.32 * (dist / reach)));
+        s.life = Math.max(0.38, s.life - 1.4);
+        dispersed++;
+      }
+    }
+    if (dispersed > 0) {
+      this.smokeDispersals++;
+      this.spawnShockwave(blastPos, 0.8, blastRadius * 0.95, 0xdce6ee, 0.24, true);
+    }
+    return dispersed;
+  }
+
+  /**
+   * V5.2 CS2-Grade Gunfire & Heavy Turret Smoke Carving: bullets punch temporary sightline channels through smoke!
+   */
+  carveSmokeByRay(origin, dir, maxDist, strength = 0.20) {
+    if (!this.smokeItems.length || !origin || !dir || maxDist <= 0.05) return 0;
+    let carved = 0;
+    for (let i = 0; i < this.smokeItems.length; i++) {
+      const s = this.smokeItems[i];
+      if (s.isThermiteEmber || s.isBlastSmoke || s.life <= 0.35) continue;
+      const sx = s.x + (s.ox || 0);
+      const sz = s.z + (s.oz || 0);
+      const t = Math.max(0, Math.min(maxDist, (sx - origin.x) * dir.x + (s.y - origin.y) * dir.y + (sz - origin.z) * dir.z));
+      const cx = origin.x + dir.x * t - sx;
+      const cy = origin.y + dir.y * t - s.y;
+      const cz = origin.z + dir.z * t - sz;
+      const r = s.baseRadius + 0.85;
+      if (cx * cx + cy * cy + cz * cz < r * r) {
+        s.carve = Math.min(0.76, (s.carve || 0) + strength);
+        carved++;
+      }
+    }
+    if (carved > 0) this.smokeCarveHits += carved;
+    return carved;
   }
 
   isInsideSmoke(pos) {
     for (let i = 0; i < this.smokeItems.length; i++) {
       const s = this.smokeItems[i];
-      if (s.isThermiteEmber || s.isBlastSmoke) continue;
-      const dx = pos.x - s.x, dz = pos.z - s.z;
-      if (dx * dx + dz * dz < (s.baseRadius + 1.2) ** 2) return true;
+      if (s.life <= 0.35 || s.isThermiteEmber || s.isBlastSmoke) continue;
+      const factor = this._smokeDensityFactor(s);
+      if (factor < 0.38) continue;
+      const sx = s.x + (s.ox || 0);
+      const sz = s.z + (s.oz || 0);
+      const dx = pos.x - sx, dz = pos.z - sz;
+      const r = (s.baseRadius + 1.2) * factor;
+      if (dx * dx + dz * dz < r * r) return true;
     }
     return false;
   }
 
   /**
-   * V4.0 真实烟雾弹视线阻断检测：检测两点连线是否穿过任意激活中的浓烟球体（AI 无法穿烟锁头！）
+   * V4.0+V5.2 真实烟雾弹视线阻断检测（自动尊重手雷清烟/重机枪穿烟洞口，AI 与玩家共享同一视线窗口！）
    */
   isLineBlockedBySmoke(pA, pB) {
     if (!this.smokeItems.length || !pA || !pB) return false;
@@ -555,11 +638,15 @@ export class VFXPool {
     for (let i = 0; i < this.smokeItems.length; i++) {
       const s = this.smokeItems[i];
       if (s.life <= 0.35 || s.isThermiteEmber || s.isBlastSmoke) continue;
-      const t = Math.max(0, Math.min(1, ((s.x - pA.x) * abx + (s.y - pA.y) * aby + (s.z - pA.z) * abz) / lenSq));
-      const cx = pA.x + abx * t - s.x;
+      const factor = this._smokeDensityFactor(s);
+      if (factor < 0.38) continue;
+      const sx = s.x + (s.ox || 0);
+      const sz = s.z + (s.oz || 0);
+      const t = Math.max(0, Math.min(1, ((sx - pA.x) * abx + (s.y - pA.y) * aby + (sz - pA.z) * abz) / lenSq));
+      const cx = pA.x + abx * t - sx;
       const cy = pA.y + aby * t - s.y;
-      const cz = pA.z + abz * t - s.z;
-      const r = s.baseRadius + 1.2;
+      const cz = pA.z + abz * t - sz;
+      const r = (s.baseRadius + 1.2) * factor;
       if (cx * cx + cy * cy + cz * cz < r * r) return true;
     }
     return false;
@@ -643,6 +730,7 @@ export class VFXPool {
       tc++;
     }
     this.tracers.count = tc;
+    this.tracers.visible = tc > 0;
     if (tc > 0) {
       this.tracers.instanceMatrix.needsUpdate = true;
       if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true;
@@ -668,6 +756,7 @@ export class VFXPool {
       sc++;
     }
     this.sparks.count = sc;
+    this.sparks.visible = sc > 0;
     if (sc > 0) {
       this.sparks.instanceMatrix.needsUpdate = true;
       if (this.sparks.instanceColor) this.sparks.instanceColor.needsUpdate = true;
@@ -733,6 +822,7 @@ export class VFXPool {
       shc++;
     }
     this.shells.count = shc;
+    this.shells.visible = shc > 0;
     if (shc > 0) {
       this.shells.instanceMatrix.needsUpdate = true;
       if (this.shells.instanceColor) this.shells.instanceColor.needsUpdate = true;
@@ -746,6 +836,7 @@ export class VFXPool {
         this.decals.setColorAt(i, _col.setHex(this.decalItems[i].color));
       }
       this.decals.count = dc;
+      this.decals.visible = dc > 0;
       this.decals.instanceMatrix.needsUpdate = true;
       if (this.decals.instanceColor) this.decals.instanceColor.needsUpdate = true;
       this.decalDirty = false;
@@ -773,6 +864,7 @@ export class VFXPool {
       vc++;
     }
     this.voxels.count = vc;
+    this.voxels.visible = vc > 0;
     if (vc > 0) {
       this.voxels.instanceMatrix.needsUpdate = true;
       if (this.voxels.instanceColor) this.voxels.instanceColor.needsUpdate = true;
@@ -802,22 +894,28 @@ export class VFXPool {
       pc++;
     }
     this.papers.count = pc;
+    this.papers.visible = pc > 0;
     if (pc > 0) {
       this.papers.instanceMatrix.needsUpdate = true;
       if (this.papers.instanceColor) this.papers.instanceColor.needsUpdate = true;
     }
 
-    // 7. Volumetric Smoke (with gentle organic billowing rotation & thermal rise!)
+    // 7. Volumetric Smoke (with gentle organic billowing rotation, thermal rise, HE blast-clearing & bullet carving!)
     let smc = 0;
     for (let i = this.smokeItems.length - 1; i >= 0; i--) {
       const s = this.smokeItems[i];
       s.life -= dt;
       if (s.life <= 0) { this.smokeItems.splice(i, 1); continue; }
+      if (s.carve > 0) s.carve = Math.max(0, s.carve - dt * 0.58);
+      if (s.disperseTimer > 0) s.disperseTimer = Math.max(0, s.disperseTimer - dt);
+      if (s.ox) s.ox *= Math.max(0, 1 - dt * 1.35);
+      if (s.oz) s.oz *= Math.max(0, 1 - dt * 1.35);
       const age = 1 - s.life / s.maxLife;
       const grow = Math.min(1, age * 5.2) * Math.min(1, s.life * 0.45);
-      const r = s.baseRadius * (0.42 + grow * 0.96);
+      const factor = (s.isThermiteEmber || s.isBlastSmoke) ? 1.0 : this._smokeDensityFactor(s);
+      const r = s.baseRadius * (0.42 + grow * 0.96) * factor;
       const swirl = (s.phase || 0) + age * (s.spin || 0.4) * 4.0;
-      _pos.set(s.x + Math.sin(swirl) * 0.14, s.y + age * (s.isBlastSmoke ? 1.85 : 0.92), s.z + Math.cos(swirl) * 0.14);
+      _pos.set(s.x + (s.ox || 0) + Math.sin(swirl) * 0.14, s.y + age * (s.isBlastSmoke ? 1.85 : 0.92), s.z + (s.oz || 0) + Math.cos(swirl) * 0.14);
       _quat.setFromAxisAngle(_up, swirl);
       _scale.set(r, r * 0.80, r);
       _m4.compose(_pos, _quat, _scale);
@@ -826,6 +924,7 @@ export class VFXPool {
       smc++;
     }
     this.smokes.count = smc;
+    this.smokes.visible = smc > 0;
     if (smc > 0) {
       this.smokes.instanceMatrix.needsUpdate = true;
       if (this.smokes.instanceColor) this.smokes.instanceColor.needsUpdate = true;
@@ -851,6 +950,7 @@ export class VFXPool {
       swc++;
     }
     this.shockwaves.count = swc;
+    this.shockwaves.visible = swc > 0;
     if (swc > 0) {
       this.shockwaves.instanceMatrix.needsUpdate = true;
       if (this.shockwaves.instanceColor) this.shockwaves.instanceColor.needsUpdate = true;
