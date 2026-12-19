@@ -82,10 +82,20 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V3.8 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '3.8.0', `Expected version 3.8.0, got ${bootMetrics.version}`);
+    console.log('[V3.9 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '3.9.0', `Expected version 3.9.0, got ${bootMetrics.version}`);
+    assert.equal(bootMetrics.assistMode, true, 'V3.9 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
     assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
+
+    // Capture V3.9 Interactive Editorial SVG Tactical Flowchart Dossier screenshot & close cleanly
+    const guideOpenOk = await page.evaluate(() => window.__SDZGTA__.setGuideOpen(true));
+    assert.equal(guideOpenOk, true, 'V3.9 interactive SVG flowchart modal (#guideModal) must open cleanly');
+    await settleFrames(page, 6);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v39_interactive_flowchart.png') });
+    const guideClosedOk = await page.evaluate(() => !window.__SDZGTA__.setGuideOpen(false));
+    assert.equal(guideClosedOk, true, 'V3.9 interactive SVG flowchart modal must close cleanly');
+    await settleFrames(page, 6);
 
     // =========================================================================
     // 1. Chorded Hold-RMB & Tap-Toggle-RMB ADS Firing Suite (All 5 Weapons)

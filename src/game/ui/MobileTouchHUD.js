@@ -64,12 +64,13 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
       </div>
 
-      <!-- 上下车 / 检视 / 语音 / 轮盘 / 载具 悬浮快捷条（统一 1P 第一视角） -->
+      <!-- 上下车 / 自动火 / 一键召车 / 流程图 / 轮盘 / 载具 悬浮快捷条（统一 1P 第一视角） -->
       <div class="touch-context-bar">
         <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互 F</button>
-        <button type="button" class="tbtn tbtn-ctx" data-tap="voice">语音 V</button>
+        <button type="button" class="tbtn tbtn-ctx active" id="touchAutoFireBtn" data-tap="toggleAutoFire">自动火:开</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="quickRide">召车 P</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="guide">流程图</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="voiceWheel">轮盘 Y</button>
-        <button type="button" class="tbtn tbtn-ctx" data-tap="inspect">检视 F</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="vehMenu">载具 J</button>
       </div>
     `;
@@ -84,6 +85,13 @@ export class MobileTouchHUD {
     this.vehUp = this.root.querySelector('#touchVehUp');
     this.vehDown = this.root.querySelector('#touchVehDown');
     this.interactBtn = this.root.querySelector('#touchInteractBtn');
+    this.autoFireBtn = this.root.querySelector('#touchAutoFireBtn');
+  }
+
+  setAutoFireLabel(on) {
+    if (!this.autoFireBtn) return;
+    this.autoFireBtn.textContent = on ? '自动火:开' : '自动火:关';
+    this.autoFireBtn.classList.toggle('active', !!on);
   }
 
   setEnabled(flag) {

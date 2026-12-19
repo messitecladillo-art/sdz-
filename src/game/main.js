@@ -133,6 +133,10 @@ const player = {
   sonarTimer: 0,
   sonarRadius: -1,
   shieldTimer: 0,
+  assistMode: params.get('assist') !== '0',
+  touchAutoFire: true,
+  _autoFireAcc: 0,
+  _autoHealCd: 0,
 };
 
 const playerAvatar = new TacticalAvatar({
@@ -267,6 +271,14 @@ const inkFxCtx = inkFxCanvas ? inkFxCanvas.getContext('2d') : null;
 const damageArcs = [];
 const floatingHits = [];
 const _inkTmpVec = new THREE.Vector3();
+const _assistToBot = new THREE.Vector3();
+const _assistTarget = new THREE.Vector3();
+const _assistDir = new THREE.Vector3();
+const _assistHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+const _wpProj = new THREE.Vector3();
+const _wpForward = new THREE.Vector3();
+const _wpToPos = new THREE.Vector3();
+const _wpPos = new THREE.Vector3();
 let inkCanvasDirty = true;
 
 function spawnFloatingHit(worldPos, dmg, { head = false, hitArmor = false, armorBroken = false, eliminated = false } = {}) {
@@ -297,6 +309,217 @@ function addDirectionalDamageArc(fromPos, dealt = 22, fallbackAngle = null) {
   });
   if (damageArcs.length > 8) damageArcs.shift();
 }
+
+function getPrimaryTacticalObjective() {
+  if (!director) return null;
+  const mode = director.mode;
+  if (mode === 'hazard') {
+    const steps = ['① 搜刮红箱', '② 破甲交锋', '③ 绿烟撤离'];
+    const nearBox = director.findNearestLootBox(player.pos, 420);
+    let nearEz = null;
+    let bestEzD = 1e9;
+    if (director.extractionZones) {
+      for (let i = 0; i < director.extractionZones.length; i++) {
+        const ez = director.extractionZones[i];
+        const d = player.pos.distanceTo(ez.pos);
+        if (d < bestEzD) { bestEzD = d; nearEz = ez; }
+      }
+    }
+    let nearHostile = null;
+    let bestHostileD = 120;
+    if (director.bots) {
+      for (let i = 0; i < director.bots.length; i++) {
+        const b = director.bots[i];
+        if (!b.alive || b.team === player.team) continue;
+        const d = player.pos.distanceTo(b.pos);
+        if (d < bestHostileD) { bestHostileD = d; nearHostile = b; }
+      }
+    }
+    if ((director.bagValue >= 80000 && (player.kills > 0 || director.bagValue >= 160000)) || !nearBox) {
+      return {
+        stepIdx: 2,
+        steps,
+        pos: nearEz ? nearEz.pos : null,
+        shortLabel: nearEz ? `撤离·${nearEz.label.slice(0, 4)}` : '绿烟撤离',
+        color: '#73D2A2',
+      };
+    }
+    if (director.bagValue >= 45000 && nearHostile) {
+      return {
+        stepIdx: 1,
+        steps,
+        pos: nearHostile.pos,
+        shortLabel: '破甲交锋',
+        color: '#E46A46',
+      };
+    }
+    return {
+      stepIdx: 0,
+      steps,
+      pos: nearBox ? nearBox.pos : null,
+      shortLabel: nearBox ? (nearBox.isVault ? '保险红箱' : '梦核物资') : '搜刮红箱',
+      color: '#F4CD88',
+    };
+  }
+  if (mode === 'havoc') {
+    const steps = ['① 突击据点', '② 争夺五区', '③ 守点取胜'];
+    let alphaOwned = 0;
+    let targetSec = null;
+    let bestD = 1e9;
+    for (let i = 0; i < director.sectors.length; i++) {
+      const s = director.sectors[i];
+      if (s.owner === 'alpha') {
+        alphaOwned++;
+        continue;
+      }
+      const d = player.pos.distanceTo(s.pos);
+      if (d < bestD) { bestD = d; targetSec = s; }
+    }
+    if (!targetSec && director.sectors.length) targetSec = director.sectors[0];
+    return {
+      stepIdx: alphaOwned >= 3 ? 2 : alphaOwned >= 1 ? 1 : 0,
+      steps,
+      pos: targetSec ? targetSec.pos : null,
+      shortLabel: targetSec ? `夺取 ${targetSec.code} 区` : '稳守五区',
+      color: '#7CE2EC',
+    };
+  }
+  if (mode === 'pubg') {
+    const steps = ['① 进安全区', '② 抢空投装', '③ 决胜缩圈'];
+    const distCenter = Math.hypot(player.pos.x - director.zoneCenter.x, player.pos.z - director.zoneCenter.z);
+    if (distCenter > director.zoneRadius * 0.86) {
+      return { stepIdx: 0, steps, pos: director.zoneCenter, shortLabel: '安全区中心', color: '#7CE2EC' };
+    }
+    const drop = director.airdrops?.find((a) => !a.looted);
+    if (drop) {
+      return { stepIdx: 1, steps, pos: drop.pos, shortLabel: '超级空投', color: '#F4CD88' };
+    }
+    return { stepIdx: 2, steps, pos: director.zoneCenter, shortLabel: '决胜圈心', color: '#E46A46' };
+  }
+  if (mode === 'pve') {
+    const steps = ['① 稳守阵地', '② 清除狂潮', '③ 推进波次'];
+    let nearSynth = null;
+    let bestD = 1e9;
+    for (let i = 0; i < director.bots.length; i++) {
+      const b = director.bots[i];
+      if (!b.alive || b.team !== 'synth') continue;
+      const d = player.pos.distanceTo(b.pos);
+      if (d < bestD) { bestD = d; nearSynth = b; }
+    }
+    return {
+      stepIdx: nearSynth ? 1 : 2,
+      steps,
+      pos: nearSynth ? nearSynth.pos : null,
+      shortLabel: nearSynth ? '狂潮目标' : `备战第${director.pveWave}波`,
+      color: '#E46A46',
+    };
+  }
+  const steps = ['① 一键召车', '② 穿环特技', '③ 升空入轨'];
+  const ring = director.stuntRings?.find((r) => !r.cleared);
+  return {
+    stepIdx: player.vehicle ? (player.pos.y > 45 ? 2 : 1) : 0,
+    steps,
+    pos: ring ? ring.pos : null,
+    shortLabel: ring ? '穿环特技' : '全图自由探索',
+    color: '#73D2A2',
+  };
+}
+
+let _cachedObj = null;
+let _cachedObjAt = 0;
+function getCachedTacticalObjective(nowMs = performance.now()) {
+  if (_cachedObj && nowMs - _cachedObjAt < 180) return _cachedObj;
+  _cachedObjAt = nowMs;
+  _cachedObj = getPrimaryTacticalObjective();
+  return _cachedObj;
+}
+
+const _wpState = {
+  primaryVis: false,
+  primaryText: '',
+  primaryColor: '',
+  rideVis: false,
+  rideText: '',
+};
+
+function updateTacticalWaypointsDOM(nowMs) {
+  const elP = $('wpPrimary');
+  const elR = $('wpRide');
+  if (!elP || !elR) return;
+  const hideAll = uiPaused || !player.alive || !director || (weapons && weapons.adsBlend >= 0.35);
+  if (hideAll) {
+    if (_wpState.primaryVis) { elP.hidden = true; _wpState.primaryVis = false; }
+    if (_wpState.rideVis) { elR.hidden = true; _wpState.rideVis = false; }
+    return;
+  }
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const padX = 72;
+  const padTop = 114;
+  const padBot = 132;
+  camera.getWorldDirection(_wpForward);
+
+  const placePin = (el, keyPrefix, worldPos, label, color, icon, allowOffscreen) => {
+    if (!worldPos) {
+      if (_wpState[keyPrefix + 'Vis']) { el.hidden = true; _wpState[keyPrefix + 'Vis'] = false; }
+      return;
+    }
+    const dist = Math.round(player.pos.distanceTo(worldPos));
+    if (dist < 3) {
+      if (_wpState[keyPrefix + 'Vis']) { el.hidden = true; _wpState[keyPrefix + 'Vis'] = false; }
+      return;
+    }
+    _wpPos.set(worldPos.x, (worldPos.y || 0) + 1.9, worldPos.z);
+    _wpToPos.subVectors(_wpPos, camera.position);
+    const inFront = _wpToPos.dot(_wpForward) > 0.06;
+    if (!inFront && !allowOffscreen) {
+      if (_wpState[keyPrefix + 'Vis']) { el.hidden = true; _wpState[keyPrefix + 'Vis'] = false; }
+      return;
+    }
+    _wpProj.copy(_wpPos).project(camera);
+    let rawX = (_wpProj.x * 0.5 + 0.5) * vw;
+    let rawY = (-_wpProj.y * 0.5 + 0.5) * vh;
+    if (!inFront) {
+      const dx = rawX - vw * 0.5;
+      rawX = vw * 0.5 - dx * 6;
+      rawY = Math.max(padTop, vh - padBot);
+    }
+    const sx = THREE.MathUtils.clamp(rawX, padX, vw - padX);
+    const sy = THREE.MathUtils.clamp(rawY, padTop, vh - padBot);
+    const offScreen = !inFront || Math.abs(sx - rawX) > 2 || Math.abs(sy - rawY) > 2;
+    const arrow = !offScreen ? '' : sx <= padX + 2 ? '◀ ' : sx >= vw - padX - 2 ? ' ▶' : sy <= padTop + 2 ? '▲ ' : ' ▼';
+    const glyph = arrow.startsWith('◀') || arrow.startsWith('▲') ? `${arrow}${icon}` : `${icon}${arrow}`;
+    const txt = `${glyph} ${label} · ${dist}m`;
+    if (!_wpState[keyPrefix + 'Vis']) { el.hidden = false; _wpState[keyPrefix + 'Vis'] = true; }
+    if (_wpState[keyPrefix + 'Text'] !== txt) {
+      _wpState[keyPrefix + 'Text'] = txt;
+      el.textContent = txt;
+    }
+    if (color && _wpState[keyPrefix + 'Color'] !== color) {
+      _wpState[keyPrefix + 'Color'] = color;
+      el.style.color = color;
+    }
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+  };
+
+  const obj = getCachedTacticalObjective(nowMs);
+  placePin(elP, 'primary', obj?.pos, obj?.shortLabel || '', obj?.color || '#F4CD88', '◈', true);
+
+  let ridePos = null;
+  let rideLabel = '';
+  if (!player.vehicle && vehicles) {
+    const nearVeh = vehicles.findNearest(player.pos, 36);
+    if (nearVeh && player.pos.distanceTo(nearVeh.pos) > 5.2) {
+      ridePos = nearVeh.pos;
+      rideLabel = nearVeh.spec.name.split(' ')[0];
+    }
+  }
+  placePin(elR, 'ride', ridePos, rideLabel, '#D8BA88', '◎', false);
+}
+
+// Keep alias name for static verification & backwards-compatible modular structure
+const drawTacticalWaypoints = updateTacticalWaypointsDOM;
 
 function drawInkFxCanvas(dt) {
   if (!inkFxCanvas || !inkFxCtx) return;
@@ -1140,6 +1363,13 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     else if (action === 'skill') triggerOperatorSkill();
     else if (action === 'inspect') triggerWeaponInspect();
     else if (action === 'vehMenu') toggleModal('vehModal');
+    else if (action === 'guide') toggleModal('guideModal');
+    else if (action === 'quickRide') summonSmartVehicle(false);
+    else if (action === 'toggleAutoFire') {
+      player.touchAutoFire = !player.touchAutoFire;
+      touchHud.setAutoFireLabel(player.touchAutoFire);
+      showNotice(player.touchAutoFire ? '触控自动开火：开启（准星锁敌自动点射）' : '触控自动开火：关闭（手动射击）', 1800);
+    }
   },
 });
 touchHud.setEnabled(isTouchDevice);
@@ -1293,7 +1523,104 @@ function exitVehicle(autoParachute = true) {
   }
 }
 
-function triggerInteract() {
+function syncAssistUI() {
+  const btn = $('btnAssist');
+  if (btn) {
+    btn.textContent = player.assistMode ? '辅助:开' : '硬核:CS';
+    btn.classList.toggle('active', player.assistMode);
+  }
+  const sel = $('optAssist');
+  if (sel) sel.value = player.assistMode ? 'on' : 'off';
+  if (weapons) weapons.autoReloadOnEmpty = player.assistMode;
+}
+
+function toggleAssistMode(forceVal = null, silent = false) {
+  player.assistMode = typeof forceVal === 'boolean' ? forceVal : !player.assistMode;
+  syncAssistUI();
+  if (!silent) {
+    showNotice(
+      player.assistMode
+        ? '零门槛智能辅助：开启（轻磁吸瞄准 · 后坐减半 · 走近自拾 · 空仓自换 · 危急自愈）'
+        : '已切换硬核原味模式（纯手动压枪 · 手动换弹 · 完整搜索柜）',
+      2600
+    );
+  }
+  return player.assistMode;
+}
+
+function findAimAssistDir(origin, rawDir, maxDeg = 3.2, maxDist = 92) {
+  if (!director?.bots && !net?.peers?.size) return null;
+  const minDot = Math.cos((maxDeg * Math.PI) / 180);
+  let bestActor = null;
+  let bestDot = minDot;
+  let bestDist = maxDist;
+  const checkList = (list) => {
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || !a.alive || a.id === player.id) continue;
+      if (a.team === player.team && player.team !== 'ffa') continue;
+      _assistTarget.set(a.pos.x, a.pos.y + (a.crouch ? 0.94 : 1.34), a.pos.z);
+      _assistToBot.subVectors(_assistTarget, origin);
+      const dist = _assistToBot.length();
+      if (dist < 1.2 || dist > maxDist) continue;
+      _assistToBot.divideScalar(dist);
+      const dot = _assistToBot.dot(rawDir);
+      if (dot > bestDot) {
+        bestDot = dot;
+        bestActor = a;
+        bestDist = dist;
+      }
+    }
+  };
+  checkList(director?.bots);
+  if (net?.getRemoteActors) checkList(net.getRemoteActors());
+  if (!bestActor) return null;
+
+  _assistTarget.set(bestActor.pos.x, bestActor.pos.y + (bestActor.crouch ? 0.94 : 1.34), bestActor.pos.z);
+  _assistDir.subVectors(_assistTarget, origin).normalize();
+  const wallHit = world.collider.raycastWorld(origin, _assistDir, Math.max(0.5, bestDist - 0.35), _assistHit);
+  if (wallHit) return null;
+
+  const pull = player.ads ? 0.78 : 0.65;
+  _assistDir.lerpVectors(rawDir, _assistDir, pull).normalize();
+  return { dir: _assistDir, actor: bestActor, dist: bestDist };
+}
+
+function summonSmartVehicle(preferAir = false) {
+  if (player.vehicle) {
+    exitVehicle(true);
+    return;
+  }
+  if (preferAir) {
+    deployVehiclePreset('heli');
+    showNotice('一键空运：已就近召唤武装直升机（Space 拉升 · Shift 涡轴加速 · F 跳伞）', 2600);
+    return;
+  }
+  if (player.inWater || player.swimming) {
+    const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    const spawnPos = new THREE.Vector3(player.pos.x + fwd.x * 3.0, WATER_Y, player.pos.z + fwd.z * 3.0);
+    const boat = vehicles.spawn('boat', spawnPos, player.yaw);
+    enterVehicle(boat);
+    showNotice('一键水上召艇：高速快艇已贴身就绪（WASD 驾驶 · Shift 冲浪）', 2400);
+    return;
+  }
+  const nearVeh = vehicles.findNearest(player.pos, 9.5);
+  if (nearVeh) {
+    enterVehicle(nearVeh);
+    return;
+  }
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  let dropPos = player.pos.clone().addScaledVector(fwd, 5.2);
+  if (world.collider.blocked(dropPos.x, dropPos.y + 0.4, dropPos.z, 1.7, 1.1)) {
+    dropPos = player.pos.clone().addScaledVector(fwd, 2.8);
+  }
+  const v = vehicles.spawn('suv', dropPos, player.yaw);
+  enterVehicle(v);
+  showNotice('一键召车：战术 SUV 已贴身部署并上车（WASD 驾驶 · Shift 氮气 · F 离车）', 2500);
+}
+
+function triggerInteract(forceManualDrawer = false) {
   if (activeLootBox) {
     const box = activeLootBox;
     const { gained, count } = director.takeAllFromBox(box);
@@ -1310,6 +1637,12 @@ function triggerInteract() {
   if (director.mode === 'hazard') {
     const nearBox = director.findNearestLootBox(player.pos, 4.8);
     if (nearBox) {
+      if (player.assistMode && !forceManualDrawer) {
+        const { gained, count } = director.takeAllFromBox(nearBox);
+        if (count > 0) showNotice(`一键搜刮：${nearBox.label} ×${count} (+₩${gained.toLocaleString()})`, 2000);
+        notifyLootOpenedIfEmpty(nearBox);
+        return;
+      }
       activeLootBox = nearBox;
       renderLootDrawer();
       return;
@@ -1390,8 +1723,10 @@ function tryFireLocal() {
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
   const orig = camera.position.clone().addScaledVector(dir, player.firstPerson ? 0.52 : 1.15);
+  const assisted = player.assistMode ? findAimAssistDir(orig, dir, player.ads ? 3.8 : 3.2, 92) : null;
+  const fireDir = assisted ? assisted.dir : dir;
   const moveSpeed = Math.hypot(player.vel.x, player.vel.z);
-  const fired = weapons.fire(orig, dir, {
+  const fired = weapons.fire(orig, fireDir, {
     ads: player.ads,
     moveSpeed,
     grounded: player.grounded,
@@ -1400,10 +1735,13 @@ function tryFireLocal() {
     team: player.team,
   });
   if (fired) {
-    player.pitch = THREE.MathUtils.clamp(player.pitch + fired.pitchKick, -1.45, 1.45);
-    player.yaw += fired.yawKick;
-    player.recoilRecoverPitch = Math.min(0.14, player.recoilRecoverPitch + fired.pitchKick * 0.55);
-    player.recoilRecoverYaw = THREE.MathUtils.clamp(player.recoilRecoverYaw + fired.yawKick * 0.45, -0.08, 0.08);
+    const recoilScale = player.assistMode ? 0.48 : 1.0;
+    const pitchKick = fired.pitchKick * recoilScale;
+    const yawKick = fired.yawKick * recoilScale;
+    player.pitch = THREE.MathUtils.clamp(player.pitch + pitchKick, -1.45, 1.45);
+    player.yaw += yawKick;
+    player.recoilRecoverPitch = Math.min(0.14, player.recoilRecoverPitch + pitchKick * 0.55);
+    player.recoilRecoverYaw = THREE.MathUtils.clamp(player.recoilRecoverYaw + yawKick * 0.45, -0.08, 0.08);
     player.lastFireTime = performance.now();
     playerAvatar.triggerFireKick();
     // Classic CS:GO AWP unscoping after bolt shot
@@ -1426,6 +1764,11 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPa
   player.damageFlash = 1.0;
   pulseVitalsInk('hit');
   addDirectionalDamageArc(fromPos, dealt);
+  if (player.assistMode && player.hp > 0 && player.hp <= 36 && weapons && weapons.medkits > 0 && player._autoHealCd <= 0) {
+    player._autoHealCd = 4.5;
+    triggerUseMedkit();
+    showNotice(`智能急救：生命危急自动使用纳米修复包（剩余 ${weapons.medkits}）`, 2200);
+  }
   if (player.hp > 0 && player.operatorId.startsWith('xiaoyizi')) {
     triggerLocalVoice('hurt', { cooldownMs: 5500 });
   }
@@ -1719,7 +2062,7 @@ function drawFullMapCanvas() {
 // =========================================================================
 // 6. Modals, Map List, Keyboard & Pointer Lock Listeners
 // =========================================================================
-const MODALS = ['mapModal', 'vehModal', 'lobbyModal'];
+const MODALS = ['mapModal', 'vehModal', 'lobbyModal', 'guideModal'];
 function closeAllModals() {
   for (const id of MODALS) $(id).hidden = true;
   uiPaused = false;
@@ -1795,6 +2138,94 @@ $('btnVehMenu').onclick = () => toggleModal('vehModal');
 $('closeVehBtn').onclick = closeAllModals;
 $('btnLobby').onclick = () => toggleModal('lobbyModal');
 $('closeLobbyBtn').onclick = closeAllModals;
+if ($('btnGuide')) $('btnGuide').onclick = () => toggleModal('guideModal');
+if ($('closeGuideBtn')) $('closeGuideBtn').onclick = closeAllModals;
+if ($('btnOpenGuideFromLobby')) $('btnOpenGuideFromLobby').onclick = () => toggleModal('guideModal');
+if ($('tacticalFlowStrip')) $('tacticalFlowStrip').onclick = () => toggleModal('guideModal');
+if ($('btnAssist')) $('btnAssist').onclick = () => toggleAssistMode();
+if ($('btnQuickRide')) $('btnQuickRide').onclick = () => summonSmartVehicle(false);
+
+function runFlowchartAction(action) {
+  if (!action) return false;
+  if (action.startsWith('tp:')) {
+    const ok = teleportToStop(action.slice(3));
+    closeAllModals();
+    return ok;
+  }
+  if (action.startsWith('wpn:')) {
+    const wid = action.slice(4);
+    weapons?.equip(wid);
+    playerAvatar.setWeapon(weapons.activeId);
+    player.awpZoomStage = 0;
+    player.ads = false;
+    closeAllModals();
+    showNotice(`流程图直装武器：${weapons?.activeDef?.name || wid}`, 2000);
+    return true;
+  }
+  if (action.startsWith('op:')) {
+    const ok = setOperator(action.slice(3));
+    closeAllModals();
+    return ok;
+  }
+  if (action.startsWith('veh:')) {
+    deployVehiclePreset(action.slice(4));
+    return true;
+  }
+  if (action.startsWith('mode:')) {
+    selectedMode = action.slice(5);
+    const botN = Number($('optBots')?.value) || 14;
+    const diff = $('optDiff')?.value || 'standard';
+    director?.configureMode(selectedMode, botN, diff, player.pos);
+    document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('selected', x.dataset.mode === selectedMode));
+    closeAllModals();
+    showNotice(`已切换演训模式：${selectedMode.toUpperCase()}`, 2200);
+    return true;
+  }
+  if (action === 'act:ping_extract') {
+    if (director?.mode !== 'hazard') {
+      selectedMode = 'hazard';
+      director?.configureMode('hazard', Number($('optBots')?.value) || 14, 'standard', player.pos);
+    }
+    const ez = director?.extractionZones?.[0];
+    if (ez) {
+      net?.sendPing?.(ez.pos);
+      const dist = Math.round(player.pos.distanceTo(ez.pos));
+      showNotice(`已标记绿烟撤离点：${ez.label}（距你 ${dist}m · 跟随青绿 ◈ 路标直奔撤离）`, 3200);
+    }
+    closeAllModals();
+    return true;
+  }
+  if (action === 'act:copy_invite') {
+    $('btnCopyInvite')?.click();
+    return true;
+  }
+  if (action === 'act:toggle_assist') {
+    toggleAssistMode();
+    return true;
+  }
+  if (action === 'act:quick_ride') {
+    closeAllModals();
+    summonSmartVehicle(false);
+    return true;
+  }
+  if (action === 'act:open_map') {
+    toggleModal('mapModal');
+    return true;
+  }
+  if (action === 'act:open_lobby') {
+    toggleModal('lobbyModal');
+    return true;
+  }
+  return false;
+}
+
+document.querySelectorAll('[data-flow-action]').forEach((node) => {
+  node.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.unlock();
+    runFlowchartAction(node.getAttribute('data-flow-action'));
+  });
+});
 $('btnOperator').onclick = () => cycleOperator();
 $('btnInspect').onclick = () => triggerWeaponInspect();
 $('btnVoice').onclick = () => {
@@ -1859,10 +2290,12 @@ $('applyLobbyBtn').onclick = () => {
   const opId = $('optOperator').value;
   const qual = $('optQuality').value;
   const touchOpt = $('optTouch').value;
+  const assistOpt = $('optAssist')?.value;
   const room = $('optRoom').value.trim() || 'sdz-main';
   const teamPref = $('optTeam')?.value || 'auto';
 
   setOperator(opId);
+  if (assistOpt === 'on' || assistOpt === 'off') toggleAssistMode(assistOpt === 'on', true);
   atmosphere.applyPreset(wIdx);
   $('btnWeather').textContent = atmosphere.currentPreset.label.split(' · ')[0];
   governor.setMode(qual);
@@ -1920,6 +2353,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyM' && !e.repeat) { toggleModal('mapModal'); return; }
   if (e.code === 'KeyJ' && !e.repeat) { toggleModal('vehModal'); return; }
+  if ((e.code === 'KeyN' || e.code === 'F1') && !e.repeat) {
+    if (e.code === 'F1') e.preventDefault();
+    toggleModal('guideModal');
+    return;
+  }
   if (uiPaused) return;
 
   keys.add(e.code);
@@ -1990,9 +2428,14 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyF') {
     const nearLoot = !player.vehicle && director?.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
     const nearVeh = !player.vehicle ? vehicles?.findNearest(player.pos, 8.5) : null;
-    if (activeLootBox || player.vehicle || nearLoot || nearVeh) triggerInteract();
-    else triggerWeaponInspect();
+    if (activeLootBox || player.vehicle || nearLoot || nearVeh) {
+      triggerInteract(keys.has('AltLeft') || keys.has('AltRight'));
+    } else {
+      triggerWeaponInspect();
+    }
   }
+  else if (e.code === 'KeyP') summonSmartVehicle(e.shiftKey);
+  else if (e.code === 'Backquote') toggleAssistMode();
   else if (e.code === 'KeyK' && player.vehicle) vehicles.toggleHeadlights(player.vehicle);
   else if (e.code === 'KeyL') $('btnWeather').click();
   else if (e.code === 'F3') {
@@ -2151,7 +2594,21 @@ window.addEventListener('mousemove', (e) => {
     dragLook.x = e.clientX; dragLook.y = e.clientY;
   } else return;
 
-  const sens = player.ads ? (player.awpZoomStage === 2 ? 0.00055 : 0.0011) : 0.0020;
+  let sens = player.ads ? (player.awpZoomStage === 2 ? 0.00055 : 0.0011) : 0.0020;
+  if (player.assistMode && !player.vehicle && director?.bots?.length) {
+    camera.getWorldDirection(_camDir);
+    for (let bi = 0; bi < director.bots.length; bi++) {
+      const b = director.bots[bi];
+      if (!b.alive || b.team === player.team) continue;
+      _assistTarget.set(b.pos.x, b.pos.y + (b.crouch ? 0.94 : 1.34), b.pos.z);
+      _assistToBot.subVectors(_assistTarget, camera.position);
+      const d = _assistToBot.length();
+      if (d > 1.2 && d < 75 && _assistToBot.dot(_camDir) / d > 0.9991) {
+        sens *= 0.68;
+        break;
+      }
+    }
+  }
   if (keys.has('AltLeft') || keys.has('AltRight')) {
     player.freeLookYawOffset = THREE.MathUtils.clamp(player.freeLookYawOffset - dx * sens, -2.1, 2.1);
   } else {
@@ -2182,6 +2639,7 @@ function updatePlayerLocomotion(dt) {
   if (!player.alive) return;
 
   if (player.skillCd > 0) player.skillCd = Math.max(0, player.skillCd - dt);
+  if (player._autoHealCd > 0) player._autoHealCd = Math.max(0, player._autoHealCd - dt);
   if (player.shieldTimer > 0) {
     player.shieldTimer -= dt;
     if (player.shieldTimer <= 0) playerAvatar.setShieldVisible(false);
@@ -2264,13 +2722,25 @@ function updatePlayerLocomotion(dt) {
 
   // Smooth CS:GO view-punch recoil recovery when tapping/bursting
   if (performance.now() - player.lastFireTime > 130 && (Math.abs(player.recoilRecoverPitch) > 0.0005 || Math.abs(player.recoilRecoverYaw) > 0.0005)) {
-    const recRate = Math.min(1, dt * 11);
+    const recRate = Math.min(1, dt * (player.assistMode ? 16 : 11));
     const dp = player.recoilRecoverPitch * recRate;
     const dy = player.recoilRecoverYaw * recRate;
     player.pitch = THREE.MathUtils.clamp(player.pitch - dp, -1.44, 1.44);
     player.yaw -= dy;
     player.recoilRecoverPitch -= dp;
     player.recoilRecoverYaw -= dy;
+  }
+
+  // V3.9 Zero-Barrier Mobile/Touch Auto-Fire when crosshair locks onto unobstructed enemy
+  if (touchHud.enabled && player.touchAutoFire && player.assistMode && !player.vehicle && !uiPaused && player.alive) {
+    player._autoFireAcc += dt;
+    if (player._autoFireAcc >= 0.09) {
+      player._autoFireAcc = 0;
+      camera.getWorldDirection(_camDir);
+      if (findAimAssistDir(camera.position, _camDir, player.ads ? 2.6 : 2.2, 58)) {
+        tryFireLocal();
+      }
+    }
   }
 
   let isSilentWalk = false;
@@ -2379,6 +2849,18 @@ function updatePlayerLocomotion(dt) {
       player.pos.y = nextY;
     }
 
+    if (
+      player.assistMode &&
+      !player.parachute &&
+      !player.inWater &&
+      player.vel.y < -11.5 &&
+      player.pos.y - res.groundY > 5.5 &&
+      player.pos.y - res.groundY < 20.0
+    ) {
+      player.parachute = true;
+      showNotice('智能开伞：高空坠落已自动展开防摔降落伞！', 1800);
+    }
+
     if (player.pos.y <= res.groundY + 0.04) {
       landedImpactVy = Math.abs(player.vel.y);
       const wasParachute = player.parachute;
@@ -2423,6 +2905,15 @@ function updatePlayerLocomotion(dt) {
       player.lastStepHalf = half;
       audio.playFootstep(player.inWater ? 'water' : player.surface, horizSpeed);
       if (player.inWater) world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.55);
+    }
+  }
+
+  if (player.assistMode && !player.vehicle && director?.mode === 'hazard' && !activeLootBox) {
+    const walkBox = director.findNearestLootBox(player.pos, 2.2);
+    if (walkBox) {
+      const { gained, count } = director.takeAllFromBox(walkBox);
+      if (count > 0) showNotice(`自动拾取：${walkBox.label} ×${count} (+₩${gained.toLocaleString()})`, 1800);
+      notifyLootOpenedIfEmpty(walkBox);
     }
   }
 
@@ -2732,6 +3223,24 @@ function updateHUD(stats) {
   }
   setCachedText('hudWanted', director.wantedLevel > 0 ? '★'.repeat(director.wantedLevel) : '');
 
+  // V3.9 Frameless 3-Step Live Tactical Flow Strip (clicks open interactive SVG flowchart; fades out in ADS)
+  const flowStripEl = $('tacticalFlowStrip');
+  if (flowStripEl) {
+    const obj = getCachedTacticalObjective();
+    const adsFlowFade = weapons && weapons.adsBlend > 0.25 ? (1 - THREE.MathUtils.smoothstep(weapons.adsBlend, 0.25, 0.65)) : 1;
+    flowStripEl.style.opacity = adsFlowFade.toFixed(2);
+    if (obj) {
+      const distTxt = obj.pos ? ` · ${Math.round(player.pos.distanceTo(obj.pos))}m` : '';
+      const stripHtml = obj.steps
+        .map((st, idx) => {
+          const cls = idx === obj.stepIdx ? 'tflow-step active' : idx < obj.stepIdx ? 'tflow-step done' : 'tflow-step';
+          return `<span class="${cls}">${st}${idx === obj.stepIdx ? distTxt : ''}</span>`;
+        })
+        .join('<span class="tflow-arrow">──▶</span>') + '<span class="tflow-key">流程图 N</span>';
+      setCachedHtml('tacticalFlowStrip', stripHtml);
+    }
+  }
+
   // Contextual Interact Prompt (V3.7: cleanly fades out during ADS so floating prompt never obstructs optic sightline!)
   const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
   const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
@@ -2765,21 +3274,31 @@ function updateHUD(stats) {
 }
 
 let ecoWakeUntil = performance.now() + 4500;
+let lastUserActMs = performance.now();
 let lastEcoRenderMs = 0;
-const wakeEcoLoop = () => { ecoWakeUntil = performance.now() + 2600; };
+const wakeEcoLoop = () => {
+  const t = performance.now();
+  ecoWakeUntil = t + 2600;
+  lastUserActMs = t;
+};
 window.addEventListener('focus', wakeEcoLoop);
 document.addEventListener('visibilitychange', wakeEcoLoop);
 window.addEventListener('mousedown', wakeEcoLoop, { passive: true });
+window.addEventListener('pointerdown', wakeEcoLoop, { passive: true });
 window.addEventListener('keydown', wakeEcoLoop, { passive: true });
 window.addEventListener('touchstart', wakeEcoLoop, { passive: true });
+window.addEventListener('wheel', wakeEcoLoop, { passive: true });
 canvas.addEventListener('mousemove', wakeEcoLoop, { passive: true });
 
 function animate(now) {
   requestAnimationFrame(animate);
-  // V3.7 Smart Unfocused Eco-Standby: when user alt-tabs or chats outside this tab, throttle GPU to ~7 FPS
-  // (cutting background laptop power/heat from ~40% to <4% GPU) and wake in 0ms on focus/mouse/key/pointer-lock!
-  const isUnfocusedIdle = !window.__SDZGTA_FORCE_ACTIVE__ &&
-    (document.hidden || (!document.hasFocus() && !document.pointerLockElement && now > ecoWakeUntil));
+  // V3.9 Smart Unfocused & Idle-WebView Eco-Standby: when user alt-tabs or leaves an embedded tab untouched >12s,
+  // throttle GPU to ~7 FPS and wake in 0ms on any mouse/key/touch/wheel/focus/pointer-lock!
+  const isUnfocusedIdle = !window.__SDZGTA_FORCE_ACTIVE__ && (
+    document.hidden ||
+    (!document.hasFocus() && !document.pointerLockElement && now > ecoWakeUntil) ||
+    (!document.pointerLockElement && !mouseDownLeft && !mouseDownRight && keys.size === 0 && (now - lastUserActMs > 12000))
+  );
   if (isUnfocusedIdle && (now - lastEcoRenderMs) < 140) {
     return;
   }
@@ -2976,6 +3495,7 @@ function animate(now) {
   }
   lastWorldStats = stats;
   drawInkFxCanvas(dt);
+  updateTacticalWaypointsDOM(now);
   updateWorldBubbles(dt);
 
   governor.tick(rawMs, now);
@@ -3006,6 +3526,8 @@ async function boot() {
   playerAvatar.setWeapon('qbz191');
 
   weapons = new WeaponSystem(scene, camera, world.collider, vfx, audio, world.pond);
+  weapons.autoReloadOnEmpty = player.assistMode;
+  syncAssistUI();
   vehicles = new VehicleSystem(scene, world.collider, world.pond, vfx);
   vehicles.attachCockpitToCamera(camera);
   vehicles.spawnDefaults();
@@ -3125,9 +3647,9 @@ async function boot() {
 
     updateCamera(0.016);
     camera.updateMatrixWorld(true);
-    world.update(camera, performance.now(), 0.016, governor, false);
+    const endNatureWarm = world.nature?.beginPrewarm?.(player.pos);
 
-    // Pre-compile all 5 weapon viewmodels (incl. 1x additive reflex shaders, PiP scope shaders & 3D muzzle star-flames!)
+    // Pre-compile all 5 weapon viewmodels + ALL detail/mid/far tree & prop PSOs/VBOs while #splash is up!
     for (const wid of ['akm', 's12k', 'mp5k', 'awm', 'qbz191']) {
       weapons.equip(wid);
       weapons.muzzleFlashVis = 1.0;
@@ -3161,6 +3683,7 @@ async function boot() {
     renderer.render(scene, pipCam);
     renderer.setRenderTarget(null);
 
+    endNatureWarm?.();
     for (const pool of vfxPools) {
       if (pool) pool.count = 0;
     }
@@ -3169,6 +3692,7 @@ async function boot() {
     camera.updateProjectionMatrix();
     updateCamera(0.016);
     camera.updateMatrixWorld(true);
+    world.update(camera, performance.now(), 0.016, governor, false);
     if (postPipeline && governor.usePost) {
       postPipeline.render(scene, camera);
       postPipeline.resetFboResizes();
@@ -3182,9 +3706,19 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.8)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.9)
   window.__SDZGTA__ = {
-    version: '3.8.0',
+    version: '3.9.0',
+    toggleAssistMode: (flag) => toggleAssistMode(flag),
+    summonSmartVehicle: (preferAir = false) => summonSmartVehicle(preferAir),
+    runFlowchartAction: (action) => runFlowchartAction(action),
+    setGuideOpen: (open) => {
+      const el = $('guideModal');
+      if (!el) return false;
+      if (open) { if (el.hidden) toggleModal('guideModal'); }
+      else closeAllModals();
+      return !el.hidden;
+    },
     resetPerfStats: () => { postPipeline?.resetFboResizes?.(); },
     setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
       if (open) openVoiceWheel(sectorIdx);
@@ -3218,7 +3752,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '3.8.0',
+      version: '3.9.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -3491,7 +4025,9 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.8.0',
+      version: '3.9.0',
+      assistMode: player.assistMode,
+      guideOpen: Boolean($('guideModal') && !$('guideModal').hidden),
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),

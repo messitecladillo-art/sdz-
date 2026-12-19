@@ -40,6 +40,7 @@ export class WeaponSystem {
     this.reloading = false;
     this.reloadTimer = 0;
     this.reloadStage = 0;
+    this.autoReloadOnEmpty = true;
     this.boltActionTimer = 0;
     this.boltActionDuration = 1.05;
     this.boltShellEjected = false;
@@ -112,6 +113,7 @@ export class WeaponSystem {
     this.reloading = false;
     this.reloadTimer = 0;
     this.reloadStage = 0;
+    this.autoReloadOnEmpty = true;
     this.boltActionTimer = 0;
     this.inspectTimer = 0;
     this.drawTimer = this.drawDuration;
@@ -891,6 +893,15 @@ export class WeaponSystem {
         this.reloading = false;
         this._refreshLCD();
       }
+    } else if (
+      this.autoReloadOnEmpty &&
+      this.boltActionTimer <= 0 &&
+      this.fireCooldown <= 0.01 &&
+      this.activeState &&
+      this.activeState.ammo <= 0 &&
+      this.activeState.reserve > 0
+    ) {
+      this.startReload();
     }
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {

@@ -20,6 +20,7 @@ import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
 import { TacticalAvatar, OPERATOR_ORDER, stripZeroMorphTargets } from '../src/game/entities/TacticalAvatar.js';
 import { spatializeStaticMeshes } from '../src/engine/CampusWorld.js';
 import { WorldPartitionHLOD } from '../src/engine/render/PerformanceOptimizer.js';
+import { buildFarCanopyGeometry } from '../src/engine/render/CampusNature.js';
 import {
   solveTwoBoneIK,
   raycastAnatomicalCapsules,
@@ -814,8 +815,61 @@ async function run() {
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc), 'main.js must contain zero CPU shadowBlur assignments');
   });
 
+  // 11. V3.9 3-Tier Per-Tree Frustum HLOD, Auto-Reload on Empty & Interactive Editorial SVG Flowchart Verification
+  check('V3.9 3-tier per-tree frustum HLOD + far canopy LOD + auto-reload on empty + interactive SVG flowchart & zero-barrier assist', () => {
+    // 11a. buildFarCanopyGeometry must cut triangle count by >70% while preferentially preserving trunk triangles (y < 2.4m)
+    const mockTris = 1000;
+    const posArr = new Float32Array(mockTris * 9);
+    const nrmArr = new Float32Array(mockTris * 9);
+    for (let t = 0; t < mockTris; t++) {
+      const isTrunk = t < 120;
+      const y0 = isTrunk ? 0.2 : 4.2 + (t % 12) * 0.2;
+      const sz = isTrunk ? 0.45 : 0.35 + (t % 7) * 0.04;
+      const b = t * 9;
+      posArr[b] = 0; posArr[b + 1] = y0; posArr[b + 2] = 0;
+      posArr[b + 3] = sz; posArr[b + 4] = y0; posArr[b + 5] = 0;
+      posArr[b + 6] = 0; posArr[b + 7] = y0 + sz; posArr[b + 8] = 0;
+      nrmArr[b + 2] = 1; nrmArr[b + 5] = 1; nrmArr[b + 8] = 1;
+    }
+    const srcTreeGeo = new THREE.BufferGeometry();
+    srcTreeGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    srcTreeGeo.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
+    const farGeo = buildFarCanopyGeometry(srcTreeGeo, 0.24);
+    const farTris = farGeo.index ? farGeo.index.count / 3 : farGeo.attributes.position.count / 3;
+    assert.ok(farTris >= 200 && farTris <= 280, `Expected ~240 far tris (76% reduction), got ${farTris}`);
+    assert.ok(Boolean(farGeo.boundingSphere), 'Far canopy geometry must precompute boundingSphere once at build time');
+    let keptTrunk = 0;
+    const fPos = farGeo.attributes.position;
+    for (let t = 0; t < farTris; t++) {
+      if (fPos.getY(t * 3) < 2.4) keptTrunk++;
+    }
+    assert.ok(keptTrunk >= 100, `Far canopy LOD must retain trunk silhouette (>=100 trunk tris), got ${keptTrunk}`);
+
+    // 11b. WeaponSystem autoReloadOnEmpty must auto-start reload in update() when mag hits 0 & fireCooldown expires
+    const cam9 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const w9 = new WeaponSystem(new THREE.Scene(), cam9, collider, new VFXPool(new THREE.Scene()), new ProceduralAudio(), null);
+    assert.equal(w9.autoReloadOnEmpty, true, 'WeaponSystem.autoReloadOnEmpty must default to true');
+    w9.activeState.ammo = 0;
+    w9.activeState.reserve = 60;
+    w9.fireCooldown = 0;
+    w9.reloading = false;
+    w9.update(0.016, [], null, null, null, null);
+    assert.equal(w9.reloading, true, 'WeaponSystem.update() must trigger auto-reload on empty magazine');
+
+    // 11c. Static & DOM invariants: interactive SVG flowchart, live 3-step flow strip, 3-tier CampusNature, zero shadowBlur
+    const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const natureSrc = fs.readFileSync(path.join(ROOT, 'src/engine/render/CampusNature.js'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    const actionNodes = (html.match(/data-flow-action=/g) || []).length;
+    assert.ok(html.includes('id="guideModal"') && html.includes('id="tacticalFlowSvg"') && html.includes('id="tacticalFlowStrip"'), 'index.html must include interactive #guideModal SVG flowchart and #tacticalFlowStrip');
+    assert.ok(actionNodes >= 12, `Expected >=12 clickable flowchart nodes, got ${actionNodes}`);
+    assert.ok(natureSrc.includes('buildFarCanopyGeometry') && !natureSrc.includes('group.computeBoundingSphere()'), 'CampusNature must use buildFarCanopyGeometry without group.computeBoundingSphere()');
+    assert.ok(mainSrc.includes('summonSmartVehicle') && mainSrc.includes('findAimAssistDir') && mainSrc.includes('drawTacticalWaypoints'), 'main.js must wire smart assist, 1-tap summon and 3D waypoints');
+    assert.ok(!/\.shadowBlur\s*=/.test(mainSrc), 'main.js must remain 100% shadowBlur-free after adding 3D waypoints');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.8 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.9 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

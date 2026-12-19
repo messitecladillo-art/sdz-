@@ -281,3 +281,29 @@
   - 180 帧综合：**`78.1 → 99.1 FPS`**（`p50 = 8.4ms`, **`p95 = 16.6ms`**，**+26.9%**）；
   - 渲染开销：**Draw Calls `599 → 408 DC`（-31.9%，启动 `676 → 453 DC`）**、南门全校三角面 `4,121,107 → 3,773,772`；
   - 逐张视觉复检 `v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`（69 FPS · 406 DC）、`v36_ads_akm_kobra_transparent.png`（90 FPS · 407 DC）与实时 `http://localhost:3000` 标签页，确认题字、校徽、灯笼、彩旗、树冠、双倍镜与透明 1× 瞄具 **0% 画质损耗**；`restore_assets.py` 全绿、`check:git-size` 520 文件全部 `< 45 MB`、`zjgta` / `tsk_` 合规扫描均为 `0`。
+
+---
+
+## V3.9 三层林木截锥 HLOD × 交互式无卡片 SVG 战术流程图 × 零门槛智能上手辅助
+
+### 1. 斩断最后 145 万远景林木与背景静态车三角面瓶颈（`src/engine/render/CampusNature.js`, `src/game/main.js`）
+- **三层树冠四象限视锥 HLOD + 树干加权远模 (`buildFarCanopyGeometry`)**：
+  - 将 `campus.glb` 中 696 棵树按树种与 4 粗象限整合为三层逐实例视锥剔除池：`detail`（`<26m`，29,000 面风动近景，上限 10 棵）、`mid`（`26–115m`，2,950 面原模）与 `far`（`>115m`，按面积 × 树干 `y<2.4m` 2.8× 加权保留 24% 轮廓 ~690 面，`castShadow = false`）；同步整合 `~hedge` 与 `~car0..3` 背景静态道具为四象限逐实例视锥剔除池；
+  - 所有池启用 `frustumCulled = true` 并以 O(N) 紧致更新 `boundingSphere`（绝不调用 `computeBoundingSphere()`），使 `18°` PiP 双倍镜通道自动硬件剔除离轴象限；
+  - 新增 `beginPrewarm(anchorPos)` 并在 `boot()` 遮罩期间预编译全部 `detail`/`mid`/`far`/`prop` PSO 并上传 VBO，彻底消除首次踏入 `<26m` 近树触发的 `258ms` 同步编译尖峰；同时将失焦节能待机扩展至 12s 无键鼠输入闲置页签（任意交互 `0ms` 满速唤醒）。
+
+### 2. 交互式无卡片 SVG 战术流程图 & 双 Mermaid 架构图（`public/index.html`, `scripts/build_claude_fonts.py`, `README.md`）
+- **游戏内交互式 SVG 战术流程图 (`#guideModal`, `N` / `F1`)**：以 `ui_dossier_sheet.webp` 卷宗纸板 + 自托管 Claude Serif（重新子集化 `4,250` 字形含 `①②③④◈◎◀▶`）绘制 **4 泳道 16 个可点击切角节点**（零圆角卡片），点击任意节点直接触发传送部署、切枪、小姨子奶蛙变身、四域召车、标点绿烟撤离、复制联机链接或切换辅助/硬核；
+- **顶部实时 3 步流程引导条 (`#tacticalFlowStrip`)**：按当前玩法自动高亮活跃阶段与实时米距，覆轻烟墨羽底影保证 16:40 亮天空清晰可读，开镜自动淡出；右上角 9 枚胶带标签拆为双行右对齐布局，确保 `1280×800` 下与顶部弧形星盘罗盘零重叠；
+- **`README.md` 双 Mermaid 流程图**：补充「零门槛 30 秒上手游玩闭环（五大模式）」与「V3.9 三层林木 HLOD + 64 人空间 AOI 联机架构」双图。
+
+### 3. 零门槛智能上手辅助与零画布重绘 3D 路标（`WeaponSystem.js`, `MobileTouchHUD.js`, `main.js`）
+- **默认开启、按 `` ` `` 一键切回硬核 CS 手感**：轻磁吸瞄准（`3.2°–3.8°` 无遮挡视线校验 + `0.68×` 敌体准星阻尼 + 后坐力 `-52%` 与更快回弹）、`<2.2m` 走近自动拾取 + 单按 `F` 一键全拿（`Alt+F` 保留手动搜柜）、`WeaponSystem.update()` 空仓自动换弹、战斗血量 `<=36` 自动纳米回血、高空坠落自动防摔开伞、`P` 键一键贴身智能召车（落水自动召快艇 / `Shift+P` 直升机），以及手机触控锁敌自动开火（`自动火:开`）；
+- **GPU 合成无卡片 3D 空间路标 (`#wpPrimary`, `#wpRide`)**：采用 2 枚 `translate3d` GPU 合成层标签（零 1080p `#inkFxCanvas` 逐帧重绘，零 `shadowBlur`），实机指明核心任务目标与 36m 内就近载具，开镜自动隐藏。
+
+### 4. V3.9 全量验收数据
+- **无头 CLI QA (`npm run test:sim`)**：**25/25 PASS**（新增 Check 25 校验 `buildFarCanopyGeometry` >70% 减面与树干留存、`WeaponSystem` 空仓自换弹、`#guideModal`/`#tacticalFlowSvg` 16 节点交互流程图、零 `group.computeBoundingSphere()` 与零 `shadowBlur`）。
+- **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
+  - 渲染负载：**`377 DC`**（较 V3.8 `-31 DC`、较 V3.7 `-222 DC`）、南门视野三角面 **`2,323,555`**（较 V3.8 狂降 **`-1,450,217` / -38.4%**，较 V3.7 降 **-43.6%**），`postQuality = 0.85`, `fboResizes = 0`, `errors = []`；
+  - 180 帧实测：平视转动 **`101.5 FPS`（`p50 8.4ms / max 16.8ms`）**、穿树行走 **`95.4 FPS`（`p50 8.6ms / max 16.8ms`）**、3D PiP 双倍镜开火 **`73.3 FPS`（`p50 12.6ms / max 20.7ms`）**、180 帧综合 **`88.3 FPS`（`p95 16.7ms / p99 16.9ms / max 20.7ms`）**；
+  - 视觉复检 `v39_interactive_flowchart.png`、`v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`、`v36_ads_akm_kobra_transparent.png`（104 FPS · 394 DC）与实时 `1280×800` 浏览器截图全部通过；`restore_assets.py` 全绿、`check:git-size` 521 文件均 `< 45 MB`、`zjgta` / `tsk_` 合规扫描均为 `0`。

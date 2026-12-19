@@ -215,7 +215,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '3.8.0',
+        version: '3.9.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -514,7 +514,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index.mjs')) {
   const app = createSdzgtaServer();
   app.listen().then(({ port }) => {
-    console.log(`[SDZGTA V3.8] High-Concurrency Website & Multiplayer Server running at http://localhost:${port}`);
-    console.log(`[SDZGTA V3.8] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
+    console.log(`[SDZGTA V3.9] High-Concurrency Website & Multiplayer Server running at http://localhost:${port}`);
+    console.log(`[SDZGTA V3.9] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
   });
 }
