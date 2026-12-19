@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V5.4 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.4.0', `Expected version 5.4.0, got ${bootMetrics.version}`);
+    console.log('[V5.5 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '5.5.0', `Expected version 5.5.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -442,6 +442,155 @@ async function run() {
       window.__SDZGTA__.clearHighlightAlbum();
     });
 
+    // (14) V5.5 Showcase: Low-Altitude Helicopter Tactical Fast-Rope Insertion (< 28m AGL) + Zero-DC Asphalt Drift Skid Marks + 索降突入 Darkroom Stamp!
+    await page.evaluate(() => {
+      window.__SDZGTA__.resetPerfStats();
+      window.__SDZGTA__.setPose(123.5, 368.0, 0.12, Math.PI, 0.0);
+      window.__SDZGTA__.triggerDemoSkids(8);
+      window.__SDZGTA__.deployVehicle('heli');
+    });
+    await settleFrames(page, 6);
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+    });
+    await page.waitForFunction(() => window.__SDZGTA__.getMetrics().pos.y >= 11.5, null, { timeout: 12000 });
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
+    });
+    await settleFrames(page, 2);
+    const v55FastRopeDiag = await page.evaluate(() => {
+      const preFallDamageCount = window.__SDZGTA__.getMetrics().fallDamageCount;
+      const preY = window.__SDZGTA__.getMetrics().pos.y;
+      window.__SDZGTA__.exitVehicle();
+      window.__SDZGTA__.setLook(Math.PI, -0.34);
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      window.__SDZGTA__.triggerHighlightPreview('索降突入', '空降破敌 · Bravo-干员05', true, '双连破敌');
+      return { preFallDamageCount, preY, mid: window.__SDZGTA__.getMetrics() };
+    });
+    await settleFrames(page, 4);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v55_heli_fast_rope_and_skids.png') });
+    console.log('[V5.5 SHOT] captured v55_heli_fast_rope_and_skids.png', JSON.stringify(v55FastRopeDiag));
+    assert.equal(v55FastRopeDiag.mid.fastRoping, true, 'Exiting heli between 3.5m..28m AGL must enter tactical fast-rope');
+    assert.ok(v55FastRopeDiag.mid.fastRopeDrops >= 1, 'fastRopeDrops counter must increment');
+    assert.ok(v55FastRopeDiag.mid.skidMarks >= 12, `Expected >=12 zero-DC skid decals (got ${v55FastRopeDiag.mid.skidMarks})`);
+    // Wait until player smoothly reaches ground on fast-rope and assert ZERO fall damage!
+    await page.waitForFunction(() => window.__SDZGTA__.getMetrics().fastRoping === false, null, { timeout: 10000 });
+    const postRopeMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
+    console.log('[V5.5 POST-ROPE LANDING]', JSON.stringify({ preFallDamageCount: v55FastRopeDiag.preFallDamageCount, postFallDamageCount: postRopeMetrics.fallDamageCount, hp: postRopeMetrics.hp, y: postRopeMetrics.pos.y }));
+    assert.equal(postRopeMetrics.fallDamageCount, v55FastRopeDiag.preFallDamageCount, `Fast-rope touchdown must deal ZERO fall damage (pre=${v55FastRopeDiag.preFallDamageCount}, post=${postRopeMetrics.fallDamageCount})`);
+
+    // (15) V5.5 Secondary 844x390 Mobile Landscape Touch-Parity Zero-Overlap Verification (On-Foot Alert Bar + Heli Driver HUD)
+    const mobContext = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    const mobPage = await mobContext.newPage();
+    const mobErrors = [];
+    await mobPage.addInitScript(() => { window.__SDZGTA_FORCE_ACTIVE__ = true; });
+    mobPage.on('console', (m) => { if (m.type() === 'error') mobErrors.push(m.text()); });
+    mobPage.on('pageerror', (e) => mobErrors.push(String(e)));
+    try {
+      await mobPage.goto(`${baseUrl}/?room=qa-v55-mob&bots=6&mode=hazard&touch=1&op=xiaoyizi_frog`, { waitUntil: 'domcontentloaded' });
+      await mobPage.waitForFunction(() => window.__SDZGTA__?.ready === true, null, { timeout: 60000 });
+      await settleFrames(mobPage, 16);
+
+      const mobFootAudit = await mobPage.evaluate(() => {
+        window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.0, 0.0);
+        window.__SDZGTA__.equipCsSlot(4);
+        window.__SDZGTA__.spawnHostileGrenadeNearPlayer('frag', -0.45, -1.85, 3.8);
+        return window.__SDZGTA__.getMetrics();
+      });
+      await settleFrames(mobPage, 6);
+      const footOverlaps = await mobPage.evaluate(() => {
+        const isVis = (el) => {
+          if (!el) return false;
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            if (cur.hidden) return false;
+            const cs = getComputedStyle(cur);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false;
+            cur = cur.parentElement;
+          }
+          const r = el.getBoundingClientRect();
+          return r.width > 1 && r.height > 1;
+        };
+        const ids = [
+          '.tape-tab-row', '#hudVitalsWrap', '#weaponCard', '#touchStickBase', '#touchCombatLeft',
+          '#touchCombatRight', '.touch-context-bar', '.touch-alert-bar', '#interactPrompt', '#voiceSubtitle',
+        ];
+        const boxes = [];
+        for (const sel of ids) {
+          const el = document.querySelector(sel);
+          if (!isVis(el)) continue;
+          const r = el.getBoundingClientRect();
+          boxes.push({ sel, l: +r.left.toFixed(1), t: +r.top.toFixed(1), r: +r.right.toFixed(1), b: +r.bottom.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) });
+        }
+        const overlaps = [];
+        for (let i = 0; i < boxes.length; i++) {
+          for (let j = i + 1; j < boxes.length; j++) {
+            const a = boxes[i], b = boxes[j];
+            const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+            const oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+            if (ox > 1.5 && oy > 1.5) overlaps.push({ a: a.sel, b: b.sel, ox: +ox.toFixed(1), oy: +oy.toFixed(1), boxA: a, boxB: b });
+          }
+        }
+        return {
+          boxes,
+          overlaps,
+          throwbackVis: isVis(document.getElementById('touchThrowbackBtn')),
+          cookVis: isVis(document.getElementById('touchCookBtn')),
+        };
+      });
+      await mobPage.screenshot({ path: path.join(OUT_DIR, 'v55_mobile_844x390_touch_parity.png') });
+      console.log('[V5.5 MOBILE 844x390 FOOT]', JSON.stringify({ touchEnabled: mobFootAudit.touchEnabled, throwbackVis: footOverlaps.throwbackVis, cookVis: footOverlaps.cookVis, overlaps: footOverlaps.overlaps, boxes: footOverlaps.boxes }));
+      assert.equal(mobFootAudit.touchEnabled, true, 'Mobile 844x390 context must enable touchHud');
+      assert.equal(footOverlaps.throwbackVis, true, 'Mobile #touchThrowbackBtn must be visible near live frag');
+      assert.equal(footOverlaps.cookVis, true, 'Mobile #touchCookBtn must be visible when holding frag');
+      assert.equal(footOverlaps.overlaps.length, 0, `Mobile 844x390 on-foot HUD overlap detected: ${JSON.stringify(footOverlaps.overlaps)}`);
+
+      // State B: Heli Driver Seat on 844x390 verifying #touchVehRight & #touchVehRepair zero overlap!
+      await mobPage.evaluate(() => {
+        window.__SDZGTA__.resetPerfStats();
+        window.__SDZGTA__.deployVehicle('heli');
+      });
+      await settleFrames(mobPage, 10);
+      const vehOverlaps = await mobPage.evaluate(() => {
+        const isVis = (el) => {
+          if (!el) return false;
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            if (cur.hidden) return false;
+            const cs = getComputedStyle(cur);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false;
+            cur = cur.parentElement;
+          }
+          const r = el.getBoundingClientRect();
+          return r.width > 1 && r.height > 1;
+        };
+        const ids = ['.tape-tab-row', '#hudVitalsWrap', '#weaponCard', '#touchVehLeft', '#touchVehRight', '.touch-context-bar', '.touch-alert-bar'];
+        const boxes = [];
+        for (const sel of ids) {
+          const el = document.querySelector(sel);
+          if (!isVis(el)) continue;
+          const r = el.getBoundingClientRect();
+          boxes.push({ sel, l: +r.left.toFixed(1), t: +r.top.toFixed(1), r: +r.right.toFixed(1), b: +r.bottom.toFixed(1) });
+        }
+        const overlaps = [];
+        for (let i = 0; i < boxes.length; i++) {
+          for (let j = i + 1; j < boxes.length; j++) {
+            const a = boxes[i], b = boxes[j];
+            const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+            const oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+            if (ox > 1.5 && oy > 1.5) overlaps.push({ a: a.sel, b: b.sel, ox: +ox.toFixed(1), oy: +oy.toFixed(1), boxA: a, boxB: b });
+          }
+        }
+        return { boxes, overlaps, repairVis: isVis(document.getElementById('touchVehRepair')) };
+      });
+      console.log('[V5.5 MOBILE 844x390 VEH]', JSON.stringify(vehOverlaps));
+      assert.equal(vehOverlaps.repairVis, true, 'Mobile heli driver #touchVehRepair must be visible');
+      assert.equal(vehOverlaps.overlaps.length, 0, `Mobile 844x390 vehicle HUD overlap detected: ${JSON.stringify(vehOverlaps.overlaps)}`);
+      assert.equal(mobErrors.length, 0, `Unexpected mobile 844x390 errors: ${mobErrors.join(' | ')}`);
+    } finally {
+      await mobContext.close();
+    }
+
     await page.evaluate(() => {
       window.__SDZGTA__.setThrowPrepare(false, 'high');
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
@@ -542,7 +691,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.4 GPU QA] ALL ADS FIRING, V5.4 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.5 GPU QA] ALL ADS FIRING, V5.5 VISUALS, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

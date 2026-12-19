@@ -460,3 +460,24 @@
 - 将 `BotAndHordeDirector` 中 24 个烽火物资箱的 72 个独立网格重构为 3 个预热 `InstancedMesh`（`_lootBodyInst`、HDR 泛光 `_lootGlowInst` 与旋转 `_lootBeaconInst`，合计 `<= 3 DC`，画质零降级），单步将南门稳态 Draw Calls 由 `446 DC` 压降至 **`429 DC`**。
 - **无头 CLI QA (`npm run test:sim`)**：**32/32 PASS（`3.84s`）**（新增 Check 32 全覆盖载具毁伤位掩码编解码、双端 WS `vp[6]` 与 `grenade`/`grenade_claim` 同步、CS2 0.18m 薄墙穿透与 1.40m 厚墙拦截、移动端触控闭环与暗房相册 DOM 及零 `shadowBlur`）。
 - **RTX 4060 实机 1080p 验收 (`docs/qa_v35_perf_report.json`)**：南门稳态 **`429 DC`（`postQuality = 0.85` 满画质、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，`hipfirePan = 100.7 FPS (p50 8.4ms)`、`walkAcrossTrees = 103.6 FPS (p50 8.4ms)`、`pipAdsFiring = 75.8 FPS (p50 12.5ms)`、`overall180 = 91.5 FPS`，实机巡逻战局实测 `wallbangShots = 9–10`；肉眼核验 `v54_darkroom_album_and_dossier.png` 4 帧全彩暗房底片零遮挡且 `exportContactSheetDataUrl()` 输出有效 `960×340` PNG；实机浏览器验证 `SDZGTA V5.4`、暗房相册 4 格与一键冲洗导出 0 报错通过；`restore_assets.py`、`check:git-size`（535 文件全部 `< 45 MB`）与合规扫描 `0` 命中。
+
+---
+
+## V5.5 碎玻璃/木门破片弹道 × 零 DC 漂移胎痕与氮气尾焰 × 低空直升机战术索降突入 × 844×390 横屏零重叠 × 4 档室内合批与离屏 Bot 剔除（419 DC / 106.9 FPS）
+
+### 1. 碎玻璃晶簇 & 木门破片弹道 × 全枪系薄玻璃穿透（`CampusCollider.js`, `VFXPool.js`, `ProceduralAudio.js`, `WeaponSystem.js`）
+- `CampusCollider.inferSurfaceRole` 新增 `'door'` 材质分类（匹配 `门|door|414D53`）；`VFXPool.spawnImpact` 与 `spawnBulletDecal` 分别对 `'glass'` 输出 `16` 片青白冰晶破片 + `1.42×` 霜裂星芒贴花、对 `'door'` 输出 `11` 片木屑 + `1.15×` 裂木弹孔，并同步触发 `ProceduralAudio.playGlassShatter`（高通噪 + 3 段晶振泛音）与 `playDoorSplinter`。
+- `WeaponSystem` 放行含 `S12K` 在内的全枪系穿透 `<= 0.28m` 薄玻璃（伤害保留 `>= 0.82×`），爪刀近战同步联动玻璃/木门破片与声学反馈。
+
+### 2. 零额外 Draw Call 地面漂移轮胎印、胎烟尖啸与氮气尾焰（`VFXPool.js`, `VehicleSystem.js`, `ProceduralAudio.js`）
+- `VFXPool.decals` 单 DC 环形缓冲扩容至 `192` 槽，新增 `spawnTireSkid(pos, yaw, widthScale, lenScale)` 直接复用既有 `decals` `InstancedMesh`（**`0` 额外 Draw Call**）。
+- `VehicleSystem.update` 在地面载具 `> 7.2 m/s` 手刹或急转漂移时沿后轴轮位持续压印胎痕、间歇释放 `isBlastSmoke` 白灰胎烟并经回调触发 `240ms` 节流 `playTireScreech`；按 `Shift` 加速时从双尾管喷射青蓝/琥珀氮气火花（`boostBursts`）。
+
+### 3. 低空直升机 / VTOL `3.5–28m` 战术索降突入与 `844×390` 横屏手机零重叠（`main.js`, `MobileTouchHUD.js`, `public/index.html`, `server/index.mjs`）
+- 驾驶或乘坐 `heli`/`vtol` 于 `3.5m <= agl <= 28.0m` 按 `E` 离机，在 1P 胸前 `0.36m` 部署可复用 3D 编织索降绳（`fastRopeMesh`，闲置 `visible = false` 严格 `0 DC`），以 `-9.6 m/s` 平滑速降、**全程支持 1P 举枪开火与零坠落伤害**（`fallDamageCount` 独立计数），落地激活 `5.5s` **`索降突入`** 暗房高光窗口；上下车置 `hudAcc = 1.0` 实现零延迟 HUD 切换，实时提示 `E 索降` / `E 跳伞` / `E 离车` 并联动 `MobileTouchHUD.setExitLabel()`。
+- 精细打磨 `body.touch-mode` 布局：隐藏重复桌面次行 `.tape-tab-row-sub`、下移 `#weaponCard` 至 `top: 52px`、单行锁定 `.skill-pill`，重排 `.touch-veh-right` / `.touch-alert-bar` / `#voiceSubtitle` / `#interactPrompt` 纵横安全间距；`server/index.mjs` 升至 `5.5.0`。
+
+### 4. 4 档室内 PBR 合批 + 背后离屏 Bot 视锥剔除 & V5.5 全量实机验收
+- `CampusWorld.mergeInteriorsByZone` 将不透明非自发光室内外网格归并为 4 档质感桶（光泽/哑光 × 介质/金属，100% 保留三角面、顶点色、透明玻璃与自发光），`interiorDrawCalls` 由 `191 -> 166 DC（-25 DC）`；`BotAndHordeDirector` 收紧背后离屏 Bot 视锥剔除（`12m -> 4.5m`）并补齐乘员/QA 锁定目标视锥剔除，`TacticalAvatar.setDetailDistance` 在 `> 26m` 自动隐藏次像素脚底影盘。
+- **无头 CLI QA (`npm run test:sim`)**：**33/33 PASS（`3.78s`）**（新增 Check 33 覆盖门/玻璃分类、碎玻璃与木屑 VFX/音效、`S12K` 薄玻璃穿透、192 槽零 DC 胎痕、载具漂移/氮气尾焰、索降与 `844×390` 样式及零 `shadowBlur`）。
+- **RTX 4060 实机 1080p + `844×390` 手机横屏双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态降至历史新低 **`419 DC`（较 V5.4 `-10 DC`，`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，180 帧均值跃升至 **`106.9 FPS`**（`hipfirePan = 125.2 FPS (max 16.7ms)`、`walkAcrossTrees = 119.0 FPS (max 12.6ms)`、`pipAdsFiring = 85.7 FPS (max 20.9ms)`、`p50 = 8.4ms`、`p95 = 16.6ms`、`p99 = 18.3ms`、`max = 20.9ms`）；肉眼核验 `v55_heli_fast_rope_and_skids.png`（1P 索降绳、胎痕、`[战术索降中]` HUD 与 `索降突入` 暗房印记，触地 `fallDamageCount: 0 -> 0`）及 `v55_mobile_844x390_touch_parity.png`（步战含 `.tape-tab-row` / `#touchThrowbackBtn` / `#touchCookBtn` 与直升机主驾含 `#touchVehRepair` 全部 `overlaps: []`，`79 FPS · 427 DC`）；实机浏览器纯键鼠验证 `SDZGTA V5.5`、`Shift+P` → `Space` 悬停 `E 索降` → `E` 索降触地 `HP 100 / 护甲 100` 0 报错通过；`restore_assets.py`、`check:git-size`（537 文件全部 `< 45 MB`）与合规扫描 `0` 命中。

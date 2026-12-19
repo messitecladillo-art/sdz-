@@ -217,7 +217,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '5.4.0',
+        version: '5.5.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),

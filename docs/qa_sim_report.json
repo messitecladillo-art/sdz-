@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 32,
+  "passed": 33,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=77501, faces=2302702, floors=204048, outerBldgs=101)",
@@ -121,7 +121,7 @@
     {
       "name": "V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync",
       "ok": true,
-      "ms": 56.4
+      "ms": 58.2
     },
     {
       "name": "V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur",
@@ -130,8 +130,12 @@
     {
       "name": "V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album",
       "ok": true,
-      "ms": 254.5
+      "ms": 249.7
+    },
+    {
+      "name": "V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish",
+      "ok": true
     }
   ],
-  "elapsedSec": 3.84
+  "elapsedSec": 3.78
 }

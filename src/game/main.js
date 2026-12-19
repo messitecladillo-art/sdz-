@@ -135,6 +135,10 @@ const player = {
   freeLookYawOffset: 0,
   grounded: true,
   parachute: false,
+  fastRoping: false,
+  fastRopeCombatWindow: 0,
+  fastRopeDrops: 0,
+  fallDamageCount: 0,
   inWater: false,
   swimming: false,
   surface: 'stone',
@@ -306,7 +310,7 @@ function buildContactSheetCanvas() {
   ctx.font = '700 22px "Claude Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('省丹中 · SDZGTA V5.4 · 16:40 暗房战报底片', 24, 30);
+  ctx.fillText('省丹中 · SDZGTA V5.5 · 16:40 暗房战报底片', 24, 30);
 
   const opName = DREAMCORE_OPERATORS[player.operatorId]?.name || player.operatorId;
   const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)}`;
@@ -428,6 +432,8 @@ function registerLocalHighlightKill(bot, opts = {}) {
 
   if (opts.isThrowback) {
     triggerHighlightStamp('以彼之道', `反投瞬爆 · ${victim}`, true, sLabel);
+  } else if (player.fastRoping || player.fastRopeCombatWindow > 0) {
+    triggerHighlightStamp('索降突入', `空降破敌 · ${victim}`, true, sLabel);
   } else if (opts.isWallbang) {
     triggerHighlightStamp('隔墙破敌', `穿体淘汰 · ${victim}`, true, sLabel);
   } else if (opts.isBackstab) {
@@ -468,6 +474,24 @@ const _arcMat4 = new THREE.Matrix4();
 const _arcScale = new THREE.Vector3();
 const _arcQuat = new THREE.Quaternion();
 const _arcRight = new THREE.Vector3();
+
+// V5.5 Reusable 3D Helicopter Tactical Fast-Rope (0 DC when idle!)
+const fastRopeMesh = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.042, 0.042, 1.0, 8),
+  new THREE.MeshStandardMaterial({ color: 0xcab892, roughness: 0.92, metalness: 0.05 })
+);
+fastRopeMesh.frustumCulled = false;
+fastRopeMesh.visible = false;
+scene.add(fastRopeMesh);
+let fastRopeFadeTimer = 0;
+
+function deployFastRopeLine(x, z, topY, bottomY) {
+  const h = Math.max(2.0, topY - bottomY);
+  fastRopeMesh.position.set(x, bottomY + h * 0.5, z);
+  fastRopeMesh.scale.set(1, h, 1);
+  fastRopeMesh.visible = true;
+  fastRopeFadeTimer = 0;
+}
 const _arcUp = new THREE.Vector3();
 
 const grenadeLandingRing = new THREE.Group();
@@ -1993,6 +2017,8 @@ function teleportToStop(stopIdOrIndex) {
   player.pos.copy(safe);
   player.vel.set(0, 0, 0);
   player.parachute = false;
+  player.fastRoping = false;
+  fastRopeMesh.visible = false;
   player.grounded = true;
   player.yaw = Math.atan2((safe.x + ORIGIN_X) - stop.tx, (safe.z + ORIGIN_Y) - stop.ty);
   player.pitch = 0.03;
@@ -2147,6 +2173,8 @@ function triggerPlayerUnstuck(manual = false) {
   player.vel.set(0, 0, 0);
   player.grounded = true;
   player.parachute = false;
+  player.fastRoping = false;
+  fastRopeMesh.visible = false;
   player._stuckCheckAcc = 0;
   player._stuckAnchor.copy(player.pos);
   showNotice(
@@ -2225,6 +2253,8 @@ function enterVehicle(v, preferredSeat = -1) {
   player.ads = false;
   player.awpZoomStage = 0;
   player.parachute = false;
+  player.fastRoping = false;
+  fastRopeMesh.visible = false;
   if (seatIdx === 0) v.aiDriveInput = null;
   touchHud.setVehicleDomain(v.domain, seatIdx);
   vehicles?.setCockpitMode(seatIdx === 0 ? v : null, player.operatorId);
@@ -2234,6 +2264,7 @@ function enterVehicle(v, preferredSeat = -1) {
   const mateNote = boarded.length > 0 ? ` · ${boarded.length} 名队友已自动登车` : '';
   showNotice(`已登车：${v.spec.name} [${seatLbl} · ${occ}/${v.seats.length}]${mateNote}（F1-F${v.seats.length}/C 换座 · H 召队友 · E 离车）`, 2800);
   if (player.operatorId.startsWith('xiaoyizi')) triggerLocalVoice('drive', { cooldownMs: 5000 });
+  hudAcc = 1.0;
   return true;
 }
 
@@ -2328,16 +2359,36 @@ function exitVehicle(autoParachute = true) {
   player.pos.set(chosen.x, chosen.y, chosen.z);
   player.vel.set(0, 0, 0);
   const groundY = world.collider.floorAt(player.pos.x, player.pos.z, player.pos.y + 1.5, -2.0) ?? 0;
-  if (autoParachute && player.pos.y - groundY > 12) {
+  const agl = player.pos.y - groundY;
+  const isRotorAir = v.type === 'heli' || v.type === 'vtol';
+  if (isRotorAir && agl >= 3.5 && agl <= 28.0) {
+    player.fastRoping = true;
+    player.fastRopeDrops++;
+    player.parachute = false;
+    player.grounded = false;
+    player.vel.set(0, -9.6, 0);
+    deployFastRopeLine(
+      player.pos.x - Math.sin(player.yaw) * 0.36,
+      player.pos.z - Math.cos(player.yaw) * 0.36,
+      v.pos.y + 0.85,
+      groundY
+    );
+    audio.playFastRope(0);
+    showNotice('战术索降突入中 · 可全程举枪开火 · 零坠落伤害！', 2200);
+  } else if (autoParachute && agl > (isRotorAir ? 28.0 : 12.0)) {
+    player.fastRoping = false;
     player.parachute = true;
     player.grounded = false;
     showNotice('高空离机 · 自动展开 HALO 战术降落伞！');
   } else if (chosen.side === 'roof') {
+    player.fastRoping = false;
     player.grounded = false;
   } else {
+    player.fastRoping = false;
     player.pos.y = Math.max(groundY + 0.05, v.pos.y);
     player.grounded = true;
   }
+  hudAcc = 1.0;
 }
 
 function syncAssistUI() {
@@ -4034,7 +4085,10 @@ function updatePlayerLocomotion(dt) {
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || !!tb.boost,
       handbrake: keys.has('Space') && v.domain === 'ground',
     } : null;
-    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor, camera);
+    const onVehDrift = (veh) => {
+      audio.playTireScreech(veh.pos.distanceTo(camera.position));
+    };
+    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor, camera, onVehDrift);
     vehicles.updateCockpit(dt, driving ? v : null, driving ? (input.left - input.right) : 0, driving ? (input.forward - input.backward) : 0, player.operatorId);
     audio.updateVehicleAudio(dt, v, true);
     const pose = vehicles.getSeatWorldPose(v, Math.max(0, player.vehicleSeat), _localSeatPose);
@@ -4051,9 +4105,16 @@ function updatePlayerLocomotion(dt) {
     return;
   }
 
-  vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera);
+  vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera, (veh) => {
+    audio.playTireScreech(veh.pos.distanceTo(camera.position));
+  });
   vehicles.updateCockpit(dt, null);
   audio.updateVehicleAudio(dt, null, false);
+  if (player.fastRopeCombatWindow > 0) player.fastRopeCombatWindow = Math.max(0, player.fastRopeCombatWindow - dt);
+  if (fastRopeFadeTimer > 0) {
+    fastRopeFadeTimer = Math.max(0, fastRopeFadeTimer - dt);
+    if (fastRopeFadeTimer <= 0 && !player.fastRoping) fastRopeMesh.visible = false;
+  }
 
   // Realistic crouch stand-up headroom guard (NEVER clip head upward into desks, stairs or low ceilings!)
   const wantsCrouch = player.ctrlCrouch || player.toggleCrouch || player.slideTimer > 0;
@@ -4109,7 +4170,7 @@ function updatePlayerLocomotion(dt) {
     const weaponWeight = weapons?.activeDef?.moveSpeedMult || 1.0;
     const baseRun = (touchHud.joy.sprint ? 7.2 : 5.35) * weaponWeight;
     const waterMult = player.swimming ? 0.52 : player.inWater ? 0.64 : 1.0;
-    const moveSpeed = (player.downed ? 1.3 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun) * waterMult;
+    const moveSpeed = (player.downed ? 1.3 : player.fastRoping ? 1.4 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun) * waterMult;
 
     const mag = Math.hypot(fwdIn, latIn);
     moveInputMag = mag;
@@ -4126,9 +4187,13 @@ function updatePlayerLocomotion(dt) {
   }
 
   if (!player.grounded) {
-    const grav = player.parachute ? 3.2 : 12.8;
-    player.vel.y -= grav * dt;
-    if (player.parachute && player.vel.y < -5.8) player.vel.y = -5.8;
+    if (player.fastRoping) {
+      player.vel.y = -9.6;
+    } else {
+      const grav = player.parachute ? 3.2 : 12.8;
+      player.vel.y -= grav * dt;
+      if (player.parachute && player.vel.y < -5.8) player.vel.y = -5.8;
+    }
   }
 
   const res = world.collider.moveCharacter(player.pos, player.vel.x * dt, player.vel.z * dt, {
@@ -4182,6 +4247,10 @@ function updatePlayerLocomotion(dt) {
     player.pos.y = THREE.MathUtils.clamp(player.pos.y + player.vel.y * dt, res.groundY + 0.05, WATER_Y - 0.72);
     player.grounded = false;
     player.parachute = false;
+    if (player.fastRoping) {
+      player.fastRoping = false;
+      fastRopeFadeTimer = 0.4;
+    }
     if (Math.hypot(player.vel.x, player.vel.z) > 0.6 && Math.random() < dt * 4.5) {
       world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.65);
     }
@@ -4206,6 +4275,7 @@ function updatePlayerLocomotion(dt) {
     if (
       player.assistMode &&
       !player.parachute &&
+      !player.fastRoping &&
       !player.inWater &&
       player.vel.y < -11.5 &&
       player.pos.y - res.groundY > 5.5 &&
@@ -4218,18 +4288,27 @@ function updatePlayerLocomotion(dt) {
     if (player.pos.y <= res.groundY + 0.04) {
       landedImpactVy = Math.abs(player.vel.y);
       const wasParachute = player.parachute;
+      const wasFastRope = player.fastRoping;
       player.pos.y = res.groundY;
       player.vel.y = 0;
       player.grounded = true;
       player.parachute = false;
+      player.fastRoping = false;
       // V4.0 Anti-Stuck Landing Depenetration (prevents jumping over a low wall/fence & dropping into a dead-locked pocket!)
       world.collider.depenetrateCharacter(player.pos, player.crouch ? 1.15 : 1.68);
       weapons?.addJumpImpulse(-Math.min(3.4, 1.4 + landedImpactVy * 0.35));
       playerAvatar.applyLandingImpact(landedImpactVy);
       audio.playFootstep(player.inWater ? 'water' : player.surface, Math.min(8, 3.5 + landedImpactVy * 0.5));
       if (player.inWater) world.pond?.addRipple?.(player.pos.x, player.pos.z, 1.2);
-      // Realistic High-Altitude Fall Impact on Legs & HP (unparachuted drop > ~3.2m; parachute lands safely!)
-      if (!wasParachute && !player.inWater && landedImpactVy > 9.0) {
+      if (wasFastRope) {
+        player.fastRopeCombatWindow = 5.5;
+        fastRopeFadeTimer = 0.85;
+        vfx.spawnImpact(player.pos.clone(), new THREE.Vector3(0, 1, 0), 'stone', 0.85);
+        showNotice('索降触地 · 5.5s 突入破敌高光窗口已激活！', 1800);
+      }
+      // Realistic High-Altitude Fall Impact on Legs & HP (unparachuted drop > ~3.2m; parachute & fast-rope land safely!)
+      if (!wasParachute && !wasFastRope && !player.inWater && landedImpactVy > 9.0) {
+        player.fallDamageCount++;
         const fallDmg = Math.min(68, Math.round((landedImpactVy - 8.6) * 7.2));
         player.parts.legL = Math.max(15, player.parts.legL - fallDmg * 0.9);
         player.parts.legR = Math.max(15, player.parts.legR - fallDmg * 0.9);
@@ -4574,6 +4653,21 @@ function updateHUD(stats) {
     $('btnLaser').classList.toggle('active', weapons.laserEnabled);
   }
 
+  let dynamicExitAction = 'E 离车';
+  let dynamicTouchExit = '离车 E';
+  if (player.vehicle) {
+    const pv = player.vehicle;
+    const gY = world.collider.floorAt(pv.pos.x, pv.pos.z, pv.pos.y + 1.5, -2.0) ?? 0;
+    const aglV = pv.pos.y - gY;
+    if ((pv.type === 'heli' || pv.type === 'vtol') && aglV >= 3.5 && aglV <= 28.0) {
+      dynamicExitAction = 'E 索降';
+      dynamicTouchExit = '索降 E';
+    } else if (((pv.type === 'heli' || pv.type === 'vtol') && aglV > 28.0) || (pv.domain === 'space' && aglV > 12.0)) {
+      dynamicExitAction = 'E 跳伞';
+      dynamicTouchExit = '跳伞 E';
+    }
+  }
+
   if (isLocalDriver()) {
     const v = player.vehicle;
     const kmh = Math.round(v.speed * 3.6);
@@ -4582,7 +4676,7 @@ function updateHUD(stats) {
       ? `[损毁${v.blownTireCount > 0 ? `·爆胎×${v.blownTireCount}` : ''}${v.tailRotorBroken ? '·尾桨失效' : ''} · 按R纳米修复] `
       : '';
     setCachedText('hudWeaponName', `${v.spec.name}`);
-    setCachedText('hudWeaponMeta', `${dmgTag}乘员 ${occ}/${v.seats.length} · 海拔 ${Math.round(v.pos.y)}m · F1-F${v.seats.length}/C 换座 · Alt+P AI代驾 · E 离车`);
+    setCachedText('hudWeaponMeta', `${dmgTag}乘员 ${occ}/${v.seats.length} · 海拔 ${Math.round(v.pos.y)}m · F1-F${v.seats.length}/C 换座 · Alt+P AI代驾 · ${dynamicExitAction}`);
     setCachedHtml('hudAmmo', `${kmh} <span>km/h</span>`);
   } else if (isLocalTurretGunner()) {
     const turret = getLocalTurret();
@@ -4591,10 +4685,10 @@ function updateHUD(stats) {
     const navStr = director?.navWaypoint?.active ? `→ ${director.navWaypoint.label}` : (aiDrv ? 'AI 巡航中' : '驻停射击');
     const heatPct = Math.round((turret.heat || 0) * 100);
     setCachedText('hudWeaponName', `${turret.spec.name}`);
-    setCachedText('hudWeaponMeta', `${navStr} · ${turret.spec.caliber} · RMB稳镜 · F1主驾 · E离车`);
+    setCachedText('hudWeaponMeta', `${navStr} · ${turret.spec.caliber} · RMB稳镜 · F1主驾 · ${dynamicExitAction}`);
     setCachedHtml('hudAmmo', turret.overheated ? `过热 <span>泄压 ${heatPct}%</span>` : `∞ <span>热量 ${heatPct}%</span>`);
   } else {
-    const passTag = isLocalPassenger() ? `[乘员开火 · F1主驾 · E离车] ` : '';
+    const passTag = isLocalPassenger() ? `[乘员开火 · F1主驾 · ${dynamicExitAction}] ` : (player.fastRoping ? '[战术索降中 · 举枪自由开火] ' : '');
     setCachedText('hudWeaponName', def.category === 'THROWABLE' ? `${th.name} · 战术投掷` : def.name);
     if (def.category === 'MELEE') {
       setCachedText('hudWeaponMeta', `${passTag}近战 · 左轻挥55 / 右背刺210 · 1.24×移速 · F转刀`);
@@ -4700,6 +4794,11 @@ function updateHUD(stats) {
     touchHud.setThrowbackPrompt(Boolean(nearThrowback), nearThrowback ? nearThrowback.grenade.fuse : 0);
     const holdingFrag = !isLocalDriver() && !uiPaused && def.category === 'THROWABLE' && th?.id === 'frag' && (weapons.throwableCounts.frag || 0) > 0;
     touchHud.setCookPrompt(holdingFrag || weapons.throwCookingLive, weapons.throwCookingLive ? weapons.throwCookFuse : 0);
+    if (player.vehicle) {
+      touchHud.setExitLabel(dynamicTouchExit);
+    } else {
+      touchHud.setExitLabel('交互 E');
+    }
     if (isLocalDriver() && player.vehicle) {
       const v = player.vehicle;
       const dmg = v.hp < v.maxHp || (v.blownTireCount || 0) > 0 || Boolean(v.tailRotorBroken);
@@ -5378,9 +5477,28 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.4)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.5)
   window.__SDZGTA__ = {
-    version: '5.4.0',
+    version: '5.5.0',
+    triggerDemoSkids: (count = 6) => {
+      const v = player.vehicle || vehicles.vehicles[0];
+      const basePos = v ? v.pos.clone() : player.pos.clone();
+      const baseYaw = v ? v.yaw : player.yaw;
+      const fx = -Math.sin(baseYaw), fz = -Math.cos(baseYaw);
+      const rx = Math.cos(baseYaw), rz = -Math.sin(baseYaw);
+      const gy = world.collider.floorAt(basePos.x, basePos.z, basePos.y + 1.5, -2.0) ?? basePos.y;
+      const n = Math.max(2, Math.min(20, Number(count) || 6));
+      for (let i = 0; i < n; i++) {
+        const yawStep = baseYaw + i * 0.085;
+        const cx = basePos.x + fx * (2.6 + i * 0.85) + rx * (i * i * 0.06);
+        const cz = basePos.z + fz * (2.6 + i * 0.85) + rz * (i * i * 0.06);
+        for (const side of [-0.88, 0.88]) {
+          vfx.spawnTireSkid({ x: cx + rx * side, y: gy, z: cz + rz * side }, yawStep, 1.9, 7.6);
+        }
+      }
+      vfx.update(0.016, world.collider, audio);
+      return { skidDecals: vfx.skidDecalCount, decalsCount: vfx.decals.count };
+    },
     getHighlightAlbumCount: () => highlightAlbum.length,
     exportContactSheetDataUrl: () => exportContactSheetPng(false),
     clearHighlightAlbum: () => {
@@ -5546,25 +5664,45 @@ async function boot() {
       activeHighlightStamp = null;
       pendingHighlightSnapshot = false;
       pendingStunSnapshot = false;
+      if (player.vehicle) exitVehicle(false);
+      player.fastRoping = false;
+      player.fastRopeCombatWindow = 0;
+      player.fallDamageCount = 0;
+      fastRopeFadeTimer = 0;
+      fastRopeMesh.visible = false;
+      if (director) {
+        director.clearNavWaypoint?.();
+        if (director.bots) {
+          for (const b of director.bots) b.qaHold = false;
+        }
+        if (vehicles?.vehicles && director.disembarkSquadmates) {
+          for (const vv of vehicles.vehicles) director.disembarkSquadmates(vv, vehicles, world.collider);
+        }
+      }
       if (vehicles?.vehicles) {
+        const keepCount = vehicles.defaultFleetCount || 14;
+        while (vehicles.vehicles.length > keepCount) {
+          const extra = vehicles.vehicles.pop();
+          if (extra?.group) scene.remove(extra.group);
+        }
         for (const vv of vehicles.vehicles) {
           if (vv.hp < vv.maxHp || vv.blownTireCount > 0 || vv.tailRotorBroken) {
             vv.repairCd = 0;
             vehicles.repairVehicle(vv, null);
           }
-        }
-        const firstSuv = vehicles.vehicles[0];
-        if (firstSuv && firstSuv.type === 'suv') {
-          const home = siteToWorld(123.5, 362.0, 0.12);
-          firstSuv.pos.copy(home);
-          firstSuv.yaw = Math.PI;
-          firstSuv.pitch = 0;
-          firstSuv.roll = 0;
-          firstSuv.speed = 0;
-          firstSuv.vel.set(0, 0, 0);
-          firstSuv.aiDriveInput = null;
-          firstSuv.group.position.copy(home);
-          firstSuv.group.rotation.set(0, Math.PI, 0, 'YXZ');
+          if (vv.homePos) {
+            vv.pos.copy(vv.homePos);
+            vv.yaw = vv.homeYaw ?? 0;
+            vv.pitch = 0;
+            vv.roll = 0;
+            vv.speed = 0;
+            vv.vy = 0;
+            vv.vel.set(0, 0, 0);
+            vv.aiDriveInput = null;
+            vv._settledFrames = 0;
+            vv.group.position.copy(vv.homePos);
+            vv.group.rotation.set(0, vv.yaw, 0, 'YXZ');
+          }
         }
       }
       if (vfx) {
@@ -5592,12 +5730,6 @@ async function boot() {
           }
         }
         weapons.grenades.length = 0;
-      }
-      if (director) {
-        director.clearNavWaypoint?.();
-        if (vehicles?.vehicles && director.disembarkSquadmates) {
-          for (const vv of vehicles.vehicles) director.disembarkSquadmates(vv, vehicles, world.collider);
-        }
       }
     },
     setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
@@ -5632,7 +5764,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.4.0',
+      version: '5.5.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -5797,6 +5929,8 @@ async function boot() {
       player.vel.set(0, 0, 0);
       player.grounded = true;
       player.parachute = false;
+      player.fastRoping = false;
+      fastRopeMesh.visible = false;
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, false);
     },
@@ -5808,8 +5942,14 @@ async function boot() {
       player.vel.set(0, 0, 0);
       player.grounded = true;
       player.parachute = false;
+      player.fastRoping = false;
+      fastRopeMesh.visible = false;
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, false);
+    },
+    setLook: (yaw, pitch) => {
+      if (typeof yaw === 'number') player.yaw = yaw;
+      if (typeof pitch === 'number') player.pitch = THREE.MathUtils.clamp(pitch, -1.44, 1.44);
     },
     setView: ({ firstPerson, _internalDebug3P, ads, weaponId, orbitYaw, camDist, crouch } = {}) => {
       if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
@@ -5906,7 +6046,15 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.4.0',
+      version: '5.5.0',
+      fastRoping: player.fastRoping,
+      fastRopeDrops: player.fastRopeDrops || 0,
+      fallDamageCount: player.fallDamageCount || 0,
+      skidMarks: vfx.skidDecalCount || 0,
+      vehSkidMarks: vehicles.skidMarksSpawned || 0,
+      boostBursts: vehicles.boostBursts || 0,
+      glassShatters: vfx.glassShatterCount || 0,
+      doorSplinters: vfx.doorSplinterCount || 0,
       wallbangShots: weapons.wallbangShots || 0,
       albumFrames: highlightAlbum.length,
       tiresBlown: vehicles.tiresBlown || 0,

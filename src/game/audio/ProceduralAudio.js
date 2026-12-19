@@ -35,6 +35,11 @@ export class ProceduralAudio {
     this.tireBlowoutCount = 0;
     this.rotorFailureCount = 0;
     this.highlightChimeCount = 0;
+    this.glassShatterCount = 0;
+    this.doorSplinterCount = 0;
+    this.fastRopeCount = 0;
+    this.tireScreechCount = 0;
+    this._lastScreechAt = 0;
     this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
@@ -1275,6 +1280,136 @@ export class ProceduralAudio {
     }
   }
 
+  /**
+   * V5.5 玻璃击碎高音晶簇裂响（带通高噪 + 3 段错落晶振泛音）
+   */
+  playGlassShatter(distance = 4) {
+    this.glassShatterCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.10, 1 - Math.max(0, distance) / 52);
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3200, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.38 * atten, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      src.connect(hp).connect(g);
+      this._route(g, 0.26);
+      src.start(t);
+      src.stop(t + 0.24);
+    }
+    const chimes = [[2850, 0.0, 0.14], [3620, 0.028, 0.12], [4480, 0.062, 0.09]];
+    for (const [freq, delay, amp] of chimes) {
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(freq, t + delay);
+      o.frequency.exponentialRampToValueAtTime(freq * 0.72, t + delay + 0.11);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(amp * atten, t + delay);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.12);
+      o.connect(og);
+      this._route(og, 0.22);
+      o.start(t + delay);
+      o.stop(t + delay + 0.13);
+    }
+  }
+
+  /**
+   * V5.5 木门/隔断击穿裂木闷响
+   */
+  playDoorSplinter(distance = 4) {
+    this.doorSplinterCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.10, 1 - Math.max(0, distance) / 48);
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(860, t);
+      bp.frequency.exponentialRampToValueAtTime(340, t + 0.14);
+      bp.Q.value = 1.6;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.42 * atten, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      src.connect(bp).connect(g);
+      this._route(g, 0.22);
+      src.start(t);
+      src.stop(t + 0.18);
+    }
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(86, t + 0.11);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.28 * atten, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(og);
+    this._route(og, 0.18);
+    o.start(t);
+    o.stop(t + 0.13);
+  }
+
+  /**
+   * V5.5 低空直升机战术索降尼龙绳索摩擦呼啸音
+   */
+  playFastRope(distance = 0) {
+    this.fastRopeCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.15, 1 - Math.max(0, distance) / 40);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1120, t);
+    bp.frequency.exponentialRampToValueAtTime(640, t + 0.52);
+    bp.Q.value = 2.4;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.26 * atten, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
+    src.connect(bp).connect(g);
+    this._route(g, 0.18);
+    src.start(t);
+    src.stop(t + 0.60);
+  }
+
+  /**
+   * V5.5 地面载具高速漂移轮胎尖啸（节流 240ms 防叠加破音）
+   */
+  playTireScreech(distance = 2) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastScreechAt < 240) return;
+    this._lastScreechAt = now;
+    this.tireScreechCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.10, 1 - Math.max(0, distance) / 45);
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1240, t);
+    o.frequency.exponentialRampToValueAtTime(980, t + 0.19);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1180, t);
+    bp.Q.value = 5.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.14 * atten, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+    o.connect(bp).connect(g);
+    this._route(g, 0.20);
+    o.start(t);
+    o.stop(t + 0.23);
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -1294,6 +1429,10 @@ export class ProceduralAudio {
       tireBlowoutCount: this.tireBlowoutCount,
       rotorFailureCount: this.rotorFailureCount,
       highlightChimeCount: this.highlightChimeCount,
+      glassShatterCount: this.glassShatterCount,
+      doorSplinterCount: this.doorSplinterCount,
+      fastRopeCount: this.fastRopeCount,
+      tireScreechCount: this.tireScreechCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

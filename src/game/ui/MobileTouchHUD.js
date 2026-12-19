@@ -99,7 +99,14 @@ export class MobileTouchHUD {
     this.throwbackBtn = this.root.querySelector('#touchThrowbackBtn');
     this.cookBtn = this.root.querySelector('#touchCookBtn');
     this.vehRepairBtn = this.root.querySelector('#touchVehRepair');
-    this._cache = { tbKey: '', cookKey: '', repKey: '' };
+    this._cache = { tbKey: '', cookKey: '', repKey: '', exitLbl: '' };
+  }
+
+  setExitLabel(text) {
+    if (!this.interactBtn || !text) return;
+    if (this._cache.exitLbl === text) return;
+    this._cache.exitLbl = text;
+    this.interactBtn.textContent = text;
   }
 
   setThrowbackPrompt(visible, fuseSec = 0) {
@@ -160,6 +167,7 @@ export class MobileTouchHUD {
     this.interactBtn.textContent = inVeh
       ? (domain === 'space' ? '跳伞 E' : '离车 E')
       : '交互 E';
+    this._cache.exitLbl = this.interactBtn.textContent;
     if (this.seatOrSubBtn) {
       this.seatOrSubBtn.textContent = inVeh ? '换座 C' : '武备/切刀';
       this.seatOrSubBtn.dataset.tap = inVeh ? 'switchSeat' : 'cycleSub';

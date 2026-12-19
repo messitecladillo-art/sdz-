@@ -453,6 +453,7 @@ function atXZ(face, x, z) {
 function inferSurfaceRole(name, matName) {
   const s = `${name} ${matName}`;
   if (/玻璃|glass|@/i.test(s)) return 'glass';
+  if (/门|door|414D53/i.test(s)) return 'door';
   if (/砚池|375845|water/i.test(s)) return 'water';
   if (/草|grass|turf|笔架山|林下/i.test(s)) return 'grass';
   if (/木|wood|timber|oak|cherry|桌|椅/i.test(s)) return 'wood';

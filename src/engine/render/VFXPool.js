@@ -5,6 +5,7 @@ const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _xAxis = new THREE.Vector3(1, 0, 0);
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _dir = new THREE.Vector3();
 const _col = new THREE.Color();
@@ -126,7 +127,7 @@ export class VFXPool {
       polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     });
-    this.decals = new THREE.InstancedMesh(decalGeo, decalMat, 128);
+    this.decals = new THREE.InstancedMesh(decalGeo, decalMat, 192);
     this.decals.frustumCulled = false;
     this.decals.count = 0;
     this.decalItems = [];
@@ -199,6 +200,9 @@ export class VFXPool {
     this.flashTimer = 0;
     this.smokeDispersals = 0;
     this.smokeCarveHits = 0;
+    this.glassShatterCount = 0;
+    this.doorSplinterCount = 0;
+    this.skidDecalCount = 0;
 
     // V3.7+V5.2 Zero-Stutter Pre-Allocation + Idle Pool Visibility Culling (0 DC & 0 scene traversal when count=0!)
     const initM = new THREE.Matrix4();
@@ -267,17 +271,20 @@ export class VFXPool {
   }
 
   /**
-   * 墙面/石柱/地板持久化弹孔贴花（单 Draw Call 128 槽环形缓冲，自动跳过水面）
+   * 墙面/石柱/地板持久化弹孔贴花（单 Draw Call 192 槽环形缓冲，自动跳过水面，支持玻璃星芒与木门破痕）
    */
   spawnBulletDecal(pos, normal, role = 'stone', caliberScale = 1.0) {
     if (!normal || role === 'water') return;
-    if (this.decalItems.length >= 128) this.decalItems.shift();
+    if (this.decalItems.length >= 192) this.decalItems.shift();
     _dir.copy(normal).normalize();
     _quat.setFromUnitVectors(_zAxis, _dir);
     _spinQuat.setFromAxisAngle(_zAxis, Math.random() * Math.PI * 2);
     _quat.multiply(_spinQuat);
-    const s = (0.78 + Math.random() * 0.42) * caliberScale;
+    const roleMul = role === 'glass' ? 1.42 : role === 'door' ? 1.15 : 1.0;
+    const s = (0.78 + Math.random() * 0.42) * caliberScale * roleMul;
     const color =
+      role === 'glass' ? 0xd9f6ff :
+      role === 'door' ? 0xb5865a :
       role === 'metal' || role === 'armor' ? 0xd9dee4 :
       role === 'wood' ? 0xcbb092 :
       role === 'grass' ? 0x6c6048 : 0xffffff;
@@ -288,6 +295,25 @@ export class VFXPool {
     );
     this.decalItems.push({ matrix: m, color });
     this.decalDirty = true;
+  }
+
+  /**
+   * V5.5 零额外 Draw Call 地面漂移轮胎印（复用 decals 单 DC 环形缓冲！）
+   */
+  spawnTireSkid(pos, yaw = 0, widthScale = 1.85, lenScale = 7.4) {
+    if (!pos) return;
+    if (this.decalItems.length >= 192) this.decalItems.shift();
+    _quat.setFromAxisAngle(_up, yaw);
+    _spinQuat.setFromAxisAngle(_xAxis, -Math.PI / 2);
+    _quat.multiply(_spinQuat);
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(pos.x, pos.y + 0.015, pos.z),
+      _quat.clone(),
+      new THREE.Vector3(widthScale, lenScale, 1)
+    );
+    this.decalItems.push({ matrix: m, color: 0x1e1d1b });
+    this.decalDirty = true;
+    this.skidDecalCount++;
   }
 
   spawnTracer(from, to, colorHex = 0xffe49e) {
@@ -304,6 +330,40 @@ export class VFXPool {
   spawnImpact(pos, normal, role = 'stone', decalScale = 1.0) {
     if (role !== 'shield' && role !== 'armor' && role !== 'water') {
       this.spawnBulletDecal(pos, normal, role, decalScale);
+    }
+    if (role === 'glass') {
+      this.glassShatterCount++;
+      for (let i = 0; i < 16; i++) {
+        if (this.sparkItems.length >= 288) this.sparkItems.shift();
+        this.sparkItems.push({
+          x: pos.x, y: pos.y, z: pos.z,
+          vx: normal.x * (2.6 + Math.random() * 2.2) + (Math.random() - 0.5) * 4.8,
+          vy: Math.max(1.1, normal.y * 3.4 + 1.2 + Math.random() * 3.1),
+          vz: normal.z * (2.6 + Math.random() * 2.2) + (Math.random() - 0.5) * 4.8,
+          scale: 0.72 + Math.random() * 0.85,
+          color: i % 3 === 0 ? 0xffffff : i % 2 === 0 ? 0xe2faff : 0x99f0ff,
+          life: 0.42 + Math.random() * 0.34,
+          maxLife: 0.76,
+        });
+      }
+      return;
+    }
+    if (role === 'door') {
+      this.doorSplinterCount++;
+      for (let i = 0; i < 11; i++) {
+        if (this.sparkItems.length >= 288) this.sparkItems.shift();
+        this.sparkItems.push({
+          x: pos.x, y: pos.y, z: pos.z,
+          vx: normal.x * (2.8 + Math.random() * 1.8) + (Math.random() - 0.5) * 3.8,
+          vy: Math.max(1.0, normal.y * 3.2 + 0.8 + Math.random() * 2.6),
+          vz: normal.z * (2.8 + Math.random() * 1.8) + (Math.random() - 0.5) * 3.8,
+          scale: 0.85 + Math.random() * 0.9,
+          color: i % 3 === 0 ? 0xc79a66 : i % 2 === 0 ? 0x9c6b3f : 0x6e4726,
+          life: 0.40 + Math.random() * 0.30,
+          maxLife: 0.70,
+        });
+      }
+      return;
     }
     const color =
       role === 'water' ? 0xcceeff :

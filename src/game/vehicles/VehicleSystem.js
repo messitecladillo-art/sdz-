@@ -1188,6 +1188,8 @@ export class VehicleSystem {
     this.tiresBlown = 0;
     this.tailRotorsBroken = 0;
     this.repairsCompleted = 0;
+    this.skidMarksSpawned = 0;
+    this.boostBursts = 0;
 
     // Single permanent shared headlight SpotLight (intensity=0 when off -> 0 shader recompiles, -80% SpotLight ALU!)
     this.sharedHeadlight = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.28, 0.55, 1.4);
@@ -1594,6 +1596,7 @@ export class VehicleSystem {
     this.spawn('vtol', siteToWorld(192.0, 198.0, 0.15), 0);
     // 4. Space: 田径场北端天梭 SSTO 空天穿梭机
     this.spawn('shuttle', siteToWorld(192.0, 102.0, 0.18), 0);
+    this.defaultFleetCount = this.vehicles.length;
   }
 
   spawn(type, worldPos, yaw = 0) {
@@ -1643,6 +1646,8 @@ export class VehicleSystem {
       refs,
       turrets,
       pos,
+      homePos: pos.clone(),
+      homeYaw: yaw,
       vel: new THREE.Vector3(),
       yaw,
       pitch: 0,
@@ -1663,6 +1668,9 @@ export class VehicleSystem {
       repairCd: 0,
       damageSmokeAcc: 0,
       rimSparkAcc: 0,
+      skidAcc: 0,
+      skidSmokeStep: 0,
+      boostSparkAcc: 0,
       _lastGroundY: pos.y,
       driverId: null,
       seats: new Array(spec.seats.length).fill(null),
@@ -2068,7 +2076,7 @@ export class VehicleSystem {
     v.headlightsOn = !v.headlightsOn;
   }
 
-  update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null, camera = null) {
+  update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null, camera = null, onVehicleDrift = null) {
     const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
     let hasFrustum = false;
     if (camera?.projectionMatrix && camera?.matrixWorldInverse) {
@@ -2311,6 +2319,70 @@ export class VehicleSystem {
               const wz = v.pos.z - wl.x * sy + wl.z * cy;
               this.vfx?.spawnFuseSpark?.({ x: wx, y: v.pos.y + 0.10, z: wz }, 0xff9d2e, 2, 0.78);
             }
+          }
+        }
+
+        // V5.5 Ground Drift Rear Tire-Skid Marks (0 extra DC via VFXPool.decals!) + Tire Smoke + Screech
+        const isDrifting =
+          v.grounded &&
+          Math.abs(v.speed) > 7.2 &&
+          ((isControlled && effectiveInput.handbrake) || Math.abs(steer) > 0.65);
+        if (isDrifting) {
+          v.skidAcc = (v.skidAcc || 0) + dt;
+          if (v.skidAcc >= 0.055) {
+            v.skidAcc = 0;
+            const cyS = Math.cos(v.yaw);
+            const syS = Math.sin(v.yaw);
+            const rearWheels = v.refs?.wheelLocals?.length
+              ? v.refs.wheelLocals.filter((wl) => wl && wl.z > 0)
+              : [];
+            const targets = rearWheels.length >= 2
+              ? rearWheels
+              : [{ x: -0.92, z: 1.42 }, { x: 0.92, z: 1.42 }];
+            for (let rwi = 0; rwi < targets.length; rwi++) {
+              const rw = targets[rwi];
+              const wx = v.pos.x + rw.x * cyS + rw.z * syS;
+              const wz = v.pos.z - rw.x * syS + rw.z * cyS;
+              this.vfx?.spawnTireSkid?.({ x: wx, y: v.pos.y, z: wz }, v.yaw, 1.85, 7.4);
+              this.skidMarksSpawned++;
+            }
+            v.skidSmokeStep = ((v.skidSmokeStep || 0) + 1) % 3;
+            if (v.skidSmokeStep === 0 && this.vfx?.smokeItems) {
+              const rw = targets[0];
+              const wx = v.pos.x + rw.x * cyS + rw.z * syS;
+              const wz = v.pos.z - rw.x * syS + rw.z * cyS;
+              if (this.vfx.smokeItems.length >= 64) this.vfx.smokeItems.shift();
+              this.vfx.smokeItems.push({
+                x: wx,
+                y: v.pos.y + 0.32,
+                z: wz,
+                baseRadius: 0.56 + Math.random() * 0.24,
+                color: 0xd8dce0,
+                life: 0.85,
+                maxLife: 0.85,
+                spin: (Math.random() - 0.5) * 1.4,
+                phase: Math.random() * 6.28,
+                isBlastSmoke: true,
+              });
+            }
+            if (typeof onVehicleDrift === 'function') onVehicleDrift(v);
+          }
+        }
+
+        // V5.5 Nitro / Shift Boost Exhaust Afterburner Sparks from rear tailpipes
+        if (isControlled && effectiveInput.boost && throttle > 0.2 && Math.abs(v.speed) > 2.2) {
+          v.boostSparkAcc = (v.boostSparkAcc || 0) + dt;
+          if (v.boostSparkAcc >= 0.05) {
+            v.boostSparkAcc = 0;
+            const cyB = Math.cos(v.yaw);
+            const syB = Math.sin(v.yaw);
+            const tailZ = (VEHICLE_BOUNDS[v.type]?.hz || 2.35) + 0.08;
+            for (const sideX of [-0.52, 0.52]) {
+              const ex = v.pos.x + sideX * cyB + tailZ * syB;
+              const ez = v.pos.z - sideX * syB + tailZ * cyB;
+              this.vfx?.spawnFuseSpark?.({ x: ex, y: v.pos.y + 0.34, z: ez }, sideX < 0 ? 0x62eeff : 0xff9d3a, 2, 0.88);
+            }
+            this.boostBursts++;
           }
         }
       } else if (v.domain === 'water') {

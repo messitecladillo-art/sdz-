@@ -1289,6 +1289,7 @@ export class TacticalAvatar {
     const near = distSq < 26 * 26;
     if (this._detailNear === near) return;
     this._detailNear = near;
+    if (this.shadowDisc) this.shadowDisc.visible = near;
     if (this._microMeshes && this._microMeshes.length) {
       for (let i = 0; i < this._microMeshes.length; i++) {
         this._microMeshes[i].visible = near;

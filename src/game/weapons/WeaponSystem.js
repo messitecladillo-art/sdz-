@@ -701,6 +701,8 @@ export class WeaponSystem {
     if (wHit) {
       this.vfx?.spawnImpact(wHit.point, wHit.normal, wHit.role, 0.9);
       this.audio?.playMeleeSwing?.(heavy, wHit.role);
+      if (wHit.role === 'glass') this.audio?.playGlassShatter?.(0.8);
+      else if (wHit.role === 'door') this.audio?.playDoorSplinter?.(0.8);
       return { hit: true, kind: 'world', heavy, role: wHit.role };
     }
 
@@ -1820,8 +1822,13 @@ export class WeaponSystem {
         const decalScale = p.weaponId === 'awm' ? 1.45 : p.weaponId === 's12k' ? 0.72 : 1.0;
         this.vfx?.spawnTracer(_orig, worldHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         this.vfx?.spawnImpact(worldHit.point, worldHit.normal, worldHit.role, decalScale);
+        if (worldHit.role === 'glass' || worldHit.role === 'door') {
+          const distHit = this.camera ? worldHit.point.distanceTo(this.camera.position) : 6;
+          if (worldHit.role === 'glass') this.audio?.playGlassShatter?.(distHit);
+          else this.audio?.playDoorSplinter?.(distHit);
+        }
 
-        // V5.4 CS2 Thin-Cover Bullet Penetration (Wallbang through two-sided doors/partitions; rejects floors & thick shells!)
+        // V5.4+V5.5 CS2 Thin-Cover Bullet Penetration (Wallbang through two-sided doors/partitions & all firearms shatter thin glass!)
         let didWallbang = false;
         if (!p.penetrated && worldHit.role !== 'water' && Math.abs(worldHit.normal.y) < 0.72) {
           const wid = String(p.weaponId || '');
@@ -1836,6 +1843,10 @@ export class WeaponSystem {
           } else if ((wid === 'mp5k' || wid === 'qsz92') && (worldHit.role === 'wood' || worldHit.role === 'door' || worldHit.role === 'glass')) {
             maxThick = 0.24;
             dmgScale = 0.48;
+          }
+          if (worldHit.role === 'glass') {
+            maxThick = Math.max(maxThick, 0.28);
+            dmgScale = Math.max(dmgScale, 0.82);
           }
           if (maxThick > 0) {
             const probeDist = maxThick + 0.06;

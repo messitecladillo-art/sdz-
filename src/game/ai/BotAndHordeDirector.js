@@ -1203,15 +1203,23 @@ export class BotAndHordeDirector {
       if (b.qaHold) {
         b.avatar.root.position.copy(b.pos);
         b.avatar.root.rotation.y = b.yaw;
-        b.avatar.root.visible = true;
-        b.avatar.updateAnimation(dt, {
-          speed: 0,
-          crouch: b.crouch,
-          pitch: b.pitch,
-          collider: this.collider,
-          nearCamera: true,
-          voiceLevel: botVoiceLevel,
-        });
+        let qVis = true;
+        if (hasFrustum && localPlayer && b.pos.distanceToSquared(localPlayer.pos) >= 20.25) {
+          _botSphere.center.set(b.pos.x, b.pos.y + 0.95, b.pos.z);
+          _botSphere.radius = 2.05;
+          qVis = _frustum.intersectsSphere(_botSphere);
+        }
+        b.avatar.root.visible = qVis;
+        if (qVis) {
+          b.avatar.updateAnimation(dt, {
+            speed: 0,
+            crouch: b.crouch,
+            pitch: b.pitch,
+            collider: this.collider,
+            nearCamera: true,
+            voiceLevel: botVoiceLevel,
+          });
+        }
         continue;
       }
 
@@ -1233,7 +1241,13 @@ export class BotAndHordeDirector {
           b.avatar.root.position.copy(b.pos);
           b.avatar.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
           const d2v = localPlayer ? b.pos.distanceToSquared(localPlayer.pos) : 0;
-          b.avatar.root.visible = d2v < 180 * 180;
+          let seatVis = d2v < 180 * 180;
+          if (seatVis && hasFrustum && d2v >= 36) {
+            _botSphere.center.set(b.pos.x, b.pos.y + 0.95, b.pos.z);
+            _botSphere.radius = 2.2;
+            seatVis = _frustum.intersectsSphere(_botSphere);
+          }
+          b.avatar.root.visible = seatVis;
           if (b.avatar.root.visible) {
             b.avatar.setShadowCasting(d2v < 45 * 45);
             b.avatar.setDetailDistance?.(d2v);
@@ -1728,12 +1742,12 @@ export class BotAndHordeDirector {
       const distSq = localPlayer ? b.pos.distanceToSquared(localPlayer.pos) : 0;
       const inRange = !localPlayer || b.role === 'juggernaut' || distSq < 165 * 165;
       let inView = true;
-      if (inRange && hasFrustum && distSq >= 144) {
+      if (inRange && hasFrustum && distSq >= 20.25) {
         _botSphere.center.set(b.pos.x, b.pos.y + 0.95, b.pos.z);
-        _botSphere.radius = b.role === 'juggernaut' ? 2.6 : 1.85;
+        _botSphere.radius = b.role === 'juggernaut' ? 2.6 : 2.05;
         inView = _frustum.intersectsSphere(_botSphere);
       }
-      const botVisible = inRange && (distSq < 144 || inView);
+      const botVisible = inRange && (distSq < 20.25 || inView);
       b.avatar.root.visible = botVisible;
       if (botVisible) {
         b.avatar.setShadowCasting(distSq < 45 * 45);

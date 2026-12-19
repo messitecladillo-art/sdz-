@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.4.0', `Expected server version 5.4.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.5.0', `Expected server version 5.5.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.4.0', `Server /api/health must report version 5.4.0 (got ${health52.version})`);
+      assert.equal(health52.version, '5.5.0', `Server /api/health must report version 5.5.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1688,8 +1688,100 @@ async function run() {
     }
   })();
 
+  // 19. V5.5 Glass-Shatter & Door-Breach Ballistics + Zero-DC Tire Skid Decals & Boost Afterburners + Fast-Rope & Mobile 844x390 Polish
+  check('V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish', () => {
+    // 19a. CampusCollider door & glass surface classification
+    const col55 = new CampusCollider();
+    const doorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 2.2, 1.2),
+      new THREE.MeshBasicMaterial({ name: '414D53_wood_door' })
+    );
+    doorMesh.name = 'classroom_door_013';
+    doorMesh.position.set(0.07, 1.1, 0);
+    doorMesh.updateMatrixWorld(true);
+    const glassMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.10, 1.8, 1.6),
+      new THREE.MeshBasicMaterial({ name: 'campus_window_glass' })
+    );
+    glassMesh.name = 'corridor_glass_pane';
+    glassMesh.position.set(4.05, 1.2, 0);
+    glassMesh.updateMatrixWorld(true);
+    col55._ingestMesh(doorMesh, doorMesh.name, true);
+    col55._ingestMesh(glassMesh, glassMesh.name, true);
+    const hit55 = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+    const dHit = col55.raycastWorld(new THREE.Vector3(-2, 1.1, 0), new THREE.Vector3(1, 0, 0), 4, hit55);
+    assert.ok(dHit && dHit.role === 'door', `Expected door surface role, got ${dHit?.role}`);
+    const gHit = col55.raycastWorld(new THREE.Vector3(2, 1.2, 0), new THREE.Vector3(1, 0, 0), 4, hit55);
+    assert.ok(gHit && gHit.role === 'glass', `Expected glass surface role, got ${gHit?.role}`);
+
+    // 19b. VFXPool glass shatter, door splinters & 192-slot zero-DC tire skid decals
+    const sc55 = new THREE.Scene();
+    const cam55 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const vfx55 = new VFXPool(sc55);
+    const aud55 = new ProceduralAudio();
+    assert.equal(vfx55.decals.instanceMatrix.count, 192, 'VFXPool.decals ring buffer must hold 192 slots');
+    vfx55.spawnImpact(new THREE.Vector3(0, 1.2, 0), new THREE.Vector3(-1, 0, 0), 'glass', 1.0);
+    assert.equal(vfx55.glassShatterCount, 1, 'Glass impact must increment glassShatterCount');
+    assert.ok(vfx55.sparkItems.length >= 16, `Glass impact must spawn 16 cyan-ice shards (got ${vfx55.sparkItems.length})`);
+    vfx55.spawnImpact(new THREE.Vector3(1, 1.2, 0), new THREE.Vector3(-1, 0, 0), 'door', 1.0);
+    assert.equal(vfx55.doorSplinterCount, 1, 'Door impact must increment doorSplinterCount');
+    assert.ok(vfx55.sparkItems.length >= 27, 'Door impact must add 11 wood/lacquer splinters');
+    vfx55.spawnTireSkid(new THREE.Vector3(2, 0, 2), 0.35, 1.85, 7.4);
+    assert.equal(vfx55.skidDecalCount, 1, 'spawnTireSkid must increment skidDecalCount');
+    vfx55.update(0.016, col55, aud55);
+    assert.equal(vfx55.decals.count, 3, 'Bullet decals & tire skids must share single 1-DC InstancedMesh');
+
+    // 19c. ProceduralAudio V5.5 acoustic hooks & diagnostics
+    aud55.playGlassShatter(3);
+    aud55.playDoorSplinter(3);
+    aud55.playFastRope(0);
+    aud55.playTireScreech(2);
+    const diag55 = aud55.getAcousticDiagnostics();
+    assert.ok(
+      diag55.glassShatterCount >= 1 && diag55.doorSplinterCount >= 1 && diag55.fastRopeCount >= 1 && diag55.tireScreechCount >= 1,
+      `Acoustic diagnostics must track all 4 V5.5 sound counters (${JSON.stringify(diag55)})`
+    );
+
+    // 19d. All firearms (including S12K) shatter & penetrate thin glass panes with audio + shards
+    const w55 = new WeaponSystem(sc55, cam55, col55, vfx55, aud55, null);
+    const beforeGlassAud = aud55.glassShatterCount;
+    const beforeGlassVfx = vfx55.glassShatterCount;
+    w55.projectiles.push({
+      ownerId: 'local', team: 'alpha', weaponId: 's12k', damage: 24, headMult: 1.4,
+      gravity: 0, pos: new THREE.Vector3(2.8, 1.2, 0), vel: new THREE.Vector3(100, 0, 0), life: 1.5,
+    });
+    w55.update(0.03, [], null, null, null, null);
+    assert.equal(w55.wallbangShots, 1, 'S12K pellet must shatter & penetrate 0.10m thin glass');
+    assert.equal(w55.projectiles.length, 1, 'Glass-penetrating round must continue flying beyond glass');
+    assert.ok(aud55.glassShatterCount > beforeGlassAud && vfx55.glassShatterCount > beforeGlassVfx, 'Glass hit must fire shatter VFX & audio');
+
+    // 19e. Ground Vehicle Drift Tire-Skid Marks, Tire Smoke, Screech Callback & Shift Boost Afterburner Sparks
+    const veh55 = new VehicleSystem(sc55, collider, null, vfx55);
+    const driftSuv = veh55.spawn('suv', new THREE.Vector3(-24, -0.4, 214), Math.PI * 0.5);
+    driftSuv.speed = 14.5;
+    driftSuv.grounded = true;
+    let driftCbHits = 0;
+    for (let s = 0; s < 10; s++) {
+      driftSuv.speed = 14.0;
+      veh55.update(0.03, driftSuv, { forward: 1, backward: 0, left: 1, right: 0, handbrake: true, boost: true }, driftSuv.pos, [], null, null, () => { driftCbHits++; });
+    }
+    assert.ok(veh55.skidMarksSpawned >= 4, `Drifting SUV must stamp rear tire skid marks (got ${veh55.skidMarksSpawned})`);
+    assert.ok(driftCbHits >= 2, `Drifting SUV must trigger onVehicleDrift callback (got ${driftCbHits})`);
+    assert.ok(veh55.boostBursts >= 2, `Shift-boosting SUV must emit tailpipe afterburner sparks (got ${veh55.boostBursts})`);
+    assert.ok(vfx55.smokeItems.some((sm) => sm.isBlastSmoke), 'Drifting SUV must emit white rubber tire smoke wisps');
+
+    // 19f. Static Guards: Fast-Rope, Mobile Exit Label, 844x390 CSS & Zero shadowBlur
+    const touchSrc55 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
+    const html55 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const mainSrc55 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(touchSrc55.includes('setExitLabel('), 'MobileTouchHUD must expose setExitLabel');
+    assert.ok(html55.includes('body.touch-mode .touch-veh-right') && html55.includes('body.touch-mode .touch-alert-bar'), 'index.html must include V5.5 844x390 zero-overlap touch-mode rules');
+    assert.ok(mainSrc55.includes('deployFastRopeLine') && mainSrc55.includes('索降突入'), 'main.js must wire 3D fast-rope insertion & 索降突入 highlight');
+    assert.ok(!/\.shadowBlur\s*=/.test(mainSrc55), 'main.js must remain 100% shadowBlur-free in V5.5');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.4 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

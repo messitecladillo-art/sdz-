@@ -339,11 +339,13 @@ function mergeInteriorsByZone(root, sectorTag = 'v5') {
     const cz = bb ? (bb.min.z + bb.max.z) * 0.5 : obj.matrixWorld.elements[14];
     const cellKey = `${Math.floor(cx / 80)}_${Math.floor(cz / 80)}`;
     const hasEmissive = mat.emissive && mat.emissive.getHex() !== 0 && mat.emissiveIntensity > 0.01;
+    const isGloss = mat.roughness < 0.42;
+    const isMetal = mat.metalness > 0.45;
     const kind = mat.transparent
       ? `glass_${Math.round(mat.opacity * 6)}`
       : hasEmissive
       ? `emit_${mat.emissive.getHexString()}_${Math.round(mat.emissiveIntensity * 3)}`
-      : `pbr_${Math.round(mat.roughness * 3)}_${Math.round(mat.metalness * 3)}`;
+      : `pbr_${isGloss ? 'g' : 'm'}_${isMetal ? '1' : '0'}`;
     const sig = `${sectorTag}|${cellKey}|${tier}|${isExterior ? 'ext' : 'ind'}|${kind}`;
 
     const keepAttrs = new Set(['position', 'normal']);
@@ -364,11 +366,12 @@ function mergeInteriorsByZone(root, sectorTag = 'v5') {
     if (!buckets.has(sig)) {
       let mergedMat = INTERIOR_MAT_CACHE.get(kind);
       if (!mergedMat) {
+        const useFinishBucket = !mat.transparent && !hasEmissive;
         mergedMat = new THREE.MeshStandardMaterial({
           color: 0xffffff,
           vertexColors: true,
-          roughness: mat.roughness,
-          metalness: mat.metalness,
+          roughness: useFinishBucket ? (isGloss ? 0.28 : 0.72) : mat.roughness,
+          metalness: useFinishBucket ? (isMetal ? 0.78 : 0.06) : mat.metalness,
           transparent: mat.transparent,
           opacity: mat.opacity,
           emissive: hasEmissive ? mat.emissive.clone() : new THREE.Color(0x000000),
