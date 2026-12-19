@@ -661,9 +661,19 @@ export class BotAndHordeDirector {
     // 1. Hazard Operations (烽火地带 · 搜打撤)
     if (this.mode === 'hazard') {
       for (const lb of this.lootBoxes) {
-        const near = !localPlayer || lb.pos.distanceToSquared(localPlayer.pos) < 150 * 150;
-        lb.group.visible = near;
-        if (near && lb.beacon.visible) lb.beacon.rotation.y += dt * 1.8;
+        if (lb.opened) {
+          lb.group.visible = false;
+          continue;
+        }
+        const d2 = localPlayer ? lb.pos.distanceToSquared(localPlayer.pos) : 0;
+        let vis = !localPlayer || d2 < 118 * 118;
+        if (vis && hasFrustum && d2 > 14 * 14) {
+          _botSphere.center.set(lb.pos.x, lb.pos.y + 0.6, lb.pos.z);
+          _botSphere.radius = 1.6;
+          vis = _frustum.intersectsSphere(_botSphere);
+        }
+        lb.group.visible = vis;
+        if (vis && lb.beacon.visible) lb.beacon.rotation.y += dt * 1.8;
       }
       let activeEx = null;
       for (const ez of this.extractionZones) {
@@ -1087,6 +1097,7 @@ export class BotAndHordeDirector {
       b.avatar.root.visible = botVisible;
       if (botVisible) {
         b.avatar.setShadowCasting(distSq < 45 * 45);
+        b.avatar.setDetailDistance?.(distSq);
         // Periodic nearby Xiaoyizi Bot funny Xiong-Da banter with live 3D Talk morph lip-sync!
         if (localPlayer && distSq < 26 * 26 && (b.operatorId === 'xiaoyizi_human' || b.operatorId === 'xiaoyizi_frog')) {
           b.banterCd = (b.banterCd ?? (4 + Math.random() * 7)) - dt;

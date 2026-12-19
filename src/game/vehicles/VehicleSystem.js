@@ -89,7 +89,7 @@ function buildVehicleMesh(type) {
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.0 });
   const plumeMat = new THREE.MeshBasicMaterial({ color: 0x4ae8ff, transparent: true, opacity: 0.82 });
 
-  const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], headlight: null };
+  const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], hasHeadlight: false, headlightOffsetZ: 0 };
   const staticBuckets = new Map();
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -127,11 +127,9 @@ function buildVehicleMesh(type) {
       addStatic(new THREE.BoxGeometry(0.32, 0.14, 0.08), headMat, [sx, isSuv ? 0.92 : 0.68, -len * 0.5 - 0.02]);
       addStatic(new THREE.BoxGeometry(0.36, 0.12, 0.08), tailMat, [sx, isSuv ? 0.94 : 0.68, len * 0.5 + 0.02]);
     }
-    const spot = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.28, 0.55, 1.4);
-    spot.position.set(0, 1.0, -len * 0.52);
-    spot.target.position.set(0, 0.3, -22);
-    g.add(spot, spot.target);
-    refs.headlight = spot;
+    // SDZGTA V3.8: Shared single SpotLight pool in VehicleSystem replaces 5 per-car SpotLights (NUM_SPOT_LIGHTS: 5 -> 1)!
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -len * 0.52;
 
     const wheelR = isSuv ? 0.44 : 0.36;
     const wheelW = isSuv ? 0.30 : 0.26;
@@ -236,6 +234,9 @@ const _vQuat = new THREE.Quaternion();
 const _vUp = new THREE.Vector3(0, 1, 0);
 const _vHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 const _vPush = new THREE.Vector3();
+const _vehFrustum = new THREE.Frustum();
+const _vehProjMat = new THREE.Matrix4();
+const _vehSphere = new THREE.Sphere();
 
 const VEHICLE_BOUNDS = {
   suv: { hx: 1.18, hy: 1.12, hz: 2.42, cy: 1.08, rad: 1.95 },
@@ -522,6 +523,14 @@ export class VehicleSystem {
     this.airCollisionCount = 0;
     this.knockbackCount = 0;
     this.vehicleBulletHits = 0;
+
+    // Single permanent shared headlight SpotLight (intensity=0 when off -> 0 shader recompiles, -80% SpotLight ALU!)
+    this.sharedHeadlight = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.28, 0.55, 1.4);
+    this.sharedHeadlight.castShadow = false;
+    this.sharedHeadlight.visible = true;
+    if (this.scene) {
+      this.scene.add(this.sharedHeadlight, this.sharedHeadlight.target);
+    }
   }
 
   get list() {
@@ -773,6 +782,10 @@ export class VehicleSystem {
       wakeTimer: 0,
       scrapeSparkCd: 0,
       hitCooldowns: new Map(),
+      _settledFrames: 0,
+      _lastPx: pos.x,
+      _lastPy: pos.y,
+      _lastPz: pos.z,
     };
     this.vehicles.push(v);
     return v;
@@ -792,21 +805,75 @@ export class VehicleSystem {
   }
 
   toggleHeadlights(v) {
-    if (!v?.refs?.headlight) return;
+    if (!v?.refs?.hasHeadlight) return;
     v.headlightsOn = !v.headlightsOn;
-    v.refs.headlight.intensity = v.headlightsOn ? 38 : 0;
   }
 
-  update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null) {
+  update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null, camera = null) {
     const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    let hasFrustum = false;
+    if (camera?.projectionMatrix && camera?.matrixWorldInverse) {
+      camera.updateMatrixWorld();
+      _vehProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _vehFrustum.setFromProjectionMatrix(_vehProjMat);
+      hasFrustum = true;
+    }
+
     for (const v of this.vehicles) {
       const isControlled = v === activeVehicle && input;
       if (viewerPos) {
         // Hide driven ground/water vehicle's external boxy shell in 1P cockpit so our sculpted 1P interior never clips with external roof/hood!
         const hideForCockpit = v === activeVehicle && (v.domain === 'ground' || v.domain === 'water');
-        v.group.visible = !hideForCockpit && (v === activeVehicle || v.pos.distanceToSquared(viewerPos) < 340 * 340);
+        if (hideForCockpit) {
+          v.group.visible = false;
+        } else if (v === activeVehicle) {
+          v.group.visible = true;
+        } else {
+          const distSq = v.pos.distanceToSquared(viewerPos);
+          const maxDistSq = viewerPos.y < 45 ? 195 * 195 : 460 * 460;
+          let vis = distSq < maxDistSq;
+          if (vis && hasFrustum && distSq > 22 * 22) {
+            _vehSphere.center.set(v.pos.x, v.pos.y + 1.4, v.pos.z);
+            _vehSphere.radius = (VEHICLE_BOUNDS[v.type]?.rad || 2.5) + 3.0;
+            vis = _vehFrustum.intersectsSphere(_vehSphere);
+          }
+          v.group.visible = vis;
+        }
       }
       if (v.scrapeSparkCd > 0) v.scrapeSparkCd = Math.max(0, v.scrapeSparkCd - dt);
+
+      // Wake up sleeping parked vehicle immediately if controlled, moving, or externally repositioned
+      const posMovedExternally =
+        Math.abs(v.pos.x - (v._lastPx ?? v.pos.x)) > 1e-4 ||
+        Math.abs(v.pos.y - (v._lastPy ?? v.pos.y)) > 1e-4 ||
+        Math.abs(v.pos.z - (v._lastPz ?? v.pos.z)) > 1e-4;
+      const stationary =
+        !isControlled &&
+        !posMovedExternally &&
+        Math.abs(v.speed || 0) < 0.02 &&
+        Math.abs(v.vy || 0) < 0.02 &&
+        v.vel.lengthSq() < 0.0004 &&
+        (v.domain === 'water' || v.grounded || v.domain === 'air' || v.domain === 'space');
+      if (stationary) {
+        v._settledFrames = (v._settledFrames || 0) + 1;
+      } else {
+        v._settledFrames = 0;
+      }
+
+      if (v._settledFrames > 24) {
+        if (v.group.visible) {
+          if (v.domain === 'water') {
+            v.group.position.set(v.pos.x, WATER_Y + Math.sin(nowSec * 2.2 + v.pos.x * 0.25) * 0.065, v.pos.z);
+          } else if (v.refs.rotors.length) {
+            for (let r = 0; r < v.refs.rotors.length; r++) {
+              if (r === 0) v.refs.rotors[r].rotation.y += 2.5 * dt;
+              else v.refs.rotors[r].rotation.x += 3.5 * dt;
+            }
+          }
+        }
+        continue;
+      }
+
       const throttle = isControlled ? (input.forward - input.backward) : 0;
       const steer = isControlled ? (input.left - input.right) : 0;
       const ascend = isControlled ? (input.up - input.down) : 0;
@@ -1051,8 +1118,30 @@ export class VehicleSystem {
         }
       }
 
+      v._lastPx = v.pos.x;
+      v._lastPy = v.pos.y;
+      v._lastPz = v.pos.z;
       v.group.position.copy(v.pos);
       v.group.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ');
+    }
+
+    // Update single shared headlight SpotLight pool (zero extra SpotLight BRDF loops across entire scene!)
+    if (this.sharedHeadlight) {
+      const litVeh =
+        activeVehicle?.headlightsOn && activeVehicle.refs?.hasHeadlight
+          ? activeVehicle
+          : this.vehicles.find((x) => x.headlightsOn && x.refs?.hasHeadlight);
+      if (litVeh) {
+        const fx = -Math.sin(litVeh.yaw);
+        const fz = -Math.cos(litVeh.yaw);
+        const fwdOff = Math.abs(litVeh.refs.headlightOffsetZ || 2.3);
+        this.sharedHeadlight.position.set(litVeh.pos.x + fx * fwdOff, litVeh.pos.y + 1.0, litVeh.pos.z + fz * fwdOff);
+        this.sharedHeadlight.target.position.set(litVeh.pos.x + fx * 24, litVeh.pos.y + 0.3, litVeh.pos.z + fz * 24);
+        this.sharedHeadlight.target.updateMatrixWorld();
+        this.sharedHeadlight.intensity = 38;
+      } else {
+        this.sharedHeadlight.intensity = 0;
+      }
     }
   }
 }

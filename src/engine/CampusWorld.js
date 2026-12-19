@@ -4,11 +4,279 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { batchCampus } from '../viewer/batching.js';
 import { makeScenery } from '../viewer/scenery.js';
 import { CampusCollider, openTacticalPortals } from './physics/CampusCollider.js';
+import { isInsideOpenZone } from './CampusCoords.js';
 import { applyCampusSurfaces } from './render/CampusSurfaces.js';
 import { loadNatureAssets, attachCampusNature } from './render/CampusNature.js';
 import { makeCampusPond } from './render/CampusPond.js';
 import { WorldPartitionHLOD } from './render/PerformanceOptimizer.js';
 import { buildFullMapUrbanRing } from './world/FullMapUrbanRing.js';
+
+const INTERIOR_MAT_CACHE = new Map();
+
+class GrowBuffer {
+  constructor(ArrayCtor, initCap = 1024) {
+    this.Ctor = ArrayCtor;
+    this.data = new ArrayCtor(initCap);
+    this.len = 0;
+  }
+  ensure(extra) {
+    if (this.len + extra <= this.data.length) return;
+    let cap = this.data.length;
+    while (cap < this.len + extra) cap *= 2;
+    const next = new this.Ctor(cap);
+    next.set(this.data.subarray(0, this.len));
+    this.data = next;
+  }
+  trim() {
+    return this.data.slice(0, this.len);
+  }
+}
+
+/**
+ * SDZGTA V3.8 无损空间分块合批器 (Spatial Cell Partitioning):
+ * - 将全校横跨 320m×440m 的静态不透明非实例化网格（及外围街景）按三角形 XZ 质心切分至 cellSize (68m / 96m) 空间格子，
+ *   并在每格内按物理材质/属性签名单次合批，100% 保留每个原始三角面、题字/校徽/灯笼/窗帘 campusPane/砖缝 campusRole，
+ *   让主相机和 3D PiP 瞄具的视锥剔除直接砍掉视野外 65%–75% 的三角面与 Draw Calls！
+ */
+export function spatializeStaticMeshes(root, cellSize = 68) {
+  root.updateWorldMatrix(true, true);
+  const invRoot = root.matrixWorld.clone().invert();
+  const targets = [];
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.isInstancedMesh || obj.isSkinnedMesh) return;
+    if (obj.userData?.noSpatialize || obj.morphTargetInfluences?.length) return;
+    const g = obj.geometry;
+    const mat = obj.material;
+    if (!g?.attributes?.position || !mat || Array.isArray(mat) || !mat.isMeshStandardMaterial) return;
+    if (mat.transparent || mat.opacity < 0.999 || mat.alphaTest > 0) return;
+    if (mat.emissive && mat.emissive.getHex() !== 0 && mat.emissiveIntensity > 0.01) return;
+    if (/砚池\s*@|375845/i.test(mat.name || '')) return;
+    targets.push(obj);
+  });
+
+  if (!targets.length) return { sourceMeshes: 0, chunkMeshes: 0, cellCount: 0 };
+
+  const sharedPlainMats = new Map();
+  const buckets = new Map();
+  const cellSet = new Set();
+
+  const relMat = new THREE.Matrix4();
+  const normalMat = new THREE.Matrix3();
+  const v0 = new THREE.Vector3();
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+  const n0 = new THREE.Vector3();
+  const n1 = new THREE.Vector3();
+  const n2 = new THREE.Vector3();
+  const faceE1 = new THREE.Vector3();
+  const faceE2 = new THREE.Vector3();
+  const faceN = new THREE.Vector3();
+
+  for (const obj of targets) {
+    const g = obj.geometry;
+    const mat = obj.material;
+    const posAttr = g.getAttribute('position');
+    const normAttr = g.getAttribute('normal');
+    const colAttr = g.getAttribute('color');
+    const uvAttr = g.getAttribute('uv');
+    const roleAttr = g.getAttribute('campusRole');
+    const paneAttr = g.getAttribute('campusPane');
+    const idxAttr = g.index;
+    const triCount = Math.floor((idxAttr ? idxAttr.count : posAttr.count) / 3);
+    if (triCount <= 0) continue;
+
+    const hasRole = !!roleAttr;
+    const hasPane = !!paneAttr;
+    const hasTexture = !!(
+      mat.map || mat.normalMap || mat.roughnessMap || mat.metalnessMap || mat.aoMap || mat.emissiveMap
+    );
+    const hasUv = hasTexture && !!uvAttr;
+
+    let outMat = mat;
+    let matKey = '';
+    let useVertexColor = true;
+    if (hasRole) {
+      matKey = `CS|${mat.uuid}|${hasPane ? 'P' : 'M'}`;
+    } else if (hasTexture) {
+      matKey = `TX|${mat.uuid}|${hasUv ? 'U' : 'N'}|${mat.vertexColors ? 'C' : 'S'}`;
+      useVertexColor = !!mat.vertexColors;
+    } else {
+      const physKey = `PL|${mat.roughness.toFixed(3)}|${mat.metalness.toFixed(3)}|${mat.side}|${
+        mat.flatShading ? 1 : 0
+      }|${mat.polygonOffset ? `${mat.polygonOffsetFactor}_${mat.polygonOffsetUnits}` : 0}`;
+      if (!sharedPlainMats.has(physKey)) {
+        const cloned = mat.clone();
+        cloned.color.setRGB(1, 1, 1);
+        cloned.vertexColors = true;
+        sharedPlainMats.set(physKey, cloned);
+      }
+      outMat = sharedPlainMats.get(physKey);
+      matKey = physKey;
+    }
+
+    relMat.multiplyMatrices(invRoot, obj.matrixWorld);
+    const flipWinding = relMat.determinant() < 0;
+    normalMat.getNormalMatrix(relMat);
+
+    const mr = mat.color ? mat.color.r : 1;
+    const mg = mat.color ? mat.color.g : 1;
+    const mb = mat.color ? mat.color.b : 1;
+    const readVCol = !!(colAttr && mat.vertexColors);
+    const paneArr = hasPane ? paneAttr.array : null;
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+      const ia = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const ib = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+      const i1 = flipWinding ? ib : ia;
+      const i2 = flipWinding ? ia : ib;
+
+      v0.fromBufferAttribute(posAttr, i0).applyMatrix4(relMat);
+      v1.fromBufferAttribute(posAttr, i1).applyMatrix4(relMat);
+      v2.fromBufferAttribute(posAttr, i2).applyMatrix4(relMat);
+
+      const cx = (v0.x + v1.x + v2.x) * (1 / 3);
+      const cz = (v0.z + v1.z + v2.z) * (1 / 3);
+      const gx = Math.floor(cx / cellSize);
+      const gz = Math.floor(cz / cellSize);
+      const cellKey = `${gx}_${gz}`;
+      cellSet.add(cellKey);
+      const bKey = `${cellKey}|${matKey}`;
+
+      let b = buckets.get(bKey);
+      if (!b) {
+        b = {
+          cellKey,
+          mat: outMat,
+          hasRole,
+          hasPane,
+          hasUv,
+          useVertexColor,
+          pos: new GrowBuffer(Float32Array, 1536),
+          norm: new GrowBuffer(Float32Array, 1536),
+          col: useVertexColor ? new GrowBuffer(Float32Array, 1536) : null,
+          uv: hasUv ? new GrowBuffer(Float32Array, 1024) : null,
+          role: hasRole ? new GrowBuffer(Uint8Array, 512) : null,
+          pane: hasPane ? new GrowBuffer(Uint8Array, 1536) : null,
+        };
+        buckets.set(bKey, b);
+      }
+
+      if (normAttr) {
+        n0.fromBufferAttribute(normAttr, i0).applyMatrix3(normalMat).normalize();
+        n1.fromBufferAttribute(normAttr, i1).applyMatrix3(normalMat).normalize();
+        n2.fromBufferAttribute(normAttr, i2).applyMatrix3(normalMat).normalize();
+      } else {
+        faceE1.subVectors(v1, v0);
+        faceE2.subVectors(v2, v0);
+        faceN.crossVectors(faceE1, faceE2).normalize();
+        n0.copy(faceN);
+        n1.copy(faceN);
+        n2.copy(faceN);
+      }
+
+      b.pos.ensure(9);
+      const pd = b.pos.data;
+      let po = b.pos.len;
+      pd[po++] = v0.x; pd[po++] = v0.y; pd[po++] = v0.z;
+      pd[po++] = v1.x; pd[po++] = v1.y; pd[po++] = v1.z;
+      pd[po++] = v2.x; pd[po++] = v2.y; pd[po++] = v2.z;
+      b.pos.len = po;
+
+      b.norm.ensure(9);
+      const nd = b.norm.data;
+      let no = b.norm.len;
+      nd[no++] = n0.x; nd[no++] = n0.y; nd[no++] = n0.z;
+      nd[no++] = n1.x; nd[no++] = n1.y; nd[no++] = n1.z;
+      nd[no++] = n2.x; nd[no++] = n2.y; nd[no++] = n2.z;
+      b.norm.len = no;
+
+      if (b.col) {
+        b.col.ensure(9);
+        const cd = b.col.data;
+        let co = b.col.len;
+        if (readVCol) {
+          cd[co++] = colAttr.getX(i0) * mr; cd[co++] = colAttr.getY(i0) * mg; cd[co++] = colAttr.getZ(i0) * mb;
+          cd[co++] = colAttr.getX(i1) * mr; cd[co++] = colAttr.getY(i1) * mg; cd[co++] = colAttr.getZ(i1) * mb;
+          cd[co++] = colAttr.getX(i2) * mr; cd[co++] = colAttr.getY(i2) * mg; cd[co++] = colAttr.getZ(i2) * mb;
+        } else {
+          cd[co++] = mr; cd[co++] = mg; cd[co++] = mb;
+          cd[co++] = mr; cd[co++] = mg; cd[co++] = mb;
+          cd[co++] = mr; cd[co++] = mg; cd[co++] = mb;
+        }
+        b.col.len = co;
+      }
+
+      if (b.uv) {
+        b.uv.ensure(6);
+        const ud = b.uv.data;
+        let uo = b.uv.len;
+        ud[uo++] = uvAttr.getX(i0); ud[uo++] = uvAttr.getY(i0);
+        ud[uo++] = uvAttr.getX(i1); ud[uo++] = uvAttr.getY(i1);
+        ud[uo++] = uvAttr.getX(i2); ud[uo++] = uvAttr.getY(i2);
+        b.uv.len = uo;
+      }
+
+      if (b.role) {
+        b.role.ensure(3);
+        const rd = b.role.data;
+        let ro = b.role.len;
+        rd[ro++] = roleAttr.getX(i0);
+        rd[ro++] = roleAttr.getX(i1);
+        rd[ro++] = roleAttr.getX(i2);
+        b.role.len = ro;
+      }
+
+      if (b.pane) {
+        b.pane.ensure(9);
+        const ad = b.pane.data;
+        let ao = b.pane.len;
+        ad[ao++] = paneArr[i0 * 3]; ad[ao++] = paneArr[i0 * 3 + 1]; ad[ao++] = paneArr[i0 * 3 + 2];
+        ad[ao++] = paneArr[i1 * 3]; ad[ao++] = paneArr[i1 * 3 + 1]; ad[ao++] = paneArr[i1 * 3 + 2];
+        ad[ao++] = paneArr[i2 * 3]; ad[ao++] = paneArr[i2 * 3 + 1]; ad[ao++] = paneArr[i2 * 3 + 2];
+        b.pane.len = ao;
+      }
+    }
+  }
+
+  const disposedGeos = new Set();
+  for (const obj of targets) {
+    obj.removeFromParent();
+    if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+      obj.geometry.dispose();
+      disposedGeos.add(obj.geometry);
+    }
+  }
+
+  const spatialGroup = new THREE.Group();
+  spatialGroup.name = `SDZ_SpatialCells_${cellSize}`;
+  let chunkMeshes = 0;
+
+  for (const [bKey, b] of buckets) {
+    if (b.pos.len === 0) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(b.pos.trim(), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(b.norm.trim(), 3));
+    if (b.col) geo.setAttribute('color', new THREE.BufferAttribute(b.col.trim(), 3));
+    if (b.uv) geo.setAttribute('uv', new THREE.BufferAttribute(b.uv.trim(), 2));
+    if (b.role) geo.setAttribute('campusRole', new THREE.Uint8BufferAttribute(b.role.trim(), 1, false));
+    if (b.pane) geo.setAttribute('campusPane', new THREE.Uint8BufferAttribute(b.pane.trim(), 3, true));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    const mesh = new THREE.Mesh(geo, b.mat);
+    mesh.name = `sc_${b.cellKey}_${chunkMeshes}`;
+    mesh.receiveShadow = true;
+    const bb = geo.boundingBox;
+    mesh.castShadow = !b.hasPane && bb && bb.max.y - bb.min.y >= 0.38;
+    spatialGroup.add(mesh);
+    chunkMeshes++;
+  }
+
+  root.add(spatialGroup);
+  return { sourceMeshes: targets.length, chunkMeshes, cellCount: cellSet.size };
+}
 
 /**
  * 将全图 23 模块 V5 分块 GLB (NW / SW / East) 上千个碎网格按「建筑分区 × HLOD 层级 × 物理材质特性」
@@ -42,17 +310,34 @@ function mergeInteriorsByZone(root, sectorTag = 'v5') {
       standalone.push(obj);
       return;
     }
-    const name = obj.name || obj.parent?.name || '';
-    const tier =
+    let fullName = '';
+    for (let p = obj; p && p !== root; p = p.parent) {
+      if (p.name) fullName += (fullName ? '/' : '') + p.name;
+    }
+    let tier = 'struct';
+    if (/实景题字|校徽|灯笼|小旗|国旗/.test(fullName)) {
+      tier = 'landmark';
+    } else if (
       obj.userData?.sdz_tier === 'micro' ||
-      /书脊|单车|自行车|踏板车|花束|课桌|餐桌|回收车|铁树|塑料凳|吹塑联椅|盆栽|球拍|吸声板|吊灯/.test(name)
-        ? 'micro'
-        : 'struct';
-    const zone = getZone(name);
+      /书脊|单车|自行车|踏板车|花束|课桌|餐桌|回收车|铁树|塑料凳|吹塑联椅|盆栽|球拍|吸声板|吊灯/.test(fullName)
+    ) {
+      tier = 'micro';
+    } else if (
+      /驳岸|双如意外栏|长孔内栏|狮首望柱|卷云栏|木格槅扇|回纹横披|排水铸铁篦子|球头铁栏|自行车棚|宣传窗/.test(fullName)
+    ) {
+      tier = 'ornament';
+    }
+    const zone = getZone(fullName);
     const isExterior =
       zone === 'campus_detail' || zone === 'pond_hill' || zone === 'plaza' || zone === 'arts' || zone === 'dacheng' || zone === 'library';
-    const me = obj.matrixWorld.elements;
-    const cellKey = `${Math.floor(me[12] / 64)}_${Math.floor(me[14] / 64)}`;
+
+    let g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+    g.applyMatrix4(obj.matrixWorld);
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    const cx = bb ? (bb.min.x + bb.max.x) * 0.5 : obj.matrixWorld.elements[12];
+    const cz = bb ? (bb.min.z + bb.max.z) * 0.5 : obj.matrixWorld.elements[14];
+    const cellKey = `${Math.floor(cx / 80)}_${Math.floor(cz / 80)}`;
     const hasEmissive = mat.emissive && mat.emissive.getHex() !== 0 && mat.emissiveIntensity > 0.01;
     const kind = mat.transparent
       ? `glass_${Math.round(mat.opacity * 6)}`
@@ -61,8 +346,6 @@ function mergeInteriorsByZone(root, sectorTag = 'v5') {
       : `pbr_${Math.round(mat.roughness * 3)}_${Math.round(mat.metalness * 3)}`;
     const sig = `${sectorTag}|${cellKey}|${tier}|${isExterior ? 'ext' : 'ind'}|${kind}`;
 
-    let g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
-    g.applyMatrix4(obj.matrixWorld);
     const keepAttrs = new Set(['position', 'normal']);
     for (const k of Object.keys(g.attributes)) {
       if (!keepAttrs.has(k)) g.deleteAttribute(k);
@@ -79,17 +362,21 @@ function mergeInteriorsByZone(root, sectorTag = 'v5') {
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     if (!buckets.has(sig)) {
-      const mergedMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        roughness: mat.roughness,
-        metalness: mat.metalness,
-        transparent: mat.transparent,
-        opacity: mat.opacity,
-        emissive: hasEmissive ? mat.emissive.clone() : new THREE.Color(0x000000),
-        emissiveIntensity: hasEmissive ? mat.emissiveIntensity : 0,
-        side: mat.transparent ? THREE.DoubleSide : THREE.FrontSide,
-      });
+      let mergedMat = INTERIOR_MAT_CACHE.get(kind);
+      if (!mergedMat) {
+        mergedMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          vertexColors: true,
+          roughness: mat.roughness,
+          metalness: mat.metalness,
+          transparent: mat.transparent,
+          opacity: mat.opacity,
+          emissive: hasEmissive ? mat.emissive.clone() : new THREE.Color(0x000000),
+          emissiveIntensity: hasEmissive ? mat.emissiveIntensity : 0,
+          side: mat.transparent ? THREE.DoubleSide : THREE.FrontSide,
+        });
+        INTERIOR_MAT_CACHE.set(kind, mergedMat);
+      }
       buckets.set(sig, { isExterior, tier, mat: mergedMat, geos: [] });
     }
     buckets.get(sig).geos.push(g);
@@ -110,7 +397,7 @@ function mergeInteriorsByZone(root, sectorTag = 'v5') {
     mesh.name = `interior_${sig}`;
     mesh.userData.sdz_zone = entry.isExterior ? 'campus_detail' : 'chengda';
     mesh.userData.sdz_tier = entry.tier;
-    mesh.castShadow = entry.isExterior && entry.tier !== 'micro' && !entry.mat.transparent;
+    mesh.castShadow = entry.isExterior && entry.tier !== 'micro' && entry.tier !== 'ornament' && !entry.mat.transparent;
     mesh.receiveShadow = true;
     mergedRoot.add(mesh);
     drawCalls++;
@@ -205,7 +492,7 @@ export class CampusWorld {
           _sb.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
           obj.castShadow = (_sb.max.y - _sb.min.y) >= 0.38;
         } else {
-          obj.castShadow = true;
+          obj.castShadow = !/^~(hedge|car)/i.test(obj.name || '');
         }
       }
     });
@@ -225,6 +512,7 @@ export class CampusWorld {
     this.scene.add(plinth);
 
     this.surfaces = applyCampusSurfaces(root, this.renderer, this.atmosphere.wetnessUniform);
+    this.stats.spatialCampus = spatializeStaticMeshes(root, 108);
     this.nature = attachCampusNature(root, natureAssets, this.breezeUniform, this.isMobile ? 22 : 52);
     this.pond = makeCampusPond(root, this.breezeUniform, this.isMobile);
     this.scenery = makeScenery();
@@ -290,7 +578,9 @@ export class CampusWorld {
       this.urbanRing.update(nowMs);
     }
     if (this.nature) this.nature.update(cam, governor.nearTrees);
-    if (this.interiorsLoaded) this.hlod.update(cam.position, governor.microRange);
+    if (this.interiorsLoaded) {
+      this.hlod.update(cam, governor.microRange, Boolean(isInsideOpenZone(cam.position.x, cam.position.y, cam.position.z)));
+    }
     const reflecting = this.pond
       ? this.pond.update(
           this.renderer,

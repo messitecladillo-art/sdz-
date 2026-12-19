@@ -250,3 +250,34 @@
   - 3D PiP 双倍镜开火（60 帧）：**`48.7 → 62.6 FPS`**（**+28.5%**，`p95` **`58.3ms → 25.0ms`**，`max` **`66.7ms → 33.3ms`**）；
   - 180 帧综合：**`66.3 → 78.1 FPS`**（**+17.8%**，`p50 = 12.5ms`，`p95 = 20.9ms`，`p99 = 33.3ms`）；
   - 6/6 开镜射击矩阵全过，实拍核验 `v35_ads_pip_firing_muzzle.png`（`RNG 11.3M [目标]` + 零遮挡）与 `v37_muzzle_flame_and_hit_ink.png`（PMREM 金属质感 + 无过曝胡桃木 + 青色打甲 `32` 飘字）；`restore_assets.py` 全绿、`check:git-size` 520 文件全部 `< 45 MB`。
+
+---
+
+## V3.8 极致流畅度架构重构（零画质损失）：真实 `Box3` 视锥 HLOD × 视锥树冠 LOD × 单盏共享 `SpotLight` 池 × 角色零形变清理与共享材质 × 零 `shadowBlur` HUD
+
+### 1. 深度剖析定位 V3.7 残留 599 DC / 4.12M 三角面与片元瓶颈
+- **全场景离线+实机剖析定位五大真实瓶颈**：
+  1. `VehicleSystem.js` 为 5 台停放车辆（3 SUV + 2 Coupe）各自挂载 `new THREE.SpotLight(intensity=0)` 且保持 `visible=true`，迫使 WebGL2 为全图每个 `MeshStandardMaterial` 像素编译并执行 **`NUM_SPOT_LIGHTS = 5`** 的完整 GGX 物理聚光灯循环，且 14 台静止载具每帧空跑 39 次碰撞体射线查询；
+  2. `CampusWorld.js` `mergeInteriorsByZone` 以 `obj.matrixWorld.elements[12]/[14]` 计算 `cellKey`，但 V5 GLB 中大量世界空间烘焙网格原点位于 `(0,0)` 或 `(-150,-213)`，导致全校远近子件被误合并为半径 `180m` 的 `'0_0'` / `'-3_-4'` 巨块，使 `WorldPartitionHLOD` 的距离与视锥剔除完全失效；
+  3. `CampusNature.js` 对 `29,000` 面/棵的 `canopy.bin` 近景树冠未做视锥筛选且关闭 `frustumCulled`（半径 `600m`），导致玩家背后及 18° PiP 瞄具视野外大量树冠每帧重复渲染；
+  4. `CampusSurfaces.js` 克隆约 250 份重复物理材质、`FullMapUrbanRing.js` 含 32 个散装静态网格且缺失外环四象限包围球、24 个烽火物资箱缺少视锥剔除；
+  5. `sdz_xiaoyizi_human.glb`（9/11 子件）与 `sdz_xiaoyizi_frog.glb`（10/16 子件）在卫衣/裤子/鞋/眼镜上携带全零位移 `Blink`/`Talk` 形变槽，且所有 Bot 无条件克隆私有材质；`main.js` 顶部罗盘与水墨画布每帧触发 CPU 软件 `shadowBlur`。
+
+### 2. 零画质损失重构实现（两轮实测调优闭环）
+- **校园空间分块、材质去重与真实 `Box3` 四级视锥 HLOD (`CampusWorld.js`, `CampusSurfaces.js`, `batching.js`, `FullMapUrbanRing.js`, `PerformanceOptimizer.js`)**：
+  - `CampusSurfaces.js` 按物理参数去重并烘焙顶点色；`spatializeStaticMeshes(root, 108)` 将校园不透明静态网格无损划分为 `108m` 空间块并保留全部 `campusRole`/`campusPane`/题字/校徽/灯笼；实测验证过细的 `68m` 实例化与街景分块反而拉升南门纵深 Draw Calls，果断将 `batching.js` 调优至 `180m` 象限、恢复街景原生 `19` 批次（`castShadow=false`），并关闭平地灌木与背景停车阴影投射；
+  - `mergeInteriorsByZone` 改用变换后几何体真实 `Box3` 中心划分 `80m` 空间格，遍历完整祖先链名称并共享 `INTERIOR_MAT_CACHE`；`WorldPartitionHLOD` 升级相机视锥剔除与四级无损距离分层（`landmark` 题字/校徽/灯笼 `220m` 常驻、外立面 `175m`、超密雕花栏杆 `ornament` `96m`、室内结构 `84m`、微件室外 `30m`/室内 `46m`）；外环静态零件合批并按 NE/NW/SE/SW 四象限拆分实例化建筑；后处理片元着色器为天空像素增加 `rawZ < 0.9995` 早退。
+- **视锥感知树冠、单盏共享 `SpotLight` 池与角色/HUD 极致减负 (`CampusNature.js`, `VehicleSystem.js`, `BotAndHordeDirector.js`, `TacticalAvatar.js`, `MultiplayerClient.js`, `main.js`)**：
+  - `CampusNature.js` 升级视锥内 `26m` 近景树冠替换（上限 `11` 棵，移动 `>=5m` 或转向 `>=8.5°` 刷新）与逐树种紧致包围球（`frustumCulled = true`）；
+  - `VehicleSystem.js` 全面替换为单盏常驻 `sharedHeadlight`（`NUM_SPOT_LIGHTS: 5 → 1`），新增 24 帧静止载具物理休眠（外部改位/驾驶立即唤醒）与视锥/距离剔除；`BotAndHordeDirector.js` 接入烽火物资箱 `118m` + 视锥剔除；
+  - `TacticalAvatar.js` 新增 `stripZeroMorphTargets` 清理全零形变槽、`SHARED_SKINNED_MAT_CACHE` 阵营共享材质池（仅淘汰坍塌时惰性克隆、复活归还释放）与 `setDetailDistance`（>26m 隐藏亚厘米镜架/抽绳/内齿）；`main.js` 清零全部 `shadowBlur`、为 `drawCompass` 增加静止脏检查并将 `#inkFxCanvas` DPR 封顶 `1.25`。
+
+### 3. V3.8 实机 RTX 4060 终验数据 (`docs/qa_v35_perf_report.json`)
+- **无头 CLI QA (`npm run test:sim`)**：**24/24 PASS**（新增 Check 24 校验空间分块、`stripZeroMorphTargets`、视锥 HLOD 背后剔除、`180m` 象限、单盏 `SpotLight` 池、共享角色材质池与零 `shadowBlur`）。
+- **RTX 4060 实机 1080p 压测（`dpr = 1`, `fboResizes = 0`, `errors = []`）**：
+  - 平视环视转动（60 帧）：**`96.0 → 111.6 FPS`**（`p50 = 8.3ms`，**+16.3%**）；
+  - 穿树连续行走（60 帧）：**`83.2 → 111.6 FPS`**（`p50 = 8.4ms`, `p95 = 12.6ms`, **`max = 16.6ms`**，**+34.1%**）；
+  - 3D PiP 双倍镜实弹开火（60 帧）：**`62.6 → 80.9 FPS`**（`p50 = 12.5ms`, `p95 = 16.8ms`, **`max = 20.8ms`**，**+29.2%**，尖峰 **-37.5%**）；
+  - 180 帧综合：**`78.1 → 99.1 FPS`**（`p50 = 8.4ms`, **`p95 = 16.6ms`**，**+26.9%**）；
+  - 渲染开销：**Draw Calls `599 → 408 DC`（-31.9%，启动 `676 → 453 DC`）**、南门全校三角面 `4,121,107 → 3,773,772`；
+  - 逐张视觉复检 `v37_muzzle_flame_and_hit_ink.png`、`v35_ads_pip_firing_muzzle.png`（69 FPS · 406 DC）、`v36_ads_akm_kobra_transparent.png`（90 FPS · 407 DC）与实时 `http://localhost:3000` 标签页，确认题字、校徽、灯笼、彩旗、树冠、双倍镜与透明 1× 瞄具 **0% 画质损耗**；`restore_assets.py` 全绿、`check:git-size` 520 文件全部 `< 45 MB`、`zjgta` / `tsk_` 合规扫描均为 `0`。

@@ -17,7 +17,9 @@ import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
 import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
 import { VehicleSystem } from '../src/game/vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
-import { TacticalAvatar, OPERATOR_ORDER } from '../src/game/entities/TacticalAvatar.js';
+import { TacticalAvatar, OPERATOR_ORDER, stripZeroMorphTargets } from '../src/game/entities/TacticalAvatar.js';
+import { spatializeStaticMeshes } from '../src/engine/CampusWorld.js';
+import { WorldPartitionHLOD } from '../src/engine/render/PerformanceOptimizer.js';
 import {
   solveTwoBoneIK,
   raycastAnatomicalCapsules,
@@ -737,8 +739,83 @@ async function run() {
     assert.ok(perfSrc.includes('abs(bx.z) < abs(ax.z)'), 'DeltaPostPipeline must use adaptive bilateral min-depth normal reconstruction');
   });
 
+  // 10. V3.8 Ultra-Fluidity Verification (68m Spatial Partitioning, Zero-Delta Morph Strip, Shared Avatar Materials, Frustum HLOD & Zero shadowBlur)
+  check('V3.8 68m spatial partitioning + zero-delta morph strip + shared avatar materials + frustum HLOD + zero shadowBlur', () => {
+    // 10a. spatializeStaticMeshes must split wide mesh across multiple 68m cells with zero triangle loss & preserve campusRole/campusPane
+    const testRoot = new THREE.Group();
+    const gSpan = new THREE.BufferGeometry();
+    // 2 triangles: one at x=10,z=10 (cell 0_0) and one at x=150,z=150 (cell 2_2)
+    gSpan.setAttribute('position', new THREE.Float32BufferAttribute([
+      10, 0, 10, 12, 0, 10, 10, 2, 10,
+      150, 0, 150, 152, 0, 150, 150, 2, 150,
+    ], 3));
+    gSpan.setAttribute('normal', new THREE.Float32BufferAttribute([
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+    ], 3));
+    gSpan.setAttribute('campusRole', new THREE.Uint8BufferAttribute(new Uint8Array([3, 3, 3, 7, 7, 7]), 1, false));
+    gSpan.setAttribute('campusPane', new THREE.Uint8BufferAttribute(new Uint8Array(18).fill(128), 3, true));
+    const sharedMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.68 });
+    testRoot.add(new THREE.Mesh(gSpan, sharedMat));
+    const spStats = spatializeStaticMeshes(testRoot, 68);
+    assert.equal(spStats.cellCount, 2, `Expected 2 spatial cells, got ${spStats.cellCount}`);
+    assert.equal(spStats.chunkMeshes, 2, `Expected 2 chunk meshes, got ${spStats.chunkMeshes}`);
+
+    // 10b. stripZeroMorphTargets must strip all-zero morphs while preserving real non-zero facial morphs
+    const mRoot = new THREE.Group();
+    const zeroGeo = new THREE.BoxGeometry(1, 1, 1);
+    zeroGeo.morphAttributes.position = [new THREE.Float32BufferAttribute(new Float32Array(zeroGeo.attributes.position.count * 3), 3)];
+    const zeroMesh = new THREE.Mesh(zeroGeo, new THREE.MeshStandardMaterial());
+    zeroMesh.morphTargetInfluences = [0];
+    zeroMesh.morphTargetDictionary = { Blink: 0 };
+    const liveGeo = new THREE.BoxGeometry(1, 1, 1);
+    const liveDelta = new Float32Array(liveGeo.attributes.position.count * 3);
+    liveDelta[1] = 0.02;
+    liveGeo.morphAttributes.position = [new THREE.Float32BufferAttribute(liveDelta, 3)];
+    const liveMesh = new THREE.Mesh(liveGeo, new THREE.MeshStandardMaterial());
+    liveMesh.morphTargetInfluences = [0];
+    liveMesh.morphTargetDictionary = { Blink: 0 };
+    mRoot.add(zeroMesh, liveMesh);
+    const mStats = stripZeroMorphTargets(mRoot);
+    assert.equal(mStats.stripped, 1, 'Must strip all-zero morph mesh');
+    assert.equal(mStats.kept, 1, 'Must keep live facial morph mesh');
+    assert.equal(zeroMesh.morphTargetInfluences, undefined, 'Stripped mesh must clear morphTargetInfluences');
+    assert.ok(Array.isArray(liveMesh.morphTargetInfluences), 'Live mesh must retain morphTargetInfluences');
+
+    // 10c. WorldPartitionHLOD must frustum-cull chunks behind the camera while keeping chunks in front visible
+    const hlodTest = new WorldPartitionHLOD();
+    const hlodRoot = new THREE.Group();
+    const frontBox = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial());
+    frontBox.position.set(0, 1, -30);
+    frontBox.userData = { sdz_zone: 'chengda', sdz_tier: 'struct' };
+    const backBox = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial());
+    backBox.position.set(0, 1, 30);
+    backBox.userData = { sdz_zone: 'chengda', sdz_tier: 'struct' };
+    hlodRoot.add(frontBox, backBox);
+    hlodTest.registerPartitionRoot(hlodRoot);
+    const cam8 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    cam8.position.set(0, 1.65, 0);
+    cam8.lookAt(0, 1.65, -30);
+    cam8.updateMatrixWorld(true);
+    hlodTest.update(cam8, 60, false);
+    assert.equal(frontBox.visible, true, 'Front HLOD chunk must stay visible');
+    assert.equal(backBox.visible, false, 'Behind-camera HLOD chunk must be frustum-culled');
+
+    // 10d. Source-level & runtime invariants: 180m instanced quadrants, single shared SpotLight, shared avatar material cache, zero shadowBlur in main.js
+    const batchSrc = fs.readFileSync(path.join(ROOT, 'src/viewer/batching.js'), 'utf8');
+    const avatarSrc = fs.readFileSync(path.join(ROOT, 'src/game/entities/TacticalAvatar.js'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(batchSrc.includes('/180)'), 'batching.js must use 180m spatial quadrants for repeated instances');
+    assert.ok(vehicles.sharedHeadlight?.isSpotLight, 'VehicleSystem must pool a single shared headlight SpotLight (NUM_SPOT_LIGHTS=1)');
+    let spotCount = 0;
+    vehicles.scene.traverse((o) => { if (o.isSpotLight) spotCount++; });
+    assert.equal(spotCount, 1, `Expected exactly 1 pooled SpotLight in vehicle scene, got ${spotCount}`);
+    assert.ok(avatarSrc.includes('SHARED_SKINNED_MAT_CACHE') && avatarSrc.includes('setDetailDistance'), 'TacticalAvatar must share team materials and implement setDetailDistance');
+    assert.ok(!/\.shadowBlur\s*=/.test(mainSrc), 'main.js must contain zero CPU shadowBlur assignments');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.7 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.8 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

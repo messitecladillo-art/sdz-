@@ -11,6 +11,8 @@ import {
 } from '../physics/HumanoidBiomechanics.js';
 
 const GEO_CACHE = new Map();
+const SHARED_SKINNED_MAT_CACHE = new Map();
+const MICRO_DETAIL_RE = /Glasses|Cord|WhiteTee|FrogTeeth|FrogTongue/i;
 const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();
 const SKINNED_ASSETS = {
@@ -19,6 +21,52 @@ const SKINNED_ASSETS = {
   xiaoyizi_frog: null,
 };
 let _charLoadPromise = null;
+
+/**
+ * SDZGTA V3.8: 清理 SkinnedMesh 上全零位移的无效 MorphTarget（如卫衣/裤子/鞋/眼镜附带的空 Blink/Talk 槽），
+ * 仅在真正具备面部表情位移的网格上保留 #define USE_MORPHTARGETS，减少 ~80% 顶点着色器形变采样开销。
+ */
+export function stripZeroMorphTargets(root) {
+  let stripped = 0;
+  let kept = 0;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry?.morphAttributes) return;
+    const posMorphs = obj.geometry.morphAttributes.position;
+    if (!posMorphs || !posMorphs.length) return;
+    let maxAbs = 0;
+    for (let mi = 0; mi < posMorphs.length; mi++) {
+      const arr = posMorphs[mi]?.array;
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k++) {
+        const a = Math.abs(arr[k]);
+        if (a > maxAbs) maxAbs = a;
+      }
+      if (maxAbs >= 1e-4) break;
+    }
+    if (maxAbs < 1e-4) {
+      obj.geometry.morphAttributes = {};
+      obj.morphTargetInfluences = undefined;
+      obj.morphTargetDictionary = undefined;
+      stripped++;
+    } else {
+      kept++;
+    }
+  });
+  return { stripped, kept };
+}
+
+function getSharedSkinnedMat(assetKey, team, sourceMat, teamTint) {
+  const cacheKey = `${assetKey}|${team}|${sourceMat.name || sourceMat.uuid}`;
+  let shared = SHARED_SKINNED_MAT_CACHE.get(cacheKey);
+  if (!shared) {
+    shared = sourceMat.clone();
+    if (teamTint && /Jacket|Sleeve|Pants/.test(shared.name || '')) {
+      shared.color.multiply(teamTint);
+    }
+    SHARED_SKINNED_MAT_CACHE.set(cacheKey, shared);
+  }
+  return shared;
+}
 
 /**
  * 预加载 Blender 4.3.2 原生 44 骨骼角色模型池：
@@ -41,6 +89,7 @@ export function preloadCharacterModels(basePath = '/assets') {
   _charLoadPromise = Promise.all(
     specs.map(([key, url]) =>
       loader.loadAsync(url).then((gltf) => {
+        stripZeroMorphTargets(gltf.scene);
         SKINNED_ASSETS[key] = { scene: gltf.scene, animations: gltf.animations || [] };
       }).catch((err) => {
         console.warn(`[SDZGTA] ${url} preload fallback:`, err);
@@ -312,6 +361,10 @@ export class TacticalAvatar {
     this._footIk = null;
     this._ikDiag = { errR: 0, errL: 0, wallTuck: 0 };
     this._skinnedMats = [];
+    this._sharedMatPairs = [];
+    this._ownsPrivateMats = false;
+    this._microMeshes = [];
+    this._detailNear = true;
     this._morphMeshes = [];
     this._blinkTimer = 1.6 + Math.random() * 2.6;
     this._blinkPhase = -1;
@@ -656,6 +709,9 @@ export class TacticalAvatar {
     // Cleanly swap out previous skinned rig if switching between student <-> xiaoyizi_human <-> xiaoyizi_frog!
     if (this.skinnedWrap) {
       if (this.mixer) this.mixer.stopAllAction();
+      if (this._ownsPrivateMats) {
+        for (const m of this._skinnedMats) m.dispose?.();
+      }
       this.root.remove(this.skinnedWrap);
       this.skinnedWrap = null;
       this.skinnedModel = null;
@@ -666,6 +722,10 @@ export class TacticalAvatar {
       this.bones = {};
       this._restQuat = {};
       this._skinnedMats = [];
+      this._sharedMatPairs = [];
+      this._ownsPrivateMats = false;
+      this._microMeshes = [];
+      this._detailNear = true;
       this._morphMeshes = [];
     }
 
@@ -683,11 +743,16 @@ export class TacticalAvatar {
     this.skinnedModel = cloned;
     this.skinnedWrap.add(cloned);
 
-    // Clone materials for enemy team differentiation + digital-dissolve emissive support (preserve Xiaoyizi's signature forest-green hoodie!)
+    // SDZGTA V3.8: Share team materials across all avatars of the same (assetKey, team),
+    // only lazily cloning private materials during the 0.52s digital-dissolve collapse!
     const isXiaoyizi = assetKey === 'xiaoyizi_human' || assetKey === 'xiaoyizi_frog';
     const teamTint = this.team === 'synth' ? new THREE.Color(0x525a68) : (!isXiaoyizi && this.team === 'bravo') ? new THREE.Color(0xb8a38a) : null;
     this._boneCount = 0;
     this._skinnedMats = [];
+    this._sharedMatPairs = [];
+    this._ownsPrivateMats = false;
+    this._microMeshes = [];
+    this._detailNear = true;
     this._morphMeshes = [];
     cloned.traverse((obj) => {
       if (obj.isBone) {
@@ -711,16 +776,15 @@ export class TacticalAvatar {
           }
         }
         if (obj.material) {
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          const clonedMats = mats.map((m) => {
-            const cm = m.clone();
-            if (teamTint && /Jacket|Sleeve|Pants/.test(cm.name || '')) {
-              cm.color.multiply(teamTint);
-            }
-            this._skinnedMats.push(cm);
-            return cm;
-          });
-          obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
+          const isArr = Array.isArray(obj.material);
+          const mats = isArr ? obj.material : [obj.material];
+          const matNames = mats.map((m) => m?.name || '').join('|');
+          if (MICRO_DETAIL_RE.test(`${obj.name || ''}|${matNames}`)) {
+            this._microMeshes.push(obj);
+          }
+          const sharedMats = mats.map((m) => getSharedSkinnedMat(assetKey, this.team, m, teamTint));
+          this._sharedMatPairs.push({ mesh: obj, isArray: isArr, shared: sharedMats });
+          obj.material = isArr ? sharedMats : sharedMats[0];
         }
       }
     });
@@ -1221,6 +1285,32 @@ export class TacticalAvatar {
     });
   }
 
+  setDetailDistance(distSq) {
+    const near = distSq < 26 * 26;
+    if (this._detailNear === near) return;
+    this._detailNear = near;
+    if (this._microMeshes && this._microMeshes.length) {
+      for (let i = 0; i < this._microMeshes.length; i++) {
+        this._microMeshes[i].visible = near;
+      }
+    }
+  }
+
+  _ensurePrivateMats() {
+    if (this._ownsPrivateMats || !this._sharedMatPairs?.length) return;
+    this._ownsPrivateMats = true;
+    this._skinnedMats = [];
+    for (let i = 0; i < this._sharedMatPairs.length; i++) {
+      const pair = this._sharedMatPairs[i];
+      const priv = pair.shared.map((m) => {
+        const c = m.clone();
+        this._skinnedMats.push(c);
+        return c;
+      });
+      pair.mesh.material = pair.isArray ? priv : priv[0];
+    }
+  }
+
   setWeapon(weaponId) {
     if (this.weaponId === weaponId) return;
     if (this.weaponMesh) this.weaponMount.remove(this.weaponMesh);
@@ -1257,16 +1347,27 @@ export class TacticalAvatar {
   }
 
   triggerEliminationCollapse(dirWorld = null, actorYaw = null) {
+    this._ensurePrivateMats();
     const yaw = actorYaw !== null ? actorYaw : this.root.rotation.y;
     this.impulseSim.triggerCollapse(dirWorld, yaw);
   }
 
   resetCollapse() {
     this.impulseSim.reset();
-    for (const m of this._skinnedMats) {
-      if (m.emissive) {
-        m.emissive.setHex(0x000000);
-        m.emissiveIntensity = 0;
+    if (this._ownsPrivateMats) {
+      for (const m of this._skinnedMats) m.dispose?.();
+      this._skinnedMats = [];
+      this._ownsPrivateMats = false;
+      for (let i = 0; i < this._sharedMatPairs.length; i++) {
+        const pair = this._sharedMatPairs[i];
+        pair.mesh.material = pair.isArray ? pair.shared : pair.shared[0];
+      }
+    } else {
+      for (const m of this._skinnedMats) {
+        if (m.emissive) {
+          m.emissive.setHex(0x000000);
+          m.emissiveIntensity = 0;
+        }
       }
     }
     if (this.skinnedWrap) {
@@ -1456,6 +1557,7 @@ export class TacticalAvatar {
 
       // Zero-gore 0.52s joint-constrained elimination collapse into cyan/gold digital voxel dissolve!
       if (imp.collapsing) {
+        this._ensurePrivateMats();
         const ct = imp.collapseT;
         const ease = ct * ct;
         this.skinnedWrap.position.y = -ease * 0.58;

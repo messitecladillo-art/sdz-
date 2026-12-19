@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V3.7 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '3.7.0', `Expected version 3.7.0, got ${bootMetrics.version}`);
+    console.log('[V3.8 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '3.8.0', `Expected version 3.8.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
     assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
 

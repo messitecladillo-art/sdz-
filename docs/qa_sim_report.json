@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 23,
+  "passed": 24,
   "checks": [
     {
       "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
@@ -93,7 +93,11 @@
     {
       "name": "V3.7 pre-allocated 7-pool VFX instanceColor + entity rangefinder + armor-break/whiz audio + AI 3D aim pitch",
       "ok": true
+    },
+    {
+      "name": "V3.8 68m spatial partitioning + zero-delta morph strip + shared avatar materials + frustum HLOD + zero shadowBlur",
+      "ok": true
     }
   ],
-  "elapsedSec": 5.94
+  "elapsedSec": 8.15
 }

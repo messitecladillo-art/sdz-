@@ -82,7 +82,7 @@ export function batchCampus(gltf) {
     const cells=new Map();
     for(const {obj} of nodes){
       const transform=inverseRoot.clone().multiply(obj.matrixWorld),e=transform.elements;
-      const cell=Math.floor(e[12]/125)+','+Math.floor(e[14]/125);
+      const cell=Math.floor(e[12]/180)+','+Math.floor(e[14]/180);
       if(!cells.has(cell))cells.set(cell,[]);
       cells.get(cell).push(transform);obj.removeFromParent();
     }

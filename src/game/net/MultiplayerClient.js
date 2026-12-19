@@ -372,6 +372,7 @@ export class MultiplayerClient {
       if (!vis) continue;
 
       p.avatar.setShadowCasting?.(distSq < 42 * 42);
+      p.avatar.setDetailDistance?.(distSq);
       let animStepDt = 0;
       if (distSq < 36 * 36) {
         animStepDt = dt; // 60Hz full IK + lip-sync

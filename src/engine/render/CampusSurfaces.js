@@ -268,6 +268,8 @@ if(vCampusRole>.5){
 
 function install(material, texture, glass, wetnessUniform) {
   const copy = material.clone();
+  copy.color.setRGB(1, 1, 1);
+  copy.vertexColors = true;
   const oldCompile = material.onBeforeCompile, oldKey = material.customProgramCacheKey();
   if (glass) copy.defines = { ...copy.defines, CAMPUS_GLASS: 1 };
   copy.onBeforeCompile = function (shader, renderer) {
@@ -302,11 +304,12 @@ function install(material, texture, glass, wetnessUniform) {
 }
 
 export function applyCampusSurfaces(root, renderer, wetnessUniform) {
-  const cache = new Map(), assignments = [];
+  const cache = new Map(), assignments = [], usedGeos = new Set();
   let texture;
   root.traverse((mesh) => {
     if (!mesh.isMesh || mesh.isInstancedMesh || Array.isArray(mesh.material)) return;
-    const owner = ownerName(mesh, root), source = mesh.material, g = mesh.geometry;
+    const owner = ownerName(mesh, root), source = mesh.material;
+    let g = mesh.geometry;
     if (!owner || !source?.isMeshStandardMaterial || source.transparent || source.emissive?.getHex() ||
       /砚池\s*@|@375845/i.test(source.name) || !g?.attributes?.normal) return;
     const glass = /玻璃|@[0-9a-f]{6}/i.test(source.name) || (source.metalness > 0.35 && source.roughness < 0.27);
@@ -328,14 +331,40 @@ export function applyCampusSurfaces(root, renderer, wetnessUniform) {
       if (role) { roles.fill(role); found = true; }
     }
     if (!found) return;
+    if (usedGeos.has(g)) {
+      g = g.clone();
+      mesh.geometry = g;
+    }
+    usedGeos.add(g);
+    const colAttr = g.getAttribute('color');
+    if (!colAttr || !source.vertexColors) {
+      const { r, g: green, b } = source.color;
+      const vc = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        vc[i * 3] = r;
+        vc[i * 3 + 1] = green;
+        vc[i * 3 + 2] = b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(vc, 3));
+    } else if (source.color.r !== 1 || source.color.g !== 1 || source.color.b !== 1) {
+      const { r, g: green, b } = source.color;
+      const vc = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        vc[i * 3] = colAttr.getX(i) * r;
+        vc[i * 3 + 1] = colAttr.getY(i) * green;
+        vc[i * 3 + 2] = colAttr.getZ(i) * b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(vc, 3));
+    }
     if (!texture) texture = makeSurfaceTexture(renderer);
     if (!g.getAttribute('campusRole')) {
       g.setAttribute('campusRole', new THREE.Uint8BufferAttribute(roles, 1));
       if (glass) g.setAttribute('campusPane', paneCoordinates(g));
     }
-    if (!cache.has(source)) cache.set(source, install(source, texture, glass, wetnessUniform));
+    const physKey = `${glass ? 'G' : 'M'}|${source.roughness.toFixed(3)}|${source.metalness.toFixed(3)}|${source.side}|${source.flatShading ? 1 : 0}|${source.polygonOffset ? `${source.polygonOffsetFactor}_${source.polygonOffsetUnits}` : 0}|${source.map ? source.map.uuid : ''}`;
+    if (!cache.has(physKey)) cache.set(physKey, install(source, texture, glass, wetnessUniform));
     assignments.push([mesh, source]);
-    mesh.material = cache.get(source);
+    mesh.material = cache.get(physKey);
   });
   return {
     texture,

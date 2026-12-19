@@ -108,7 +108,14 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
   const originals = new Map();
   const pos = new THREE.Vector3();
   const lastPos = new THREE.Vector3(1e5, 1e5, 1e5);
+  const lastQuat = new THREE.Quaternion();
+  let hasLastQuat = false;
   let activeLimit = -1;
+  const frustum = new THREE.Frustum();
+  const projMat = new THREE.Matrix4();
+  const treeSphere = new THREE.Sphere();
+  const tmpCenter = new THREE.Vector3();
+  const nearOrigins = new Map();
 
   model.traverse((o) => {
     if (!o.isMesh || !o.material?.isMeshStandardMaterial) return;
@@ -147,34 +154,60 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
     trees.name = 'detail' + name;
     trees.count = 0;
     trees.visible = false;
-    trees.frustumCulled = false;
-    trees.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 600);
+    trees.frustumCulled = true;
+    trees.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 12);
     trees.receiveShadow = true;
     trees.castShadow = true;
     model.add(trees);
     near.set(name, trees);
+    nearOrigins.set(name, []);
   }
 
   function update(cam, capacity) {
     pos.copy(cam.position);
-    const cap = pos.y < 38 ? Math.min(maxNearTrees, capacity) : 0;
-    if (activeLimit === cap && pos.distanceToSquared(lastPos) < 81) return;
+    const cap = pos.y < 38 ? Math.min(maxNearTrees, capacity, 11) : 0;
+    const moved = pos.distanceToSquared(lastPos) >= 25; // 5m
+    const turned = Boolean(cam.quaternion && (!hasLastQuat || lastQuat.angleTo(cam.quaternion) >= 0.15));
+    if (activeLimit === cap && !moved && !turned) return;
     lastPos.copy(pos);
+    if (cam.quaternion) {
+      lastQuat.copy(cam.quaternion);
+      hasLastQuat = true;
+    }
     activeLimit = cap;
 
+    let hasFrustum = false;
+    if (cam.projectionMatrix && cam.matrixWorldInverse) {
+      cam.updateMatrixWorld();
+      projMat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projMat);
+      hasFrustum = true;
+    }
+
     const shortlist = [];
-    const maxDistSq = cap > 24 ? 48 * 48 : 34 * 34;
+    const maxDistSq = cap > 8 ? 26 * 26 : 20 * 20;
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i];
       item.wasNear = item.near;
       item.d = (item.origin.x - pos.x) ** 2 + (item.origin.z - pos.z) ** 2;
       if (item.near) item.d *= 0.85;
-      if (item.d < maxDistSq && cap > 0) shortlist.push(item);
+      if (item.d < maxDistSq && cap > 0) {
+        if (item.d < 64 || !hasFrustum) {
+          shortlist.push(item);
+        } else {
+          tmpCenter.set(item.origin.x, item.origin.y + 4.8, item.origin.z);
+          treeSphere.set(tmpCenter, 7.5);
+          if (frustum.intersectsSphere(treeSphere)) shortlist.push(item);
+        }
+      }
       item.near = false;
     }
     shortlist.sort((a, b) => a.d - b.d);
 
-    for (const group of near.values()) group.count = 0;
+    for (const [name, group] of near) {
+      group.count = 0;
+      nearOrigins.get(name).length = 0;
+    }
     const takeCount = Math.min(cap, shortlist.length);
     for (let i = 0; i < takeCount; i++) {
       const item = shortlist[i];
@@ -182,12 +215,34 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
       const group = near.get(item.name);
       if (group && group.count < maxNearTrees) {
         group.setMatrixAt(group.count++, item.matrix);
+        nearOrigins.get(item.name).push(item.origin);
       }
     }
-    for (const group of near.values()) {
+    for (const [name, group] of near) {
       group.visible = group.count > 0;
       if (group.visible) {
         group.instanceMatrix.needsUpdate = true;
+        const pts = nearOrigins.get(name);
+        let sx = 0, sy = 0, sz = 0;
+        for (let k = 0; k < pts.length; k++) {
+          sx += pts[k].x;
+          sy += pts[k].y;
+          sz += pts[k].z;
+        }
+        const inv = 1 / pts.length;
+        const cx = sx * inv;
+        const cy = sy * inv + 4.5;
+        const cz = sz * inv;
+        let maxR2 = 0;
+        for (let k = 0; k < pts.length; k++) {
+          const dx = pts[k].x - cx;
+          const dy = (pts[k].y + 4.5) - cy;
+          const dz = pts[k].z - cz;
+          const r2 = dx * dx + dy * dy + dz * dz;
+          if (r2 > maxR2) maxR2 = r2;
+        }
+        group.boundingSphere.center.set(cx, cy, cz);
+        group.boundingSphere.radius = Math.sqrt(maxR2) + 8.5;
       }
     }
     for (const [old, items] of originals) {

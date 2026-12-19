@@ -311,7 +311,7 @@ function drawInkFxCanvas(dt) {
     return;
   }
   inkCanvasDirty = true;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
   const w = Math.max(1, Math.floor(window.innerWidth * dpr));
   const h = Math.max(1, Math.floor(window.innerHeight * dpr));
   if (inkFxCanvas.width !== w || inkFxCanvas.height !== h) {
@@ -345,8 +345,13 @@ function drawInkFxCanvas(dt) {
       const a0 = rel - Math.PI * 0.5;
       const span = se.kind === 'fire' ? 0.24 : 0.14;
       ctx.save();
-      ctx.shadowColor = `rgba(242, 184, 108, ${(alpha * 0.7).toFixed(3)})`;
-      ctx.shadowBlur = 8 * dpr;
+      ctx.lineCap = 'round';
+      // Zero-shadowBlur soft halo under-stroke (eliminates per-frame CPU Gaussian blur stall!)
+      ctx.strokeStyle = `rgba(242, 184, 108, ${(alpha * 0.24).toFixed(3)})`;
+      ctx.lineWidth = (se.kind === 'fire' ? 8.5 : 5.5) * dpr;
+      ctx.beginPath();
+      ctx.arc(cx, cy, sndR, a0 - span * 0.85, a0 + span * 0.85);
+      ctx.stroke();
       const segs = 10;
       for (let s = 0; s < segs; s++) {
         const u0 = s / segs, u1 = (s + 1) / segs, um = (u0 + u1) * 0.5;
@@ -355,7 +360,6 @@ function drawInkFxCanvas(dt) {
           ? `rgba(246, 198, 122, ${(alpha * taper).toFixed(3)})`
           : `rgba(232, 212, 176, ${(alpha * taper).toFixed(3)})`;
         ctx.lineWidth = Math.max(1.0, (se.kind === 'fire' ? 4.0 : 2.4) * dpr * taper);
-        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.arc(cx, cy, sndR, a0 - span + u0 * span * 2, a0 - span + u1 * span * 2);
         ctx.stroke();
@@ -386,8 +390,13 @@ function drawInkFxCanvas(dt) {
     const halfSpan = (0.34 + 0.10 * arc.intensity) * (0.85 + 0.15 * t);
 
     ctx.save();
-    ctx.shadowColor = `rgba(182, 34, 18, ${(alpha * 0.65).toFixed(3)})`;
-    ctx.shadowBlur = 14 * dpr;
+    // Zero-shadowBlur soft vermilion under-glow (GPU-fast layered ink instead of CPU blur!)
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(182, 34, 18, ${(alpha * 0.24).toFixed(3)})`;
+    ctx.lineWidth = 18.0 * dpr * arc.intensity;
+    ctx.beginPath();
+    ctx.arc(cx, cy, dmgR, centerAng - halfSpan * 0.88, centerAng + halfSpan * 0.88);
+    ctx.stroke();
 
     // 4 multi-bristle flying-white (飞白) strokes simulating dry vermilion calligraphy brush
     const bristles = [
@@ -543,16 +552,20 @@ function drawVoiceWheel() {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(10, 8, 6, 0.94)';
-  ctx.shadowBlur = 4;
+  ctx.strokeStyle = 'rgba(10, 8, 6, 0.92)';
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
   ctx.font = 'italic 10.5px "Claude Serif", Georgia, serif';
   ctx.fillStyle = '#eb9a72';
+  ctx.strokeText('CH-013 · 语音轮盘', cx, cy - 22);
   ctx.fillText('CH-013 · 语音轮盘', cx, cy - 22);
   ctx.font = '800 17.5px "Claude Serif", Georgia, serif';
   ctx.fillStyle = '#f8f2e6';
+  ctx.strokeText(sel.title, cx, cy + 2);
   ctx.fillText(sel.title, cx, cy + 2);
   ctx.font = '10.5px "Claude Sans", sans-serif';
   ctx.fillStyle = 'rgba(248, 242, 230, 0.78)';
+  ctx.strokeText(sel.sub, cx, cy + 23);
   ctx.fillText(sel.sub, cx, cy + 23);
 
   // Subtle brass pointer needle extending cleanly to inner collar edge
@@ -1464,12 +1477,35 @@ campusMapImg.src = '/assets/map.jpg';
 
 const compassCanvas = $('compassCanvas');
 const compassCtx = compassCanvas.getContext('2d');
+let _lastCompassYaw = 1e9;
+let _lastCompassX = 1e9;
+let _lastCompassZ = 1e9;
+let _lastCompassSnd = -1;
+let _lastCompassMode = '';
 
 function drawCompass() {
+  const sndCount = director?.soundEvents?.length || 0;
+  const curMode = director?.mode || '';
+  if (
+    sndCount === 0 &&
+    _lastCompassSnd === 0 &&
+    curMode === _lastCompassMode &&
+    Math.abs(player.yaw - _lastCompassYaw) < 0.0015 &&
+    Math.abs(player.pos.x - _lastCompassX) < 0.35 &&
+    Math.abs(player.pos.z - _lastCompassZ) < 0.35
+  ) {
+    return;
+  }
+  _lastCompassYaw = player.yaw;
+  _lastCompassX = player.pos.x;
+  _lastCompassZ = player.pos.z;
+  _lastCompassSnd = sndCount;
+  _lastCompassMode = curMode;
+
   const w = compassCanvas.width, h = compassCanvas.height;
   compassCtx.clearRect(0, 0, w, h);
 
-  // V3.3 Nano Banana Brass Astrolabe Curved Compass in Claude Serif (tracks ui_compass_arch.webp curve!)
+  // V3.8 Zero-shadowBlur Nano Banana Brass Astrolabe Curved Compass in Claude Serif
   const headingDeg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
   const pxPerDeg = 2.85;
   const labels = {
@@ -1492,8 +1528,9 @@ function drawCompass() {
   };
 
   compassCtx.save();
-  compassCtx.shadowColor = 'rgba(12, 9, 6, 0.96)';
-  compassCtx.shadowBlur = 4;
+  compassCtx.strokeStyle = 'rgba(12, 9, 6, 0.92)';
+  compassCtx.lineWidth = 2.4;
+  compassCtx.lineJoin = 'round';
   compassCtx.textAlign = 'center';
   compassCtx.textBaseline = 'middle';
 
@@ -1519,10 +1556,12 @@ function drawCompass() {
     if (isCard) {
       compassCtx.font = '700 11.5px "Claude Serif", Georgia, serif';
       compassCtx.fillStyle = norm % 90 === 0 ? '#F4CD88' : '#F8F2E6';
+      compassCtx.strokeText(labels[norm], 0, -1);
       compassCtx.fillText(labels[norm], 0, -1);
     } else if (norm % 30 === 0) {
       compassCtx.font = 'italic 9.5px "Claude Serif", Georgia, serif';
       compassCtx.fillStyle = 'rgba(246, 239, 227, 0.84)';
+      compassCtx.strokeText(`${norm}°`, 0, -1);
       compassCtx.fillText(`${norm}°`, 0, -1);
     }
     compassCtx.restore();
@@ -1538,6 +1577,7 @@ function drawCompass() {
     compassCtx.globalAlpha = ea;
     compassCtx.fillStyle = color;
     compassCtx.font = '700 11px "Claude Serif", serif';
+    compassCtx.strokeText(symbol, x, arcY(x) + 17);
     compassCtx.fillText(symbol, x, arcY(x) + 17);
   };
 
@@ -2189,7 +2229,7 @@ function updatePlayerLocomotion(dt) {
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || !!tb.boost,
       handbrake: keys.has('Space') && v.domain === 'ground',
     };
-    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor);
+    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor, camera);
     vehicles.updateCockpit(dt, v, input.left - input.right, input.forward - input.backward, player.operatorId);
     audio.updateVehicleAudio(dt, v, true);
     player.pos.copy(v.pos);
@@ -2201,7 +2241,7 @@ function updatePlayerLocomotion(dt) {
     return;
   }
 
-  vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor);
+  vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera);
   vehicles.updateCockpit(dt, null);
   audio.updateVehicleAudio(dt, null, false);
 
@@ -3142,9 +3182,9 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.7)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.8)
   window.__SDZGTA__ = {
-    version: '3.7.0',
+    version: '3.8.0',
     resetPerfStats: () => { postPipeline?.resetFboResizes?.(); },
     setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
       if (open) openVoiceWheel(sectorIdx);
@@ -3178,7 +3218,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '3.7.0',
+      version: '3.8.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -3451,7 +3491,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.7.0',
+      version: '3.8.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),

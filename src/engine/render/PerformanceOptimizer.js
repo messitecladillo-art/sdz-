@@ -12,6 +12,12 @@ export class WorldPartitionHLOD {
     this.items = [];
     this.cells = new Map(); // 64m cellKey -> items[]
     this._lastCam = new THREE.Vector3(1e6, 1e6, 1e6);
+    this._lastFwd = new THREE.Vector3(0, 0, -1);
+    this._lastIndoor = null;
+    this._curFwd = new THREE.Vector3();
+    this._frustum = new THREE.Frustum();
+    this._projMat = new THREE.Matrix4();
+    this._sphere = new THREE.Sphere();
   }
 
   registerPartitionRoot(root) {
@@ -22,17 +28,22 @@ export class WorldPartitionHLOD {
       const isMicro =
         obj.userData?.sdz_tier === 'micro' ||
         /书脊|单车|自行车|踏板车|花束|课桌|餐桌|回收车|铁树|塑料凳|吹塑联椅|盆栽|球拍|吸声板|吊灯/.test(obj.name);
+      const tier = obj.userData?.sdz_tier || (isMicro ? 'micro' : 'struct');
       const zone = obj.userData?.sdz_zone || 'campus_detail';
-      obj.castShadow = !isMicro && !obj.material?.transparent;
+      obj.castShadow = tier !== 'micro' && tier !== 'ornament' && !obj.material?.transparent;
       obj.receiveShadow = true;
       box.setFromObject(obj);
       const center = box.getCenter(new THREE.Vector3());
       const radius = box.getSize(new THREE.Vector3()).length() * 0.5;
-      // HLOD0 (micro props): 46m; HLOD1 (interior rooms): 88m; HLOD2 (bridges/plazas/arts/facades): 185m
-      const isExteriorLandmark =
+      // HLOD tiers: landmark=220m, exterior=175m, ornament=96m, indoor struct=84m, micro=46m
+      const isExterior =
         zone === 'campus_detail' || zone === 'pond_hill' || zone === 'plaza' || zone === 'arts' || zone === 'dacheng' || zone === 'library';
-      const maxRange = isMicro ? 46 : isExteriorLandmark ? 185 : 88;
-      const item = { obj, center, radius, maxRange };
+      const maxRange =
+        tier === 'landmark' ? 220 :
+        tier === 'micro' ? 46 :
+        tier === 'ornament' ? 96 :
+        isExterior ? 175 : 84;
+      const item = { obj, center, radius, maxRange, isMicro: tier === 'micro', isExterior };
       this.items.push(item);
       const key = `${Math.floor(center.x / 64)},${Math.floor(center.z / 64)}`;
       if (!this.cells.has(key)) this.cells.set(key, []);
@@ -45,15 +56,47 @@ export class WorldPartitionHLOD {
     this.registerPartitionRoot(root);
   }
 
-  update(camPos, scaleMult = 60) {
-    if (this.items.length === 0) return;
-    if (camPos.distanceToSquared(this._lastCam) < 6.25) return;
+  update(camOrPos, scaleMult = 60, inIndoorZone = false) {
+    if (this.items.length === 0 || !camOrPos) return;
+    const isCam = Boolean(camOrPos.isCamera || (camOrPos.projectionMatrix && camOrPos.matrixWorldInverse));
+    const camPos = isCam ? camOrPos.position : camOrPos;
+    const indoorFlag = Boolean(inIndoorZone);
+
+    if (isCam) camOrPos.getWorldDirection(this._curFwd);
+    const moved = camPos.distanceToSquared(this._lastCam) >= 4.84; // >2.2m
+    const turned = isCam && this._curFwd.dot(this._lastFwd) < 0.994; // >~6.3deg / 0.11 rad
+    const indoorChanged = this._lastIndoor !== indoorFlag;
+    if (!moved && !turned && !indoorChanged) return;
+
     this._lastCam.copy(camPos);
+    if (isCam) {
+      camOrPos.updateMatrixWorld();
+      this._lastFwd.copy(this._curFwd);
+      this._projMat.multiplyMatrices(camOrPos.projectionMatrix, camOrPos.matrixWorldInverse);
+      this._frustum.setFromProjectionMatrix(this._projMat);
+    }
+    this._lastIndoor = indoorFlag;
+
     const mult = Math.max(0.68, Math.min(1.3, scaleMult / 60));
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
-      const r = it.maxRange * mult + it.radius * 0.35;
-      it.obj.visible = camPos.distanceToSquared(it.center) <= r * r;
+      const baseRange = !indoorFlag && !it.isExterior && it.isMicro ? Math.min(it.maxRange, 30) : it.maxRange;
+      const r = baseRange * mult + it.radius * 0.35;
+      const d2 = camPos.distanceToSquared(it.center);
+      if (d2 > r * r) {
+        it.obj.visible = false;
+        continue;
+      }
+      if (isCam) {
+        const nearPad = it.radius + 8.0;
+        if (d2 > nearPad * nearPad) {
+          this._sphere.center.copy(it.center);
+          this._sphere.radius = it.radius + 2.5;
+          it.obj.visible = this._frustum.intersectsSphere(this._sphere);
+          continue;
+        }
+      }
+      it.obj.visible = true;
     }
   }
 }
@@ -135,8 +178,12 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
         vec3 P = vec3(0.0);
         float depth = 9999.0;
         if (aoWeight > 0.05 || uSonarRadius > 0.0) {
-          P = readPoint(coord);
-          depth = -P.z;
+          float rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
+          if (rawZ < 0.9995) {
+            float z = exp2(rawZ * logFar) - 1.0;
+            P = vec3((2.0 * coord - 1.0) * z / focal, -z);
+            depth = z;
+          }
         }
 
         // 2. Adaptive Bilateral Min-Depth Normal (zero extra taps on flat walls, halo-free silhouettes!) + 4-Tap GTAO + 2-Tap SSGI + Wet Floor SSR

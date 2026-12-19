@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WATER_Y, LIAN_LAKE_BOUNDS } from '../CampusCoords.js';
 
 function makeUrbanTexture(kind) {
@@ -143,6 +144,31 @@ export function buildFullMapUrbanRing(clockUniform) {
   const cyanGlow = new THREE.MeshStandardMaterial({ color: 0x5beaff, emissive: 0x26d4ff, emissiveIntensity: 1.5, roughness: 0.2 });
   const warmGlow = new THREE.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb347, emissiveIntensity: 1.8, roughness: 0.25 });
 
+  // SDZGTA V3.8: Merge static outer-ring geometry by material to cut ~25 redundant Draw Calls with 0 visual change!
+  const staticMergeBuckets = new Map();
+  const _mergeMat = new THREE.Matrix4();
+  const _mergePos = new THREE.Vector3();
+  const _mergeQuat = new THREE.Quaternion();
+  const _mergeScale = new THREE.Vector3(1, 1, 1);
+  const _mergeEuler = new THREE.Euler();
+  const pushStaticPart = (geo, mat, px, py, pz, rotY = 0, opts = {}) => {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    geo.dispose();
+    _mergePos.set(px, py, pz);
+    _mergeEuler.set(0, rotY, 0);
+    _mergeQuat.setFromEuler(_mergeEuler);
+    _mergeMat.compose(_mergePos, _mergeQuat, _mergeScale);
+    g.applyMatrix4(_mergeMat);
+    let bucket = staticMergeBuckets.get(mat);
+    if (!bucket) {
+      bucket = { mat, geos: [], receiveShadow: false, castShadow: false, name: opts.name || 'urban_merged' };
+      staticMergeBuckets.set(mat, bucket);
+    }
+    if (opts.receiveShadow) bucket.receiveShadow = true;
+    if (opts.castShadow) bucket.castShadow = true;
+    bucket.geos.push(g);
+  };
+
   // Road segments: [cx, cz, w, d, y, mat]
   const roads = [
     // 南环 · 新民西路宽幅大道（直接对接省丹中南门伸缩门外）
@@ -169,10 +195,7 @@ export function buildFullMapUrbanRing(clockUniform) {
   ];
 
   for (const [cx, cz, w, d, y, mat] of roads) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
-    m.position.set(cx, y - 0.12, cz);
-    m.receiveShadow = true;
-    root.add(m);
+    pushStaticPart(new THREE.BoxGeometry(w, 0.24, d), mat, cx, y - 0.12, cz, 0, { receiveShadow: true, name: 'urban_roads' });
     addFloorRect(cx, cz, w, d, y, 'stone');
   }
 
@@ -188,31 +211,21 @@ export function buildFullMapUrbanRing(clockUniform) {
   }
 
   // 2. Iconic Dreamcore Landmark: 新民西路「省丹中站 · 16:40」公交候车亭 (clean curb placement facing South Gate!)
-  const shelter = new THREE.Group();
-  shelter.position.set(-14, -0.58, 229.0);
-  shelter.rotation.y = Math.PI; // Faces north toward South Gate & Xinmin West Rd!
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.18, 2.5), darkSteel);
-  roof.position.set(0, 3.05, 0);
-  roof.castShadow = true;
-  shelter.add(roof);
+  // Shelter center (-14, -0.58, 229.0) rotated Math.PI around Y => local (lx, ly, lz) maps to (-14 - lx, -0.58 + ly, 229.0 - lz)
+  const shX = -14, shY = -0.58, shZ = 229.0;
+  pushStaticPart(new THREE.BoxGeometry(8.6, 0.18, 2.5), darkSteel, shX, shY + 3.05, shZ, Math.PI, { castShadow: true, name: 'urban_steel' });
   for (const sx of [-3.7, 0, 3.7]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 3.05, 8), darkSteel);
-    post.position.set(sx, 1.52, 0.88);
-    shelter.add(post);
+    pushStaticPart(new THREE.CylinderGeometry(0.07, 0.08, 3.05, 8), darkSteel, shX - sx, shY + 1.52, shZ - 0.88, Math.PI, { name: 'urban_steel' });
   }
   const signBoard = new THREE.Mesh(
     new THREE.BoxGeometry(3.6, 2.0, 0.18),
     new THREE.MeshStandardMaterial({ map: busTex, emissive: 0x3b7ca8, emissiveMap: busTex, emissiveIntensity: 0.78, roughness: 0.22 })
   );
-  signBoard.position.set(-1.75, 1.58, 0.80);
-  shelter.add(signBoard);
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.46, 0.54), timberMat);
-  bench.position.set(1.95, 0.35, 0.45);
-  shelter.add(bench);
-  const tube = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.07, 0.12), warmGlow);
-  tube.position.set(0, 2.92, 0.1);
-  shelter.add(tube);
-  root.add(shelter);
+  signBoard.position.set(shX - -1.75, shY + 1.58, shZ - 0.80);
+  signBoard.rotation.y = Math.PI;
+  root.add(signBoard);
+  pushStaticPart(new THREE.BoxGeometry(3.3, 0.46, 0.54), timberMat, shX - 1.95, shY + 0.35, shZ - 0.45, Math.PI, { receiveShadow: true, name: 'urban_timber' });
+  pushStaticPart(new THREE.BoxGeometry(7.4, 0.07, 0.12), warmGlow, shX, shY + 2.92, shZ - 0.1, Math.PI, { name: 'urban_warm_glow' });
   addBoxCollider(-14, 229.8, 8.6, 1.2, -0.6, 3.3, 'shelter');
 
   // 3. West District: 练湖 (Lian Lake) Navigable Open Water Basin + Lakeside Boardwalk & Twin Docks
@@ -265,24 +278,14 @@ export function buildFullMapUrbanRing(clockUniform) {
   root.add(waterMesh);
 
   // Timber Lakeside Boardwalk & Twin Boat Piers at East shore of Lian Lake (wx = -246..-284)
-  const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(10, 0.35, 360), timberMat);
-  boardwalk.position.set(-246, -0.58, 20);
-  boardwalk.receiveShadow = true;
-  root.add(boardwalk);
+  pushStaticPart(new THREE.BoxGeometry(10, 0.35, 360), timberMat, -246, -0.58, 20, 0, { receiveShadow: true, name: 'urban_timber' });
   addFloorRect(-246, 20, 10, 360, -0.40, 'wood');
 
   for (const pierZ of [-40, 130]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(34, 0.32, 8.5), timberMat);
-    pier.position.set(-266, -0.68, pierZ);
-    pier.receiveShadow = true;
-    root.add(pier);
+    pushStaticPart(new THREE.BoxGeometry(34, 0.32, 8.5), timberMat, -266, -0.68, pierZ, 0, { receiveShadow: true, name: 'urban_timber' });
     addFloorRect(-266, pierZ, 34, 8.5, -0.52, 'wood');
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.2, 8), darkSteel);
-    lamp.position.set(-281, 1.4, pierZ);
-    root.add(lamp);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), warmGlow);
-    bulb.position.set(-281, 3.6, pierZ);
-    root.add(bulb);
+    pushStaticPart(new THREE.CylinderGeometry(0.12, 0.14, 4.2, 8), darkSteel, -281, 1.4, pierZ, 0, { name: 'urban_steel' });
+    pushStaticPart(new THREE.SphereGeometry(0.28, 10, 8), warmGlow, -281, 3.6, pierZ, 0, { name: 'urban_warm_glow' });
   }
 
   // 4. North District: 北环运河货运堆场 (Instanced Shipping Containers + Gantry Crane + Radio Tower)
@@ -326,18 +329,15 @@ export function buildFullMapUrbanRing(clockUniform) {
   });
   containersInst.instanceMatrix.needsUpdate = true;
   if (containersInst.instanceColor) containersInst.instanceColor.needsUpdate = true;
+  containersInst.computeBoundingBox();
+  containersInst.computeBoundingSphere();
   root.add(containersInst);
 
   // North Freight Yard Communications & Extraction Tower (wx = -10, wz = -390)
-  const tower = new THREE.Group();
-  tower.position.set(-10, -0.62, -390);
-  const towerCore = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 3.2, 42, 6), darkSteel);
-  towerCore.position.y = 21;
-  tower.add(towerCore);
+  pushStaticPart(new THREE.CylinderGeometry(1.1, 3.2, 42, 6), darkSteel, -10, -0.62 + 21, -390, 0, { name: 'urban_steel' });
   const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
-  towerBeacon.position.y = 43;
-  tower.add(towerBeacon);
-  root.add(tower);
+  towerBeacon.position.set(-10, -0.62 + 43, -390);
+  root.add(towerBeacon);
   addBoxCollider(-10, -390, 6.4, 6.4, -0.7, 42, 'tower');
 
   // 5. East District: 东环高架桥与丹阳战术补给停机坪 (wx = +365, wz = -20)
@@ -366,20 +366,30 @@ export function buildFullMapUrbanRing(clockUniform) {
     const t = (i + 1) / rampSteps;
     const rh = t * 5.78;
     const rx = 315 + i * 2.9;
-    const step = new THREE.Mesh(new THREE.BoxGeometry(3.1, rh + 0.6, 10), concreteMat);
-    step.position.set(rx, (rh - 0.6) * 0.5, -20);
-    step.receiveShadow = true;
-    root.add(step);
+    pushStaticPart(new THREE.BoxGeometry(3.1, rh + 0.6, 10), concreteMat, rx, (rh - 0.6) * 0.5, -20, 0, { receiveShadow: true, name: 'urban_roads' });
     addFloorRect(rx, -20, 3.1, 10, rh, 'stone');
   }
 
   // Glowing perimeter beacons on Helipad
   for (const sx of [-19, 19]) {
     for (const sz of [-19, 19]) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 0.6), cyanGlow);
-      b.position.set(365 + sx, 6.05, -20 + sz);
-      root.add(b);
+      pushStaticPart(new THREE.BoxGeometry(0.6, 0.5, 0.6), cyanGlow, 365 + sx, 6.05, -20 + sz, 0, { name: 'urban_cyan_glow' });
     }
+  }
+
+  // Finalize merged static outer-ring meshes
+  for (const bucket of staticMergeBuckets.values()) {
+    if (!bucket.geos.length) continue;
+    const merged = mergeGeometries(bucket.geos, false);
+    for (const g of bucket.geos) g.dispose();
+    if (!merged) continue;
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, bucket.mat);
+    mesh.name = bucket.name;
+    mesh.receiveShadow = bucket.receiveShadow;
+    mesh.castShadow = bucket.castShadow;
+    root.add(mesh);
   }
 
   // 6. Outer Danyang Urban Skyline Blocks (InstancedMesh -> 1 Draw Call for 96 real-scale mid-rise buildings!)
@@ -427,20 +437,32 @@ export function buildFullMapUrbanRing(clockUniform) {
     }
   }
 
-  const bldgsInst = new THREE.InstancedMesh(bldgGeo, bldgMat, bldgList.length);
-  bldgsInst.castShadow = false; // Distant city blocks keep 0 shadow-pass overhead!
-  bldgsInst.receiveShadow = true;
-  bldgList.forEach((b, idx) => {
-    _p.set(b.x, b.h * 0.5 - 0.78, b.z);
-    _q.identity();
-    _s.set(b.w, b.h, b.d);
-    _m.compose(_p, _q, _s);
-    bldgsInst.setMatrixAt(idx, _m);
-    bldgsInst.setColorAt(idx, _c.setHex(b.color));
-  });
-  bldgsInst.instanceMatrix.needsUpdate = true;
-  if (bldgsInst.instanceColor) bldgsInst.instanceColor.needsUpdate = true;
-  root.add(bldgsInst);
+  // SDZGTA V3.8: Split outer urban skyline into 4 frustum-cullable quadrants (NE/NW/SE/SW) with exact bounding spheres!
+  const bldgQuadrants = new Map([['NE', []], ['NW', []], ['SE', []], ['SW', []]]);
+  for (const b of bldgList) {
+    const qk = (b.z < 0 ? 'N' : 'S') + (b.x >= 0 ? 'E' : 'W');
+    bldgQuadrants.get(qk).push(b);
+  }
+  for (const [qk, list] of bldgQuadrants) {
+    if (!list.length) continue;
+    const qInst = new THREE.InstancedMesh(bldgGeo, bldgMat, list.length);
+    qInst.name = `urban_bldgs_${qk}`;
+    qInst.castShadow = false; // Distant city blocks keep 0 shadow-pass overhead!
+    qInst.receiveShadow = true;
+    list.forEach((b, idx) => {
+      _p.set(b.x, b.h * 0.5 - 0.78, b.z);
+      _q.identity();
+      _s.set(b.w, b.h, b.d);
+      _m.compose(_p, _q, _s);
+      qInst.setMatrixAt(idx, _m);
+      qInst.setColorAt(idx, _c.setHex(b.color));
+    });
+    qInst.instanceMatrix.needsUpdate = true;
+    if (qInst.instanceColor) qInst.instanceColor.needsUpdate = true;
+    qInst.computeBoundingBox();
+    qInst.computeBoundingSphere();
+    root.add(qInst);
+  }
 
   // 7. Streetlamps along Xinmin West Rd & North Ring (InstancedMesh -> 2 Draw Calls!)
   const poleCoords = [];
@@ -461,6 +483,10 @@ export function buildFullMapUrbanRing(clockUniform) {
   });
   poleInst.instanceMatrix.needsUpdate = true;
   lampInst.instanceMatrix.needsUpdate = true;
+  poleInst.computeBoundingBox();
+  poleInst.computeBoundingSphere();
+  lampInst.computeBoundingBox();
+  lampInst.computeBoundingSphere();
   root.add(poleInst, lampInst);
 
   return {
