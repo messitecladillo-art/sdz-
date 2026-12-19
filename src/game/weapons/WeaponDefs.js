@@ -502,6 +502,142 @@ function createReflexReticleMaterial(weaponId) {
   });
 }
 
+let _muzzleFlameTexCache = null;
+let _barrelSmokeTexCache = null;
+
+function getMuzzleFlameTextures() {
+  if (_muzzleFlameTexCache !== null) {
+    return { star: _muzzleFlameTexCache, smoke: _barrelSmokeTexCache };
+  }
+  if (typeof document === 'undefined') {
+    _muzzleFlameTexCache = false;
+    _barrelSmokeTexCache = false;
+    return { star: null, smoke: null };
+  }
+  // 1. Crisp 128x128 HDR additive radial star-petal muzzle flame
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  const core = ctx.createRadialGradient(64, 64, 2, 64, 64, 58);
+  core.addColorStop(0.0, 'rgba(255, 255, 245, 1.0)');
+  core.addColorStop(0.18, 'rgba(255, 224, 142, 0.96)');
+  core.addColorStop(0.45, 'rgba(255, 146, 48, 0.56)');
+  core.addColorStop(0.82, 'rgba(220, 74, 18, 0.14)');
+  core.addColorStop(1.0, 'rgba(180, 40, 0, 0.0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, 128, 128);
+  // 4 sharp directional brake gas petals
+  ctx.save();
+  ctx.translate(64, 64);
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI * 0.5);
+    const pg = ctx.createLinearGradient(0, 0, 62, 0);
+    pg.addColorStop(0, 'rgba(255, 252, 232, 0.95)');
+    pg.addColorStop(0.35, 'rgba(255, 194, 88, 0.72)');
+    pg.addColorStop(1.0, 'rgba(255, 110, 28, 0.0)');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.quadraticCurveTo(32, -4, 62, 0);
+    ctx.quadraticCurveTo(32, 4, 0, 10);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  _muzzleFlameTexCache = new THREE.CanvasTexture(c);
+  _muzzleFlameTexCache.colorSpace = THREE.SRGBColorSpace;
+  _muzzleFlameTexCache.needsUpdate = true;
+
+  // 2. Soft translucent heat-smoke wisp
+  const sc = document.createElement('canvas');
+  sc.width = 64; sc.height = 64;
+  const sctx = sc.getContext('2d');
+  const sg = sctx.createRadialGradient(32, 34, 4, 32, 32, 30);
+  sg.addColorStop(0, 'rgba(232, 226, 214, 0.42)');
+  sg.addColorStop(0.55, 'rgba(195, 190, 182, 0.16)');
+  sg.addColorStop(1, 'rgba(180, 175, 170, 0.0)');
+  sctx.fillStyle = sg;
+  sctx.fillRect(0, 0, 64, 64);
+  _barrelSmokeTexCache = new THREE.CanvasTexture(sc);
+  _barrelSmokeTexCache.colorSpace = THREE.SRGBColorSpace;
+  _barrelSmokeTexCache.needsUpdate = true;
+
+  return { star: _muzzleFlameTexCache, smoke: _barrelSmokeTexCache };
+}
+
+/**
+ * V3.7 1P 真实枪口三交叉星焰 + 持续射击枪口热烟（挂载在精确 Blender Muzzle 挂点，零 GC，启动预编译零卡顿）
+ */
+function createMuzzleFlameRig(weaponId, muzzlePos) {
+  const { star, smoke } = getMuzzleFlameTextures();
+  const flameColor =
+    weaponId === 'awm' ? 0xd8f0ff :
+    weaponId === 'mp5k' ? 0xffb66c :
+    weaponId === 's12k' ? 0xffc864 : 0xffd47a;
+  const baseScale =
+    weaponId === 'awm' ? 0.24 :
+    weaponId === 's12k' ? 0.23 :
+    weaponId === 'akm' ? 0.19 :
+    weaponId === 'mp5k' ? 0.085 : 0.165;
+
+  const muzzleFlame = new THREE.Group();
+  muzzleFlame.position.copy(muzzlePos);
+  muzzleFlame.position.z -= 0.018;
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: flameColor,
+    map: star || null,
+    transparent: true,
+    opacity: weaponId === 'mp5k' ? 0.55 : 0.94,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+  });
+
+  // Front-facing brake star petal
+  const frontStar = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), mat);
+  frontStar.renderOrder = 12;
+  muzzleFlame.add(frontStar);
+
+  // Twin axial forward flame jets extending along -Z (extra-wide horizontal wing on AWM 2-chamber brake!)
+  const jetLen = weaponId === 'awm' ? 1.35 : weaponId === 's12k' ? 1.25 : 1.15;
+  const jetH = weaponId === 'awm' ? 0.72 : 0.58;
+  const jetGeo = new THREE.PlaneGeometry(jetLen, jetH);
+  jetGeo.translate(jetLen * 0.42, 0, 0);
+  const jetHMesh = new THREE.Mesh(jetGeo, mat);
+  jetHMesh.rotation.y = Math.PI * 0.5;
+  jetHMesh.renderOrder = 12;
+  muzzleFlame.add(jetHMesh);
+
+  const jetVMesh = new THREE.Mesh(jetGeo, mat);
+  jetVMesh.rotation.y = Math.PI * 0.5;
+  jetVMesh.rotation.x = Math.PI * 0.5;
+  jetVMesh.renderOrder = 12;
+  muzzleFlame.add(jetVMesh);
+
+  // Keep visible=true & hide via zero scale so boot renderer.compile pre-warms PSO cleanly!
+  muzzleFlame.scale.setScalar(0);
+
+  const smokeMat = new THREE.MeshBasicMaterial({
+    color: 0xe6e0d4,
+    map: smoke || null,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const barrelSmoke = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.11), smokeMat);
+  barrelSmoke.position.copy(muzzlePos);
+  barrelSmoke.position.y += 0.025;
+  barrelSmoke.position.z -= 0.015;
+  barrelSmoke.renderOrder = 11;
+  barrelSmoke.scale.setScalar(0);
+
+  return { muzzleFlame, muzzleBaseScale: baseScale, barrelSmoke, barrelSmokeMat: smokeMat };
+}
+
 /**
  * 构建极致颗粒度的第一人称写实双臂：
  * - 支持角色服装皮肤联动：省丹中校服（蓝白双杠）/ 小姨子·人形态（墨绿纯棉卫衣）/ 小姨子·奶蛙形态（墨绿卫衣 + 奶蛙金黄手指！）
@@ -954,6 +1090,11 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const builtHands = buildFirstPersonHands(tex, def.id === 'mp5k', entry.grip, entry.fore, entry.verticalFore, operatorId);
     g.add(builtHands.group);
 
+    // V3.7 1P Weapon-Specific 3D Star-Flame & Barrel Heat-Smoke mounted to exact Blender Muzzle socket
+    const flameRig = createMuzzleFlameRig(def.id, entry.muzzle);
+    g.add(flameRig.muzzleFlame);
+    g.add(flameRig.barrelSmoke);
+
     g.userData = {
       muzzleZ: entry.muzzle.z - 0.03,
       bolt,
@@ -976,6 +1117,11 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
       reflexMat,
       reflexMesh,
       reflexSpec,
+      muzzleFlame: flameRig.muzzleFlame,
+      muzzleBaseScale: flameRig.muzzleBaseScale,
+      barrelSmoke: flameRig.barrelSmoke,
+      barrelSmokeMat: flameRig.barrelSmokeMat,
+      muzzleRestPos: entry.muzzle.clone(),
       gripSockets,
       isGlbWeapon: true,
     };
@@ -1251,6 +1397,11 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     return batched.clone();
   }
 
+  const fbMuzzle = new THREE.Vector3(0, 0.018, muzzleZ - 0.03);
+  const fbFlame = createMuzzleFlameRig(def.id, fbMuzzle);
+  g.add(fbFlame.muzzleFlame);
+  g.add(fbFlame.barrelSmoke);
+
   g.userData = {
     muzzleZ: muzzleZ - 0.04,
     bolt,
@@ -1258,6 +1409,11 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     laserBeam,
     ammoLCD,
     charmPivot,
+    muzzleFlame: fbFlame.muzzleFlame,
+    muzzleBaseScale: fbFlame.muzzleBaseScale,
+    barrelSmoke: fbFlame.barrelSmoke,
+    barrelSmokeMat: fbFlame.barrelSmokeMat,
+    muzzleRestPos: fbMuzzle,
   };
   return g;
 }

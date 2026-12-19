@@ -19,6 +19,9 @@ export class ProceduralAudio {
     this.acousticZone = 'outdoor';
     this.shellBounceCount = 0;
     this.reloadStageCount = 0;
+    this.whizCount = 0;
+    this.armorBreakCount = 0;
+    this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
     this.voiceManifest = null;
@@ -669,6 +672,99 @@ export class ProceduralAudio {
     }
   }
 
+  /**
+   * V3.7 Delta-Force Ceramic Ballistic Armor-Break Shatter Confirmation Sound
+   */
+  playArmorBreak() {
+    this.armorBreakCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+
+    // 1. Crisp ceramic plate crack transient (high-passed noise burst)
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(3400, t);
+    hp.Q.value = 1.6;
+    const gn = this.ctx.createGain();
+    gn.gain.setValueAtTime(0.36, t);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    src.connect(hp).connect(gn);
+    this._route(gn, 0.12);
+    src.start(t);
+    src.stop(t + 0.12);
+
+    // 2. Dual crystalline shatter harmonic chimes (1850 Hz -> 2620 Hz)
+    for (const [f0, f1, delay, amp] of [[1850, 1280, 0, 0.18], [2620, 1940, 0.024, 0.15]]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f0, t + delay);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + delay + 0.09);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(amp, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.105);
+      osc.connect(g);
+      this._route(g, 0.08);
+      osc.start(t + delay);
+      osc.stop(t + delay + 0.11);
+    }
+  }
+
+  /**
+   * V3.7 Stereo-Panned Supersonic Bullet N-Wave Crack + Doppler Whiz-By (PUBG / Tarkov near-miss immersion!)
+   */
+  playBulletWhiz(pan = 0, closeness = 0.6) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastWhizAt < 90) return;
+    this._lastWhizAt = now;
+    this.whizCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const gainScale = 0.18 + Math.max(0, Math.min(1, closeness)) * 0.30;
+
+    let outNode = this.dryGain;
+    let panner = null;
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.95, Math.min(0.95, pan));
+      panner.connect(this.dryGain);
+      outNode = panner;
+    }
+
+    // 1. Razor-sharp 22ms supersonic crack
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, t);
+    bp.frequency.exponentialRampToValueAtTime(780, t + 0.024);
+    bp.Q.value = 1.4;
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(gainScale * 1.15, t);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+    src.connect(bp).connect(g1).connect(outNode);
+    src.start(t);
+    src.stop(t + 0.032);
+
+    // 2. 85ms Doppler pitch-drop air whiz
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1650 + closeness * 450, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.088);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'bandpass';
+    lp.frequency.setValueAtTime(1250, t);
+    lp.Q.value = 2.6;
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.exponentialRampToValueAtTime(gainScale * 0.42, t + 0.014);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.092);
+    osc.connect(lp).connect(g2).connect(outNode);
+    osc.start(t);
+    osc.stop(t + 0.098);
+  }
+
   playExplosion(distance = 0) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const atten = Math.max(0.08, 1 / (1 + distance * 0.025));
@@ -718,6 +814,8 @@ export class ProceduralAudio {
       irReady: Object.keys(this.irBuffers),
       shellBounceCount: this.shellBounceCount,
       reloadStageCount: this.reloadStageCount,
+      whizCount: this.whizCount,
+      armorBreakCount: this.armorBreakCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

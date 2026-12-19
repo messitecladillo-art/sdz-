@@ -73,6 +73,7 @@ async function run() {
   try {
     const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
     const page = await context.newPage();
+    await page.addInitScript(() => { window.__SDZGTA_FORCE_ACTIVE__ = true; });
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', (e) => errors.push(String(e)));
 
@@ -81,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V3.6 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.ok(bootMetrics.version >= '3.5.0', `Expected version >= 3.5.0, got ${bootMetrics.version}`);
+    console.log('[V3.7 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '3.7.0', `Expected version 3.7.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
     assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
 
@@ -124,15 +125,44 @@ async function run() {
       const before = window.__SDZGTA__.getMetrics().ammo;
       await new Promise((r) => setTimeout(r, 200));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const diagBeforeShot = window.__SDZGTA__.getPhysicsDiagnostics();
+      const promptEl = document.getElementById('interactPrompt');
+      const promptOpacity = promptEl && !promptEl.hidden ? parseFloat(getComputedStyle(promptEl).opacity || '1') : 0;
       canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: 3, bubbles: true, cancelable: true }));
       const after = window.__SDZGTA__.getMetrics().ammo;
-      return { before, after, pipActive: window.__SDZGTA__.getMetrics().pipActive };
+      return {
+        before,
+        after,
+        pipActive: window.__SDZGTA__.getMetrics().pipActive,
+        rangefinderDist: diagBeforeShot.rangefinderDist,
+        rangefinderOnTarget: diagBeforeShot.rangefinderOnTarget,
+        promptOpacity,
+      };
     });
     await settleFrames(page, 2);
     await page.screenshot({ path: path.join(OUT_DIR, 'v35_ads_pip_firing_muzzle.png') });
-    console.log('[V3.5 ADS PIP FIRING SHOT]', JSON.stringify(shotInfo));
+    console.log('[V3.7 ADS PIP FIRING SHOT]', JSON.stringify(shotInfo));
     assert.ok(shotInfo.after < shotInfo.before, 'Live chorded PiP shot must consume ammo');
     assert.equal(shotInfo.pipActive, true, 'PiP scope must stay active during live firing screenshot');
+    assert.ok(shotInfo.rangefinderDist > 7 && shotInfo.rangefinderDist < 16,
+      `Entity-aware PiP rangefinder must lock onto 11.5m bot instead of 101.5m wall (got ${shotInfo.rangefinderDist}m)`);
+    assert.ok(shotInfo.promptOpacity < 0.12, `Interact prompt must fade out during ADS (got opacity=${shotInfo.promptOpacity})`);
+
+    // V3.7 Showcase Shot: Hipfire 1P Muzzle Star-Flame + PMREM Metallic Receiver + Floating Claude-Serif Ink Hit Callout!
+    await page.evaluate(async () => {
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 2, bubbles: true }));
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.05, 0.01);
+      window.__SDZGTA__.placeBotInFront(10.0, false, 'akm', 'student');
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'akm' });
+      await new Promise((r) => setTimeout(r, 290));
+      window.__SDZGTA__.fire();
+      await new Promise((r) => requestAnimationFrame(r));
+      // Re-pulse second rapid burst round right before screenshot so both 3D star-flame AND hit ink tick are live in frame!
+      window.__SDZGTA__.fire();
+    });
+    await page.screenshot({ path: path.join(OUT_DIR, 'v37_muzzle_flame_and_hit_ink.png') });
+    console.log('[V3.7 MUZZLE FLAME & HIT INK SHOT] captured v37_muzzle_flame_and_hit_ink.png');
 
     // Release buttons cleanly and capture all 3 V3.6 transparent 1x sights (AKM Kobra / S12K EOTech / MP5K Micro T-2)
     await page.evaluate(() => {

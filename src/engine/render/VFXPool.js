@@ -178,14 +178,39 @@ export class VFXPool {
     scene.add(this.smokes);
 
     this.flashLight = new THREE.PointLight(0xffb85c, 0, 15, 2);
+    this.flashLight.visible = true;
     scene.add(this.flashLight);
     this.flashTimer = 0;
+
+    // V3.7 Zero-Stutter Pre-Allocation: allocate instanceColor on ALL 7 InstancedMesh pools at construction
+    // so boot renderer.compile() compiles USE_INSTANCING_COLOR PSOs upfront (eliminates 66ms first-shot recompile hitch!)
+    const initM = new THREE.Matrix4();
+    const initC = new THREE.Color(0xffffff);
+    for (const pool of [this.tracers, this.sparks, this.shells, this.decals, this.voxels, this.papers, this.smokes]) {
+      pool.setMatrixAt(0, initM);
+      pool.setColorAt(0, initC);
+      pool.instanceMatrix.needsUpdate = true;
+      if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
+      pool.count = 0;
+    }
   }
 
-  spawnMuzzleFlash(pos) {
-    this.flashLight.position.copy(pos);
-    this.flashLight.intensity = 18;
-    this.flashTimer = 0.045;
+  spawnMuzzleFlash(pos, forwardDir = null) {
+    if (forwardDir) {
+      // Push dynamic muzzle flash light 1.45m forward so it warms nearby walls/ground without blowing out the 1P handguard & sleeves!
+      this.flashLight.position.set(
+        pos.x + forwardDir.x * 1.45,
+        pos.y + forwardDir.y * 1.45,
+        pos.z + forwardDir.z * 1.45
+      );
+      this.flashLight.intensity = 5.8;
+      this.flashLight.distance = 12;
+    } else {
+      this.flashLight.position.copy(pos);
+      this.flashLight.intensity = 10;
+      this.flashLight.distance = 14;
+    }
+    this.flashTimer = 0.048;
   }
 
   /**

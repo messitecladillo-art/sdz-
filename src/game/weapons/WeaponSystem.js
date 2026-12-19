@@ -7,6 +7,9 @@ const _orig = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _step = new THREE.Vector3();
 const _right = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _toCam = new THREE.Vector3();
+const _closestPt = new THREE.Vector3();
 const _hit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 /**
@@ -43,10 +46,14 @@ export class WeaponSystem {
     this.adsBlend = 0;
     this.breathHold = false;
     this.rangefinderDist = 0;
+    this.rangefinderOnTarget = false;
     this._rfAcc = 0.05;
     this._rfLastDir = new THREE.Vector3();
     this._wallCheckAcc = 0.04;
     this._wallTargetPull = 0;
+    this.muzzleFlashVis = 0;
+    this.muzzleRoll = 0;
+    this.barrelHeat = 0;
     this.recoilPitch = 0;
     this.recoilYaw = 0;
     this.spreadBloom = 0;
@@ -77,6 +84,7 @@ export class WeaponSystem {
     this.viewModelPivot = new THREE.Group();
     this.viewModelPivot.position.set(0.245, -0.205, -0.455);
     this.camera.add(this.viewModelPivot);
+    this._viewCache = new Map();
     this.viewMesh = null;
     this.kickZ = 0;
     this.equip('qbz191');
@@ -109,9 +117,20 @@ export class WeaponSystem {
     this.drawTimer = this.drawDuration;
     this.sprayCount = 0;
     this._rfAcc = 0.05;
+    this.muzzleFlashVis = 0;
+    this.barrelHeat = 0;
+    this.rangefinderOnTarget = false;
     this.charmSwing = Math.min(0.45, this.charmSwing + 0.30);
     if (this.viewMesh) this.viewModelPivot.remove(this.viewMesh);
-    this.viewMesh = buildWeaponMesh(weaponId, true, this.operatorId);
+    const cacheKey = `${this.operatorId}:${weaponId}`;
+    let cached = this._viewCache.get(cacheKey);
+    if (!cached) {
+      cached = buildWeaponMesh(weaponId, true, this.operatorId);
+      this._viewCache.set(cacheKey, cached);
+    }
+    this.viewMesh = cached;
+    if (this.viewMesh.userData.muzzleFlame) this.viewMesh.userData.muzzleFlame.scale.setScalar(0);
+    if (this.viewMesh.userData.barrelSmoke) this.viewMesh.userData.barrelSmoke.scale.setScalar(0);
     if (this.viewMesh.userData.laserPivot) {
       this.viewMesh.userData.laserPivot.visible = this.laserEnabled;
     } else if (this.viewMesh.userData.laserBeam) {
@@ -332,8 +351,11 @@ export class WeaponSystem {
     this.kickZ = Math.min(0.095, this.kickZ + 0.046);
     this.boltKick = 0.075;
     this.charmSwing += 0.35;
+    this.muzzleFlashVis = 1.0;
+    this.muzzleRoll = Math.random() * Math.PI * 2;
+    this.barrelHeat = Math.min(1.0, this.barrelHeat + 0.24);
 
-    this.vfx?.spawnMuzzleFlash(muzzleOrigin);
+    this.vfx?.spawnMuzzleFlash(muzzleOrigin, aimDir);
     _right.crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
     if (def.id === 'awm') {
       // Bolt-action sniper: cycle bolt & eject gleaming .300 Win Mag brass casing during bolt pull!
@@ -516,9 +538,41 @@ export class WeaponSystem {
       );
     }
 
-    // V3.5 Throttled Raycast Rangefinder + Clamped Non-Clipping PEQ-15 Laser Beam & Target Dot!
+    // V3.7 1P Weapon-Specific 3D Star-Flame & Sustained-Fire Barrel Heat Smoke (~65ms crisp flash)
+    this.muzzleFlashVis = Math.max(0, this.muzzleFlashVis - dt * 15);
+    this.barrelHeat = Math.max(0, this.barrelHeat - dt * 0.52);
+    if (ud?.muzzleFlame) {
+      if (this.muzzleFlashVis > 0.01) {
+        const s = (ud.muzzleBaseScale || 0.16) * (0.72 + 0.42 * this.muzzleFlashVis) * (isAds ? 0.68 : 1.0);
+        ud.muzzleFlame.rotation.z = this.muzzleRoll;
+        ud.muzzleFlame.scale.set(s, s, s * (0.85 + 0.35 * this.muzzleFlashVis));
+      } else {
+        ud.muzzleFlame.scale.setScalar(0);
+      }
+    }
+    if (ud?.barrelSmoke && ud?.barrelSmokeMat) {
+      if (this.barrelHeat > 0.32 && this.muzzleFlashVis <= 0.02) {
+        const tSmoke = (this.barrelHeat - 0.32) / 0.68;
+        const drift = (performance.now() * 0.0022) % 1.0;
+        ud.barrelSmokeMat.opacity = Math.min(0.32, tSmoke * 0.28 * (1 - drift * 0.55));
+        ud.barrelSmoke.scale.setScalar(0.65 + drift * 0.75);
+        if (ud.muzzleRestPos) {
+          ud.barrelSmoke.position.set(
+            ud.muzzleRestPos.x + Math.sin(drift * 6.28) * 0.008,
+            ud.muzzleRestPos.y + 0.016 + drift * 0.055,
+            ud.muzzleRestPos.z - 0.015
+          );
+        }
+      } else {
+        ud.barrelSmoke.scale.setScalar(0);
+        ud.barrelSmokeMat.opacity = 0;
+      }
+    }
+
+    // V3.7 Entity-Aware Raycast Rangefinder + Non-Clipping PEQ-15 Laser Beam & Target Dot (hits Enemies, Vehicles & Campus!)
     const laserVis = Boolean(ud?.laserPivot && ud.laserPivot.visible && ud.laserBeam && ud.laserDot);
-    if (this.collider && this.camera && (usePip || laserVis)) {
+    const hasEntities = Boolean(opts.actors?.length || opts.vehicles);
+    if (this.collider && this.camera && (usePip || laserVis || hasEntities)) {
       this.camera.getWorldDirection(_dir);
       this._rfAcc += dt;
       if (this._rfAcc >= 0.05 || _dir.distanceToSquared(this._rfLastDir) > 0.000144) {
@@ -526,12 +580,36 @@ export class WeaponSystem {
         this._rfLastDir.copy(_dir);
         const maxRange = usePip ? 240 : 52;
         const rfHit = this.collider.raycastWorld(this.camera.position, _dir, maxRange, _hit);
-        this.rangefinderDist = rfHit ? rfHit.distance : 0;
+        let bestDist = rfHit ? rfHit.distance : maxRange;
+        let hitEntity = false;
+
+        if (opts.vehicles?.raycastVehicles) {
+          const vHit = opts.vehicles.raycastVehicles(this.camera.position, _dir, bestDist);
+          if (vHit && vHit.distance < bestDist) {
+            bestDist = vHit.distance;
+            hitEntity = true;
+          }
+        }
+        if (opts.actors) {
+          for (let j = 0; j < opts.actors.length; j++) {
+            const a = opts.actors[j];
+            if (!a || !a.alive || a.id === 'local') continue;
+            const cHit = raycastAnatomicalCapsules(a, this.camera.position, _dir, bestDist);
+            if (cHit && cHit.distance < bestDist) {
+              bestDist = cHit.distance;
+              hitEntity = true;
+            }
+          }
+        }
+
+        const didHit = bestDist < maxRange - 0.01;
+        this.rangefinderDist = didHit ? bestDist : 0;
+        this.rangefinderOnTarget = hitEntity;
         if (laserVis) {
-          const clampedLen = rfHit ? Math.max(0.35, Math.min(48, rfHit.distance - 0.12)) : 32;
+          const clampedLen = didHit ? Math.max(0.35, Math.min(48, bestDist - 0.10)) : 32;
           ud.laserBeam.scale.z = clampedLen;
           ud.laserDot.position.set(0, 0, -clampedLen);
-          ud.laserDot.visible = Boolean(rfHit && rfHit.distance < 48);
+          ud.laserDot.visible = Boolean(didHit && bestDist < 48);
           const dotScale = THREE.MathUtils.clamp(0.75 + clampedLen * 0.045, 0.75, 2.4);
           ud.laserDot.scale.setScalar(dotScale);
         }
@@ -896,6 +974,20 @@ export class WeaponSystem {
         this.projectiles.splice(i, 1);
       } else {
         p.pos.add(_step);
+        // V3.7 Stereo-Panned Supersonic Bullet Snap & Doppler Whiz-By when hostile round passes within 2.8m of head!
+        if (p.ownerId !== 'local' && !p.whizzed && this.camera) {
+          _toCam.subVectors(this.camera.position, _orig);
+          const projT = THREE.MathUtils.clamp(_toCam.dot(_dir), 0, stepDist);
+          _closestPt.copy(_orig).addScaledVector(_dir, projT);
+          const nearD = _closestPt.distanceTo(this.camera.position);
+          if (nearD > 0.35 && nearD < 2.8) {
+            p.whizzed = true;
+            _camRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+            _toCam.subVectors(_closestPt, this.camera.position);
+            const pan = THREE.MathUtils.clamp(_toCam.dot(_camRight) / 2.2, -0.95, 0.95);
+            this.audio?.playBulletWhiz?.(pan, 1 - nearD / 2.8);
+          }
+        }
         if (Math.random() < 0.55) {
           this.vfx?.spawnTracer(_orig, p.pos, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         }

@@ -21,7 +21,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.56,
     fogColor: 0xd7c9bc,
     fogNearDensity: 0.00175,
-    envIntensity: 0.38,
+    envIntensity: 0.56,
     exposure: 0.98,
     interiorLights: 0.82,
     skyStops: [[0, '#36588c'], [0.24, '#6b8fbb'], [0.40, '#e9b590'], [0.485, '#ffcb8c'], [0.535, '#d7c8b8'], [0.72, '#7d8380'], [1, '#606665']],
@@ -44,7 +44,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.48,
     fogColor: 0xd9c7b6,
     fogNearDensity: 0.0018,
-    envIntensity: 0.34,
+    envIntensity: 0.52,
     exposure: 0.96,
     interiorLights: 0.65,
     skyStops: [[0, '#46618e'], [0.28, '#7d92b6'], [0.41, '#e8ae84'], [0.485, '#ffc88c'], [0.53, '#d7c3ab'], [0.70, '#7d7b6f'], [1, '#666258']],
@@ -67,7 +67,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.42,
     fogColor: 0xc6d9e5,
     fogNearDensity: 0.0014,
-    envIntensity: 0.36,
+    envIntensity: 0.52,
     exposure: 0.97,
     interiorLights: 0.25,
     skyStops: [[0, '#4574ae'], [0.28, '#729cc9'], [0.42, '#a8c5dc'], [0.495, '#d1dce0'], [0.55, '#bbc5bf'], [0.68, '#949c88'], [1, '#777e6e']],
@@ -90,7 +90,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.44,
     fogColor: 0xdca58d,
     fogNearDensity: 0.0021,
-    envIntensity: 0.26,
+    envIntensity: 0.42,
     exposure: 0.94,
     interiorLights: 1.05,
     skyStops: [[0, '#2e3866'], [0.26, '#6d5e8e'], [0.41, '#d97a66'], [0.48, '#ffa66b'], [0.54, '#9a7a70'], [0.72, '#5a504e'], [1, '#3d3735']],
@@ -113,7 +113,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.32,
     fogColor: 0x131c2b,
     fogNearDensity: 0.0025,
-    envIntensity: 0.16,
+    envIntensity: 0.26,
     exposure: 1.06,
     interiorLights: 1.75,
     skyStops: [[0, '#040812'], [0.35, '#0b1529'], [0.48, '#172844'], [0.55, '#121b2c'], [1, '#090d14']],
@@ -172,6 +172,22 @@ function buildSkyTexture(preset) {
       for (let k = 0; k < 3; k++) {
         const sunRGB = isNight ? [120, 155, 220] : [148, 112, 82];
         px[i + k] = Math.min(255, Math.round(THREE.MathUtils.lerp(px[i + k], preset.cloudTint[k], alpha) + sun * sunRGB[k]));
+      }
+    }
+  }
+  // V3.7 Lower-Hemisphere Campus Courtyard Bounce (warm granite/terracotta/wet-asphalt reflections for PBR metallic weapons & vehicles)
+  const gndBounce = isNight ? [26, 36, 52] : [206, 178, 146];
+  for (let y = h / 2; y < h; y++) {
+    const downT = (y - h / 2) / (h / 2);
+    const horizonRim = Math.exp(-downT * 6.5);
+    for (let x = 0; x < w; x++) {
+      const az = (2 * Math.PI * x) / w;
+      const sunSide = Math.max(0, Math.cos(az - preset.sunAz));
+      const masonryVar = 0.86 + 0.28 * cloudNoise(x * 0.032, y * 0.048);
+      const bounceW = (0.14 + 0.28 * horizonRim) * (0.65 + 0.55 * sunSide) * masonryVar;
+      const i = (y * w + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        px[i + k] = Math.min(255, Math.round(THREE.MathUtils.lerp(px[i + k], gndBounce[k], Math.min(0.65, bounceW))));
       }
     }
   }
@@ -305,7 +321,11 @@ export class AtmosphereSystem {
     this.isMobile = isMobile;
     this.presetIndex = 0;
     this.skyCache = new Map();
+    this.pmrem = renderer?.capabilities ? new THREE.PMREMGenerator(renderer) : null;
+    this.pmrem?.compileEquirectangularShader();
     this.spaceTex = buildSpaceTexture();
+    this.spaceEnvTarget = this.pmrem ? this.pmrem.fromEquirectangular(this.spaceTex) : null;
+    this.spaceEnvTex = this.spaceEnvTarget ? this.spaceEnvTarget.texture : this.spaceTex;
     this.wetnessUniform = { value: WEATHER_PRESETS[0].wetness };
     this.inSpace = false;
 
@@ -327,9 +347,10 @@ export class AtmosphereSystem {
     this.fog = new THREE.FogExp2(0xd7c9bc, 0.00175);
     scene.fog = this.fog;
 
-    // Warm architectural interior lights across ALL newly opened full-campus interiors (0 shadow overhead!)
-    this.interiorLights = [];
-    const lightDefs = [
+    // V3.7 Nearest-2 Dynamic Interior PointLight Pool:
+    // Cuts NUM_POINT_LIGHTS across all 4.4M campus triangles + PiP pass from 10 -> 3 (70% less per-pixel BRDF work!)
+    // Both slots stay visible=true forever (only intensity=0 when far) so WebGL2 NEVER recompiles shaders mid-game!
+    this.interiorLightDefs = [
       { pos: siteToWorld(133.5, 107.84, 3.6), color: 0xffe9c7, dist: 26, intensity: 15 },  // 成达楼科创大厅
       { pos: siteToWorld(119.0, 95.5, 13.8), color: 0xf4f7ff, dist: 22, intensity: 12 },   // 成达楼4F 013教室
       { pos: siteToWorld(154.0, 249.0, 5.2), color: 0xfff0d4, dist: 26, intensity: 14 },   // 文昌楼44级大台阶挑空厅
@@ -340,13 +361,18 @@ export class AtmosphereSystem {
       { pos: siteToWorld(116.5, 213.5, 10.6), color: 0xf5f9ff, dist: 28, intensity: 14 },  // 来秀楼三层教室群
       { pos: siteToWorld(123.0, 371.0, 5.2), color: 0xffd59c, dist: 32, intensity: 11 },   // 南门门楼夜景照明
     ];
-    for (const d of lightDefs) {
-      const pt = new THREE.PointLight(d.color, d.intensity, d.dist, 1.5);
-      pt.position.copy(d.pos);
+    this.activePointLights = [
+      new THREE.PointLight(0xffe9c7, 0, 26, 1.5),
+      new THREE.PointLight(0xffe9c7, 0, 26, 1.5),
+    ];
+    for (const pt of this.activePointLights) {
       pt.castShadow = false;
+      pt.visible = true;
       scene.add(pt);
-      this.interiorLights.push({ light: pt, base: d.intensity });
     }
+    this._lastLightCamPos = new THREE.Vector3(0, 0, 0);
+    // Backward-compatible getter reference
+    this.interiorLights = this.activePointLights.map((light) => ({ light, base: 14 }));
 
     this.station = createOrbitalStation();
     this.station.root.visible = false;
@@ -355,6 +381,57 @@ export class AtmosphereSystem {
     this._lastFocus = new THREE.Vector3(1e6, 0, 1e6);
     this._lastMode = '';
     this.applyPreset(0);
+  }
+
+  _getSkyEntry(preset) {
+    if (!this.skyCache.has(preset.id)) {
+      const bgTex = buildSkyTexture(preset);
+      const pmremTarget = this.pmrem ? this.pmrem.fromEquirectangular(bgTex) : null;
+      const envTex = pmremTarget ? pmremTarget.texture : bgTex;
+      this.skyCache.set(preset.id, { bgTex, envTex, pmremTarget });
+    }
+    return this.skyCache.get(preset.id);
+  }
+
+  _updateNearestInteriorLights(camPos) {
+    const p = this.currentPreset;
+    const scale = p.interiorLights ?? 0;
+    const defs = this.interiorLightDefs;
+    let best0 = null, d0 = Infinity;
+    let best1 = null, d1 = Infinity;
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i];
+      const dx = camPos.x - d.pos.x;
+      const dy = camPos.y - d.pos.y;
+      const dz = camPos.z - d.pos.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq < d0) {
+        best1 = best0; d1 = d0;
+        best0 = d; d0 = distSq;
+      } else if (distSq < d1) {
+        best1 = d; d1 = distSq;
+      }
+    }
+    const picks = [[best0, d0], [best1, d1]];
+    for (let s = 0; s < this.activePointLights.length; s++) {
+      const slot = this.activePointLights[s];
+      const [def, distSq] = picks[s];
+      if (!def || scale <= 0.02) {
+        slot.intensity = 0;
+        continue;
+      }
+      const dist = Math.sqrt(distSq);
+      const maxR = def.dist * 2.2;
+      if (dist >= maxR) {
+        slot.intensity = 0;
+        continue;
+      }
+      const fade = 1 - THREE.MathUtils.smoothstep(dist, def.dist * 1.35, maxR);
+      slot.position.copy(def.pos);
+      slot.color.setHex(def.color);
+      slot.distance = def.dist;
+      slot.intensity = def.intensity * scale * fade;
+    }
   }
 
   get currentPreset() {
@@ -369,9 +446,7 @@ export class AtmosphereSystem {
   applyPreset(index) {
     this.presetIndex = ((index % WEATHER_PRESETS.length) + WEATHER_PRESETS.length) % WEATHER_PRESETS.length;
     const p = this.currentPreset;
-    if (!this.skyCache.has(p.id)) {
-      this.skyCache.set(p.id, buildSkyTexture(p));
-    }
+    const entry = this._getSkyEntry(p);
     this.wetnessUniform.value = p.wetness;
     this.hemi.color.setHex(p.hemiSky);
     this.hemi.groundColor.setHex(p.hemiGround);
@@ -384,14 +459,10 @@ export class AtmosphereSystem {
     this.scene.environmentIntensity = p.envIntensity;
     this.renderer.toneMappingExposure = p.exposure;
     if (!this.inSpace) {
-      const tex = this.skyCache.get(p.id);
-      this.scene.background = tex;
-      this.scene.environment = tex;
+      this.scene.background = entry.bgTex;
+      this.scene.environment = entry.envTex;
     }
-    for (const item of this.interiorLights) {
-      item.light.intensity = item.base * p.interiorLights;
-      item.light.visible = p.interiorLights > 0.05;
-    }
+    this._updateNearestInteriorLights(this._lastLightCamPos);
     this._lastMode = '';
   }
 
@@ -425,21 +496,29 @@ export class AtmosphereSystem {
       this.station.ringGroup.rotation.y += dt * 0.14;
     }
 
+    this._lastLightCamPos.copy(camPos);
+    this._updateNearestInteriorLights(camPos);
+
     if (alt > ORBIT_START_Y) {
       const spaceT = THREE.MathUtils.clamp((alt - ORBIT_START_Y) / (SPACE_START_Y - ORBIT_START_Y), 0, 1);
       this.fog.density = THREE.MathUtils.lerp(0.00045, 0.000015, spaceT);
       if (isSpaceNow !== this.inSpace) {
         this.inSpace = isSpaceNow;
-        const tex = isSpaceNow ? this.spaceTex : this.skyCache.get(p.id);
-        this.scene.background = tex;
-        this.scene.environment = tex;
+        if (isSpaceNow) {
+          this.scene.background = this.spaceTex;
+          this.scene.environment = this.spaceEnvTex;
+        } else {
+          const entry = this._getSkyEntry(p);
+          this.scene.background = entry.bgTex;
+          this.scene.environment = entry.envTex;
+        }
       }
     } else {
       if (this.inSpace) {
         this.inSpace = false;
-        const tex = this.skyCache.get(p.id);
-        this.scene.background = tex;
-        this.scene.environment = tex;
+        const entry = this._getSkyEntry(p);
+        this.scene.background = entry.bgTex;
+        this.scene.environment = entry.envTex;
       }
       this.fog.density = alt > 48 ? 0.00038 : p.fogNearDensity;
     }

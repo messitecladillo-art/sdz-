@@ -329,31 +329,70 @@ export function getDreamcoreTextures() {
 }
 
 /**
- * 创建可动态刷新数字的枪身侧置 OLED / 辉光管弹药计数贴图
+ * V3.7 零上传 UV 偏移图集枪身侧置 OLED / 辉光管弹药计数贴图：
+ * 一次性预烘焙 00..41 共 42 格 (6×7) 贴图，开枪时仅更新 tex.offset (0.0001ms)，
+ * 彻底消除每次开枪触发 Chromium 2D Canvas -> WebGL2 同步纹理上传卡顿！
  */
-export function createWeaponAmmoLCD(initialAmmo = 30, accent = '#38e8ff') {
-  const c = makeCanvas(128, 64);
-  if (!c) return { texture: null, update: () => {} };
-  const ctx = c.getContext('2d');
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  let lastVal = -999;
+const AMMO_ATLAS_CACHE = new Map();
 
-  function update(ammo, isLow = false) {
-    if (ammo === lastVal) return;
-    lastVal = ammo;
-    ctx.fillStyle = '#06131c';
-    ctx.fillRect(0, 0, 128, 64);
-    ctx.strokeStyle = isLow ? '#ff4e38' : accent;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(3, 3, 122, 58);
-    ctx.fillStyle = isLow ? '#ff644e' : accent;
-    ctx.font = 'bold 38px monospace';
+export function createWeaponAmmoLCD(initialAmmo = 30, accent = '#38e8ff') {
+  const lowThresh = Math.max(2, Math.ceil((initialAmmo || 30) * 0.25));
+  const cacheKey = `${accent}:${lowThresh}`;
+  let baseTex = AMMO_ATLAS_CACHE.get(cacheKey);
+  if (baseTex === undefined) {
+    const cols = 6;
+    const rows = 7;
+    const cw = 128;
+    const ch = 64;
+    const c = makeCanvas(cols * cw, rows * ch);
+    if (!c) {
+      AMMO_ATLAS_CACHE.set(cacheKey, null);
+      return { texture: null, update: () => {} };
+    }
+    const ctx = c.getContext('2d');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(Math.max(0, ammo)).padStart(2, '0'), 64, 34);
-    tex.needsUpdate = true;
+    ctx.font = 'bold 38px monospace';
+    for (let n = 0; n < cols * rows; n++) {
+      const col = n % cols;
+      const row = Math.floor(n / cols);
+      const x = col * cw;
+      const y = row * ch;
+      const isLow = n <= lowThresh;
+      ctx.fillStyle = '#06131c';
+      ctx.fillRect(x, y, cw, ch);
+      ctx.strokeStyle = isLow ? '#ff4e38' : accent;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 3, y + 3, cw - 6, ch - 6);
+      ctx.fillStyle = isLow ? '#ff644e' : accent;
+      ctx.fillText(String(n).padStart(2, '0'), x + 64, y + 34);
+    }
+    baseTex = new THREE.CanvasTexture(c);
+    baseTex.colorSpace = THREE.SRGBColorSpace;
+    baseTex.wrapS = THREE.ClampToEdgeWrapping;
+    baseTex.wrapT = THREE.ClampToEdgeWrapping;
+    baseTex.generateMipmaps = false;
+    baseTex.minFilter = THREE.LinearFilter;
+    baseTex.magFilter = THREE.LinearFilter;
+    baseTex.needsUpdate = true;
+    AMMO_ATLAS_CACHE.set(cacheKey, baseTex);
   }
-  update(initialAmmo, false);
+  if (!baseTex) return { texture: null, update: () => {} };
+
+  const tex = baseTex.clone();
+  tex.image = baseTex.image;
+  tex.repeat.set(1 / 6, 1 / 7);
+  tex.needsUpdate = true;
+  let lastVal = -999;
+
+  function update(ammo) {
+    const n = Math.max(0, Math.min(41, Math.round(ammo || 0)));
+    if (n === lastVal) return;
+    lastVal = n;
+    const col = n % 6;
+    const row = Math.floor(n / 6);
+    tex.offset.set(col / 6, 1 - (row + 1) / 7);
+  }
+  update(initialAmmo);
   return { texture: tex, update };
 }

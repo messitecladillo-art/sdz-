@@ -686,8 +686,59 @@ async function run() {
     await srv.close();
   }
 
+  // 9. V3.7 Quality Upgrade Verification (Pre-Allocated VFX instanceColor, Entity Rangefinder, Armor-Break & Bullet Whiz Audio, AI 3D Aim Pitch)
+  check('V3.7 pre-allocated 7-pool VFX instanceColor + entity rangefinder + armor-break/whiz audio + AI 3D aim pitch', () => {
+    const vfx7 = new VFXPool(new THREE.Scene());
+    for (const pool of [vfx7.tracers, vfx7.sparks, vfx7.shells, vfx7.decals, vfx7.voxels, vfx7.papers, vfx7.smokes]) {
+      assert.equal(pool.count, 0, 'Pre-allocated VFX pool must start at count=0');
+      assert.ok(pool.instanceColor !== null, 'Pre-allocated VFX pool must have non-null instanceColor to prevent first-shot HLSL recompile');
+    }
+
+    // Entity-aware rangefinder & PEQ-15 laser must lock onto a target actor 9m ahead instead of piercing through to distant wall!
+    const cam7 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    cam7.position.set(0, 1.65, 0);
+    cam7.lookAt(0, 1.30, -9.0);
+    cam7.updateMatrixWorld(true);
+    const audio7 = new ProceduralAudio();
+    const w7 = new WeaponSystem(new THREE.Scene(), cam7, collider, vfx7, audio7, null);
+    w7.equip('akm');
+    w7._rfAcc = 1.0;
+    const dummyTarget = { id: 'bot_rf_test', team: 'bravo', pos: new THREE.Vector3(0, 0, -9.0), yaw: 0, crouch: false, alive: true, scale: 1.0 };
+    w7.updateViewModel(0.016, true, true, false, 0, false, { actors: [dummyTarget], vehicles });
+    assert.ok(w7.rangefinderOnTarget === true && w7.rangefinderDist > 7.0 && w7.rangefinderDist < 11.5,
+      `Rangefinder must lock onto 9m enemy actor (got dist=${w7.rangefinderDist}, onTarget=${w7.rangefinderOnTarget})`);
+
+    // 1P muzzle flame rig & supersonic whiz-by + armor-break audio counters
+    assert.ok(Boolean(w7.viewMesh?.userData?.muzzleFlame), '1P viewmodel must mount 3D muzzleFlame rig');
+    w7.fire(new THREE.Vector3(0, 1.65, 0), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+    assert.ok(w7.muzzleFlashVis > 0.5, 'fire() must ignite 1P muzzleFlashVis');
+    audio7.playArmorBreak();
+    audio7.playBulletWhiz(-0.6, 0.8);
+    assert.ok(audio7.armorBreakCount >= 1 && audio7.whizCount >= 1, 'Armor-break & supersonic whiz-by counters must increment');
+
+    // Armor-break return metadata & 3D vertical aim pitch for multi-story targets
+    const highPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 8.5), alive: true, crouch: false, downed: false };
+    director.configureMode('hazard', 6, 'standard', siteToWorld(120, 390, 0.1));
+    const bot = director.bots.find((b) => b.alive && b.team === 'bravo');
+    assert.ok(bot, 'Expected Bravo bot for V3.7 AI test');
+    bot.pos.copy(siteToWorld(120, 381, 0.1));
+    bot.armor = 12;
+    bot.hp = 100;
+    const hit1 = director.damageBot(bot, 45, 'torso', 'local', () => {});
+    assert.equal(hit1.hitArmor, true, 'First torso hit must report hitArmor=true');
+    assert.equal(hit1.armorBroken, true, 'Breaking remaining 12 armor must report armorBroken=true');
+    for (let i = 0; i < 18; i++) director.update(0.05, highPlayer, [], {});
+    assert.ok(bot.pitch > 0.25, `Bot shooting 8.4m elevated balcony target must pitch weapon upward (got pitch=${bot.pitch.toFixed(3)})`);
+
+    // Static guard: Nearest-2 PointLight pool + PMREM + bilateral GTAO
+    const atmSrc = fs.readFileSync(path.join(ROOT, 'src/engine/render/AtmosphereAndSpace.js'), 'utf8');
+    const perfSrc = fs.readFileSync(path.join(ROOT, 'src/engine/render/PerformanceOptimizer.js'), 'utf8');
+    assert.ok(atmSrc.includes('PMREMGenerator') && atmSrc.includes('activePointLights'), 'AtmosphereSystem must use PMREMGenerator & Nearest-2 PointLight pool');
+    assert.ok(perfSrc.includes('abs(bx.z) < abs(ax.z)'), 'DeltaPostPipeline must use adaptive bilateral min-depth normal reconstruction');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.7 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

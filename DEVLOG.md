@@ -222,3 +222,31 @@
 ### 3. V3.6 最终验收数据
 - **无头 CLI QA (`npm run test:sim`)**：**22/22 PASS（2.76s）**（新增 Check 22：**32 并发网页 WebSocket 客户端**同房压测，实证 16v16 自动红蓝平衡、20Hz 240m AOI 批处理与远距剔除、`O(1)` `peer_hit` 单播零旁观冗余、`peer_elim` 击杀广播与 `loot_open` 迟到继承）。
 - **RTX 4060 实机 GPU QA (`node scripts/qa_v35_perf_and_ads_fire.mjs`)**：6/6 开镜射击全绿、3 款 1× 透明瞄具实拍全过、180 帧综合 **`66.3 FPS`**（平视转动 `84.2 FPS`、穿越树木行走 `77.8 FPS`、3D PiP 双倍镜开火 `48.7 FPS`，`p50 = 12.6ms`，`p95 = 25.0ms`，`fboResizes = 0`，`errors = []`）；`restore_assets.py` 全绿、`check:git-size` 全部 `< 45 MB`、`http://localhost:3000` 实机页签加载验证 `HTTP 200` 零报错。
+
+---
+
+## V3.7 全面品质精修：PMREM 金属 IBL × 零上传弹药图集与最近 2 点光池 × 1P 枪口星焰/实体测距/三档命中与音爆 × 战术 AI 升级
+
+### 1. 画质与零卡顿渲染引擎深度突破
+- **PMREM 预滤环境反射与自适应双边法线 (`AtmosphereAndSpace.js`, `PerformanceOptimizer.js`)**：
+  - 为 `buildSkyTexture` 补充下球面省丹中庭院暖砖/花岗岩/湿沥青漫反射反光带，使用 `THREE.PMREMGenerator` 离线预滤并按天气缓存 `envTex`（调优 `envIntensity` 至 `0.42–0.56`），显著提升 5 款 1:1 枪钢、瞄具筒、黄铜弹壳与 14 台载具的物理金属质感；
+  - 将 `DeltaPostPipeline` 单侧深度差分法线升级为 **自适应双边最小深度法线**（仅在 `abs(ax.z) > 0.25` 深度跳变轮廓处多采样，平墙零额外纹理带宽），消除建筑柱体与屋檐白/黑光晕。
+- **彻底清零每枪 40–66ms 卡顿与 70% 片元点光循环 (`DreamcorePBR.js`, `VFXPool.js`, `AtmosphereAndSpace.js`, `WeaponSystem.js`, `main.js`)**：
+  - **关键根因定位**：实测发现 `pipAdsFiring` 仅在开火帧（第 10/25/40 帧）出现 58–66ms 尖峰——原因是每枪调用 `ammoLCD.update()` 重绘 2D `<canvas>` 并 `tex.needsUpdate = true`，触发 Chromium Skia-2D→WebGL2 同步纹理上传，叠加 7 组 `VFXPool` 首次调用 `setColorAt()` 懒分配 `instanceColor` 导致 `USE_INSTANCING_COLOR` HLSL 重编译！
+  - **根治方案**：`createWeaponAmmoLCD` 改为一次性预烘焙 `768×448`（`6×7` 共 `00..41` 格）UV 偏移图集，射击仅更新 `tex.offset` 实现 **零纹理上传**；`VFXPool` 构造即对 7 池预分配 `instanceColor` 并在 `boot()` 预编译全部 5 把缓存 1P 枪模（`WeaponSystem._viewCache`）；以 **最近 2 槽常驻点光池** 替代全图 9 盏室内点光（全场景 `NUM_POINT_LIGHTS: 10 → 3`，永不切 `.visible`）；新增失焦页签 7 FPS 智能节能守卫（释放后台 GPU 与风扇功耗，聚焦/交互 0ms 唤醒）。
+
+### 2. 1P 枪感、实体感知测距、三档水墨命中反馈与战术 AI (`WeaponDefs.js`, `WeaponSystem.js`, `ProceduralAudio.js`, `BotAndHordeDirector.js`, `main.js`, `public/index.html`)
+- **3D 枪口星焰与无过曝动态光**：按 5 把真枪制退器特征在 `Muzzle` 挂点实装三交叉加法星焰与连射热烟（65ms 衰减）；开火点光前移 `1.45m` 并校准至 `intensity = 5.8`，消除近距 1P 胡桃木护木与左袖口白曝。
+- **实体感知测距 & 纯净开镜视野**：`WeaponSystem.updateViewModel` 同时对 `actors`（9 胶囊骨骼盒）与 `vehicles` 射线测距，PEQ-15 激光落点与 PiP 镜下读数准确锁定目标（实拍 `PiP 3.2× · RNG 11.3M [目标] · SHIFT 屏息`），开镜时平滑淡出 `#interactPrompt`（`opacity = 0`）。
+- **三档命中/破甲/音爆闭环**：`#hitMarker` 与 `#inkFxCanvas` 硬描边 Claude Serif 飘字区分青色打甲 / 鎏金破甲 / 朱砂爆头，新增陶瓷板破甲音 `playArmorBreak()` 与敌弹 `< 2.8m` 擦身立体声超音速音爆 `playBulletWhiz(pan, closeness)`。
+- **AI 战术大脑**：新增三维高度俯仰瞄准（`b.pitch` 驱动 44 骨脊柱与双骨持枪 IK 抬压枪口）、卡墙 4 向切向绕障、视线受阻 38° 侧翼包抄与狙击/残血蹲伏掩体节奏。
+
+### 3. V3.7 实机 RTX 4060 最终验收数据 (`docs/qa_v35_perf_report.json`)
+- **无头 CLI QA (`npm run test:sim`)**：**23/23 PASS（5.94s）**（新增 Check 23 校验 7 池预分配 `instanceColor`、实体测距锁定、1P 星焰挂件、破甲返回与破甲/音爆计数、AI 三维俯仰角及 PMREM/点光池/双边法线静态门禁）。
+- **RTX 4060 实机 1080p 满画质 (`postQuality = 0.85`, `dpr = 1`, `fboResizes = 0`, `errors = []`) 性能跃升**：
+  - 启动均帧：**`55 → 80 FPS`**（`emaMs = 12.45ms`）；
+  - 平视环视转动（60 帧）：**`84.2 → 96.0 FPS`**（`p50 = 8.4ms`, `max = 20.9ms`）；
+  - 穿树连续行走（60 帧）：**`77.8 → 83.2 FPS`**（`p50 = 12.5ms`, `p95 = 16.8ms`）；
+  - 3D PiP 双倍镜开火（60 帧）：**`48.7 → 62.6 FPS`**（**+28.5%**，`p95` **`58.3ms → 25.0ms`**，`max` **`66.7ms → 33.3ms`**）；
+  - 180 帧综合：**`66.3 → 78.1 FPS`**（**+17.8%**，`p50 = 12.5ms`，`p95 = 20.9ms`，`p99 = 33.3ms`）；
+  - 6/6 开镜射击矩阵全过，实拍核验 `v35_ads_pip_firing_muzzle.png`（`RNG 11.3M [目标]` + 零遮挡）与 `v37_muzzle_flame_and_hit_ink.png`（PMREM 金属质感 + 无过曝胡桃木 + 青色打甲 `32` 飘字）；`restore_assets.py` 全绿、`check:git-size` 520 文件全部 `< 45 MB`。

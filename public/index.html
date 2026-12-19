@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V3.6 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V3.7 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -299,7 +299,7 @@
       filter: drop-shadow(0 6px 14px rgba(14, 10, 8, 0.40));
     }
     #noticeToast { top: 18%; z-index: 40; }
-    #interactPrompt { bottom: 19%; z-index: 22; }
+    #interactPrompt { bottom: 19%; z-index: 22; transition: opacity 0.14s ease; }
     #extractBanner { top: 12%; z-index: 35; color: #8ce0b1; }
 
     #voiceSubtitle {
@@ -354,12 +354,16 @@
     #crosshair.awp-unscoped .ch-bar { opacity: 0; }
     #crosshair.awp-unscoped .ch-dot { opacity: 0.28; }
     #hitMarker {
-      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(45deg);
-      width: 24px; height: 24px; pointer-events: none; z-index: 19; opacity: 0; transition: opacity 0.08s;
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(45deg) scale(1);
+      width: 24px; height: 24px; pointer-events: none; z-index: 19; opacity: 0;
+      transition: opacity 0.08s ease, transform 0.10s cubic-bezier(0.2, 1.4, 0.4, 1);
     }
     #hitMarker.show { opacity: 1; }
-    #hitMarker::before, #hitMarker::after { content: ''; position: absolute; background: var(--ivory); }
-    #hitMarker.head::before, #hitMarker.head::after { background: var(--seal); }
+    #hitMarker.pop { transform: translate(-50%, -50%) rotate(45deg) scale(1.34); }
+    #hitMarker::before, #hitMarker::after { content: ''; position: absolute; background: #eb8a64; box-shadow: 0 0 4px rgba(10, 8, 6, 0.85); }
+    #hitMarker.armor::before, #hitMarker.armor::after { background: #7ce2ec; box-shadow: 0 0 6px rgba(124, 226, 236, 0.72); }
+    #hitMarker.break::before, #hitMarker.break::after { background: #ffd470; box-shadow: 0 0 8px rgba(255, 212, 112, 0.85); }
+    #hitMarker.head::before, #hitMarker.head::after { background: #e5593f; box-shadow: 0 0 8px rgba(229, 89, 63, 0.85); }
     #hitMarker::before { width: 24px; height: 2px; top: 11px; left: 0; }
     #hitMarker::after { width: 2px; height: 24px; left: 11px; top: 0; }
 
@@ -909,7 +913,7 @@
 
   <!-- ZONE 1: Splash Boot Screen (Claude Archival Light-Table + Campus Crest + Calligraphic Emblem) -->
   <div id="splash">
-    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V3.6</div>
+    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V3.7</div>
     <img class="splash-crest" id="splashCrestArt" src="/assets/ui/ui_campus_crest.webp" alt="" />
     <img class="splash-emblem" src="/assets/ui/ui_title_emblem.webp" alt="省丹中 · 16:40" />
     <div class="splash-sub">
@@ -1167,7 +1171,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V3.6 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V3.7 演训总卷与终端配置</h2>
         <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
       </div>
       <div class="grid-2">

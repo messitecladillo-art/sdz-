@@ -139,11 +139,19 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           depth = -P.z;
         }
 
-        // 2. Fast 3-Tap Normal + 4-Tap Golden-Angle GTAO + 2-Tap SSGI Color-Bounce + Wet Floor SSR
+        // 2. Adaptive Bilateral Min-Depth Normal (zero extra taps on flat walls, halo-free silhouettes!) + 4-Tap GTAO + 2-Tap SSGI + Wet Floor SSR
         if (aoWeight > 0.05 && depth > 0.22 && depth < 72.0) {
-          vec3 dx = readPoint(coord + vec2(px.x, 0.0)) - P;
-          vec3 dy = readPoint(coord + vec2(0.0, px.y)) - P;
-          vec3 n = normalize(cross(dx, dy));
+          vec3 ax = readPoint(coord + vec2(px.x, 0.0)) - P;
+          vec3 ay = readPoint(coord + vec2(0.0, px.y)) - P;
+          if (abs(ax.z) > 0.25) {
+            vec3 bx = P - readPoint(coord - vec2(px.x, 0.0));
+            if (abs(bx.z) < abs(ax.z)) ax = bx;
+          }
+          if (abs(ay.z) > 0.25) {
+            vec3 by = P - readPoint(coord - vec2(0.0, px.y));
+            if (abs(by.z) < abs(ay.z)) ay = by;
+          }
+          vec3 n = normalize(cross(ax, ay));
           if (dot(n, P) > 0.0) n = -n;
 
           float radius = clamp(0.26 + depth * 0.024, 0.30, 1.48);

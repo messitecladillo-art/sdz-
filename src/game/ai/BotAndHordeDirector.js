@@ -556,6 +556,11 @@ export class BotAndHordeDirector {
       targetWp: (stopIdx + 1) % this.waypoints.length,
       strafeDir: Math.random() < 0.5 ? 1 : -1,
       strafeTimer: 2 + Math.random() * 2,
+      underFireTimer: 0,
+      losBlocked: false,
+      stuckAcc: 0,
+      bypassTimer: 0,
+      bypassAngle: 0,
       respawnTimer: 0,
     };
     this.bots.push(bot);
@@ -592,11 +597,15 @@ export class BotAndHordeDirector {
   }
 
   damageBot(bot, rawDamage, zone, attackerId, onEliminated, hitDir = null, bodyPart = null) {
-    if (!bot.alive) return { eliminated: false, damage: 0 };
-    const armorMit = bot.armor > 0 ? 0.65 : 1.0;
+    if (!bot.alive) return { eliminated: false, damage: 0, hitArmor: false, armorBroken: false };
+    const prevArmor = bot.armor || 0;
+    const armorMit = prevArmor > 0 ? 0.65 : 1.0;
     const dealt = Math.max(4, Math.round(rawDamage * armorMit));
-    if (bot.armor > 0) bot.armor = Math.max(0, bot.armor - Math.round(dealt * 0.45));
+    if (prevArmor > 0) bot.armor = Math.max(0, prevArmor - Math.round(dealt * 0.45));
+    const hitArmor = prevArmor > 0 && zone !== 'head';
+    const armorBroken = prevArmor > 0 && bot.armor <= 0;
     bot.hp -= dealt;
+    bot.underFireTimer = 2.4;
     const part = bodyPart || (zone === 'torso' ? 'chest' : zone);
     bot.avatar?.applyHitImpulse?.(part, hitDir, bot.yaw, zone === 'head' ? 1.55 : 1.05);
 
@@ -613,9 +622,9 @@ export class BotAndHordeDirector {
       const color = bot.team === 'synth' ? 0xffc847 : bot.team === 'bravo' ? 0xff9a38 : 0x7ce2ec;
       this.vfx?.spawnDigitalDeconstruct(bot.pos, color);
       if (onEliminated) onEliminated(bot, attackerId, zone === 'head');
-      return { eliminated: true, damage: dealt };
+      return { eliminated: true, damage: dealt, hitArmor, armorBroken };
     }
-    return { eliminated: false, damage: dealt };
+    return { eliminated: false, damage: dealt, hitArmor, armorBroken };
   }
 
   getCombatActors(localActor, remoteActors = []) {
@@ -828,6 +837,8 @@ export class BotAndHordeDirector {
       }
 
       if (b.talkTimer > 0) b.talkTimer = Math.max(0, b.talkTimer - dt);
+      if (b.underFireTimer > 0) b.underFireTimer = Math.max(0, b.underFireTimer - dt);
+      if (b.bypassTimer > 0) b.bypassTimer = Math.max(0, b.bypassTimer - dt);
       const botVoiceLevel = b.talkTimer > 0
         ? Math.min(1, 0.40 + 0.54 * Math.abs(Math.sin(b.talkTimer * 14.5)))
         : 0;
@@ -911,23 +922,45 @@ export class BotAndHordeDirector {
         _toTarget.subVectors(enemy.pos, b.pos);
         const dist = Math.hypot(_toTarget.x, _toTarget.z) || 1;
         b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
+
+        // V3.7 Realistic 3D Vertical Aim Pitch for multi-story balconies, staircases & helipads!
+        const aimDy = (enemy.pos.y + (enemy.crouch ? 0.85 : 1.24)) - (b.pos.y + (b.crouch ? 1.0 : 1.42));
+        const d3Aim = Math.hypot(dist, aimDy) || 1;
+        const targetPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(aimDy / d3Aim, -0.95, 0.95)), -0.82, 0.82);
+        b.pitch = THREE.MathUtils.lerp(b.pitch || 0, targetPitch, Math.min(1, dt * 10));
+
         b.strafeTimer -= dt;
         if (b.strafeTimer <= 0) { b.strafeDir *= -1; b.strafeTimer = 1.6 + Math.random() * 2.0; }
+
+        // Tactical Crouch-Peek Discipline (marksmen long-range stability + reactive low-HP cover ducking)
+        b.crouch = (b.weaponId === 'awm' && dist > 18 && !b.losBlocked) ||
+          (b.underFireTimer > 0 && b.hp < 58 && dist > 10 && Math.sin(b.strafeTimer * 2.2) > -0.25);
+
         const rx = -_toTarget.z / dist, rz = _toTarget.x / dist;
-        moveX = rx * b.strafeDir * 2.6 + (dist > 28 ? (_toTarget.x / dist) * 2.5 : 0);
-        moveZ = rz * b.strafeDir * 2.6 + (dist > 28 ? (_toTarget.z / dist) * 2.5 : 0);
+        if (b.losBlocked) {
+          // Flank at 38° angle around occluded walls instead of standing blind behind cover!
+          const flankAng = Math.atan2(_toTarget.z, _toTarget.x) + b.strafeDir * 0.66;
+          moveX = Math.cos(flankAng) * (cfg.speed * 0.92);
+          moveZ = Math.sin(flankAng) * (cfg.speed * 0.92);
+        } else {
+          const strafeSpd = b.crouch ? 1.45 : 2.65;
+          moveX = rx * b.strafeDir * strafeSpd + (dist > 28 ? (_toTarget.x / dist) * 2.5 : 0);
+          moveZ = rz * b.strafeDir * strafeSpd + (dist > 28 ? (_toTarget.z / dist) * 2.5 : 0);
+        }
 
         b.fireCd -= dt;
         if (b.fireCd <= 0 && dist < 68) {
-          _muzzle.set(b.pos.x, b.pos.y + 1.42, b.pos.z);
-          _aimTmp.set(enemy.pos.x, enemy.pos.y + 1.2, enemy.pos.z).sub(_muzzle);
+          _muzzle.set(b.pos.x, b.pos.y + (b.crouch ? 1.05 : 1.42), b.pos.z);
+          _aimTmp.set(enemy.pos.x, enemy.pos.y + (enemy.crouch ? 0.85 : 1.2), enemy.pos.z).sub(_muzzle);
           const d3 = _aimTmp.length();
           _aimTmp.divideScalar(Math.max(0.01, d3));
           const occl = this.collider.raycastWorld(_muzzle, _aimTmp, d3 - 0.6, _losHit);
+          b.losBlocked = Boolean(occl);
           if (!occl) {
-            _aimTmp.x += (Math.random() - 0.5) * cfg.acc;
-            _aimTmp.y += (Math.random() - 0.5) * cfg.acc;
-            _aimTmp.z += (Math.random() - 0.5) * cfg.acc;
+            const accScale = b.crouch ? 0.78 : 1.0;
+            _aimTmp.x += (Math.random() - 0.5) * cfg.acc * accScale;
+            _aimTmp.y += (Math.random() - 0.5) * cfg.acc * accScale;
+            _aimTmp.z += (Math.random() - 0.5) * cfg.acc * accScale;
             this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, _aimTmp, localPlayer.pos);
             b.avatar?.triggerFireKick?.();
             this.emitSound(_muzzle, 'fire');
@@ -935,6 +968,9 @@ export class BotAndHordeDirector {
           b.fireCd = cfg.react * (0.65 + Math.random() * 0.7);
         }
       } else {
+        b.pitch = THREE.MathUtils.lerp(b.pitch || 0, 0, Math.min(1, dt * 6));
+        b.crouch = false;
+        b.losBlocked = false;
         // Patrol or push Havoc Conquest objectives / PUBG safe zone
         let goal = this.waypoints[b.targetWp % this.waypoints.length].pos;
         if (this.mode === 'havoc' && this.sectors.length) {
@@ -954,10 +990,44 @@ export class BotAndHordeDirector {
         }
       }
 
+      // V3.7 Anti-Stuck Wall-Tangent Bypass Steering (prevents bots from rubbing campus fences/pillars/doorframes!)
+      const cmdSpd = Math.hypot(moveX, moveZ);
+      if (b.bypassTimer > 0 && cmdSpd > 0.4) {
+        moveX = Math.cos(b.bypassAngle) * cmdSpd;
+        moveZ = Math.sin(b.bypassAngle) * cmdSpd;
+        if (!enemy) b.yaw = Math.atan2(-moveX, -moveZ);
+      }
+      const prevBx = b.pos.x;
+      const prevBz = b.pos.z;
+      const cmdDist = Math.hypot(moveX * dt, moveZ * dt);
       const res = this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, {
         crouch: b.crouch,
         airborne: !b.grounded,
       });
+      if (cmdDist > 0.015) {
+        const moved = Math.hypot(b.pos.x - prevBx, b.pos.z - prevBz);
+        if (moved < cmdDist * 0.30) {
+          b.stuckAcc = (b.stuckAcc || 0) + dt;
+          if (b.stuckAcc > 0.32) {
+            const baseAng = Math.atan2(moveZ, moveX);
+            const probes = [0.95, -0.95, 1.65, -1.65];
+            let foundClear = false;
+            for (let pi = 0; pi < probes.length; pi++) {
+              const cand = baseAng + probes[pi];
+              if (!this.collider.blocked(b.pos.x + Math.cos(cand) * 1.3, b.pos.y, b.pos.z + Math.sin(cand) * 1.3)) {
+                b.bypassAngle = cand;
+                b.bypassTimer = 1.05;
+                foundClear = true;
+                break;
+              }
+            }
+            if (!foundClear) b.targetWp = (b.targetWp + 1) % this.waypoints.length;
+            b.stuckAcc = 0;
+          }
+        } else {
+          b.stuckAcc = Math.max(0, (b.stuckAcc || 0) - dt * 2);
+        }
+      }
       // Realistic vertical gravity, floor grounding & buoyancy for Bots (ZERO mid-air hovering or underwater walking!)
       let botImpactVy = 0;
       if (res.swimming) {
