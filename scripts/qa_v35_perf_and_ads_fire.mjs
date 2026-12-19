@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V5.2 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.2.0', `Expected version 5.2.0, got ${bootMetrics.version}`);
+    console.log('[V5.3 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '5.3.0', `Expected version 5.3.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -383,6 +383,25 @@ async function run() {
     assert.equal(v52ShotDiag.cooked, true, 'V5.2 cookHeldGrenade must succeed while holding frag');
     assert.ok(v52ShotDiag.dispersed >= 4, `V5.2 HE blast must clear dense smoke puffs (got ${v52ShotDiag.dispersed})`);
 
+    // (12) V5.3 Showcase: Blown-Tire SUV + Live Hostile Grenade 360° Danger Chevron [E 反投] + Full-Color 16:40 Darkroom Contact-Sheet Kill Highlight Stamp!
+    const v53ShotDiag = await page.evaluate(() => {
+      window.__SDZGTA__.setThrowPrepare(false, 'high');
+      window.__SDZGTA__.exitVehicle();
+      window.__SDZGTA__.resetPerfStats();
+      window.__SDZGTA__.setPose(121.6, 367.2, 0.12, -0.30, -0.05);
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      const tireDmg = window.__SDZGTA__.damageVehiclePart('suv', 'tire', 0, 80);
+      const nadeInfo = window.__SDZGTA__.spawnHostileGrenadeNearPlayer('frag', -0.55, -1.95, 2.3);
+      const stampInfo = window.__SDZGTA__.triggerHighlightPreview('一击破颅', '双连破敌 · Bravo-干员04', true, '双连破敌');
+      return { tireDmg, nadeInfo, stampInfo };
+    });
+    await settleFrames(page, 4);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v53_highlight_stamp_and_throwback.png') });
+    console.log('[V5.3 SHOT] captured v53_highlight_stamp_and_throwback.png', JSON.stringify(v53ShotDiag));
+    assert.equal(v53ShotDiag.tireDmg?.blownNow, true, 'V5.3 SUV front-left tire blowout must trigger cleanly');
+    assert.ok(v53ShotDiag.nadeInfo && v53ShotDiag.nadeInfo.dist <= 2.95, 'V5.3 hostile frag must spawn within [E 反投] reach');
+    assert.equal(v53ShotDiag.stampInfo?.active, true, 'V5.3 16:40 darkroom highlight stamp must be active');
+
     await page.evaluate(() => {
       window.__SDZGTA__.setThrowPrepare(false, 'high');
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
@@ -440,6 +459,7 @@ async function run() {
       });
       window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      await measurePhase(2);
 
       return {
         hipfireSamples,
@@ -473,6 +493,7 @@ async function run() {
     console.log('[V3.5 GPU PERF REPORT]', JSON.stringify(report, null, 2));
 
     assert.equal(report.fboResizes, 0, `Expected 0 mid-gameplay FBO resizes, got ${report.fboResizes}`);
+    assert.ok(report.drawCalls <= 435, `Expected South Gate drawCalls <= 435, got ${report.drawCalls}`);
     assert.equal(errors.length, 0, `Unexpected browser errors: ${errors.join(' | ')}`);
     assert.ok(report.overall180.avgFps >= 55, `Expected avgFps >= 55 on RTX 4060, got ${report.overall180.avgFps}`);
     assert.ok(report.overall180.p50Ms <= 18, `Expected p50 frame time <= 18ms, got ${report.overall180.p50Ms}ms`);
@@ -481,7 +502,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.2 GPU QA] ALL ADS FIRING, V5.2 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.3 GPU QA] ALL ADS FIRING, V5.3 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

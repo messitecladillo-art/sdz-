@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.2.0', `Expected server version 5.2.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.3.0', `Expected server version 5.3.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.2.0', `Server /api/health must report version 5.2.0 (got ${health52.version})`);
+      assert.equal(health52.version, '5.3.0', `Server /api/health must report version 5.3.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1431,8 +1431,117 @@ async function run() {
     }
   })();
 
+  // 17. V5.3 Localized Vehicle Part Damage (Tire Blowout + Heli Tail-Rotor Spinout + R Nano-Repair) + AI Grenades/Evasion + [E] Live Grenade Throwback + Highlight Chime & Zero shadowBlur
+  check('V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur', () => {
+    const sc53 = new THREE.Scene();
+    const cam53 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const vfx53b = new VFXPool(sc53);
+    const aud53b = new ProceduralAudio();
+    const w53b = new WeaponSystem(sc53, cam53, collider, vfx53b, aud53b, null);
+    const veh53b = new VehicleSystem(sc53, collider, null, vfx53b);
+
+    // 17a. SUV Tire Raycast -> Blowout Deflation -> Lateral Pull & Speed Cap -> Driver Nano-Repair
+    const suv = veh53b.spawn('suv', new THREE.Vector3(-24, -0.4, 214), 0);
+    const fl = suv.refs.wheelLocals[0];
+    const tireHit = veh53b.raycastVehicles(
+      new THREE.Vector3(suv.pos.x + fl.x - 3.0, suv.pos.y + fl.y, suv.pos.z + fl.z),
+      new THREE.Vector3(1, 0, 0),
+      10
+    );
+    assert.ok(tireHit && tireHit.part === 'tire' && tireHit.wheelIdx === 0, `Ray at FL wheel must hit part='tire' wheelIdx=0 (got ${JSON.stringify(tireHit?.part)}/${tireHit?.wheelIdx})`);
+    const blowout = veh53b.applyPartDamage(suv, tireHit, 55, aud53b);
+    assert.equal(blowout.blownNow, true, '55 damage to 45 HP tire must blow out tire');
+    assert.equal(suv.blownTireCount, 1, 'SUV must record 1 blown tire');
+    assert.ok(suv.refs.wheels[0].scale.y < 0.8 && suv.refs.wheels[0].position.y < -0.05, 'Blown wheel mesh must visibly deflate inside pivot');
+    assert.ok(veh53b.tiresBlown >= 1 && aud53b.tireBlowoutCount >= 1, 'Tire blowout counters & audio must increment');
+    const yawBefore = suv.yaw;
+    for (let s = 0; s < 26; s++) {
+      veh53b.update(0.05, suv, { forward: 1, backward: 0, left: 0, right: 0 }, suv.pos, [], null, null);
+    }
+    assert.ok(Math.abs(suv.yaw - yawBefore) > 0.02, `Blown FL tire must pull steering yaw while rolling (dyaw=${(suv.yaw - yawBefore).toFixed(4)})`);
+    assert.ok(suv.speed <= suv.spec.maxSpeed * 0.88, `Blown tire must cap top speed (got ${suv.speed.toFixed(1)} vs ${suv.spec.maxSpeed})`);
+    const repSuv = veh53b.repairVehicle(suv, aud53b);
+    assert.equal(repSuv.ok, true, 'Driver nano-repair must succeed on damaged SUV');
+    assert.equal(repSuv.restoredTires, 1, 'Nano-repair must restore 1 blown tire');
+    assert.equal(suv.blownTireCount, 0, 'SUV blownTireCount must reset to 0 after repair');
+    assert.equal(suv.refs.wheels[0].scale.y, 1, 'Repaired wheel scale must restore to 1');
+    assert.ok(veh53b.repairsCompleted >= 1, 'repairsCompleted counter must increment');
+
+    // 17b. Heli Tail-Rotor Raycast -> Snap -> Airborne Anti-Torque Spinout & Controlled Descent -> Repair
+    const heli = veh53b.spawn('heli', new THREE.Vector3(24, 28, 214), 0);
+    heli.pos.y = 28;
+    heli._lastGroundY = 0;
+    const tr = heli.refs.tailRotorLocal;
+    const trHit = veh53b.raycastVehicles(
+      new THREE.Vector3(heli.pos.x + tr.x + 4.5, heli.pos.y + tr.y, heli.pos.z + tr.z),
+      new THREE.Vector3(-1, 0, 0),
+      12
+    );
+    assert.ok(trHit && trHit.part === 'tail_rotor', `Ray at heli tail rotor must hit part='tail_rotor' (got ${trHit?.part})`);
+    const trRes = veh53b.applyPartDamage(heli, trHit, 80, aud53b);
+    assert.equal(trRes.tailBrokenNow, true, '80 damage to 65 HP tail rotor must snap tail rotor');
+    assert.equal(heli.tailRotorBroken, true, 'heli.tailRotorBroken must be true');
+    assert.ok(heli.refs.rotors[1].scale.y < 0.4, 'Broken tail rotor mesh must shrink');
+    assert.ok(veh53b.tailRotorsBroken >= 1 && aud53b.rotorFailureCount >= 1, 'Tail rotor failure counters & audio must increment');
+    const heliYaw0 = heli.yaw;
+    for (let s = 0; s < 20; s++) {
+      veh53b.update(0.05, null, null, heli.pos, [], null, null);
+    }
+    assert.ok(heli.yaw - heliYaw0 > 2.0, `Broken tail rotor must spin airborne heli via anti-torque (dyaw=${(heli.yaw - heliYaw0).toFixed(2)})`);
+    assert.ok(heli.vel.y <= -3.0, `Broken tail rotor must force controlled autorotation descent (vy=${heli.vel.y.toFixed(2)})`);
+    const repHeli = veh53b.repairVehicle(heli, aud53b);
+    assert.equal(repHeli.ok, true, 'Nano-repair must succeed on damaged heli');
+    assert.equal(repHeli.restoredRotor, true, 'Nano-repair must restore heli tail rotor');
+    assert.equal(heli.tailRotorBroken, false, 'heli.tailRotorBroken must reset to false');
+    assert.equal(heli.refs.rotors[1].scale.y, 1, 'Repaired tail rotor scale must restore to 1');
+
+    // 17c. AI Cover-Flush Grenade Throw + Bot Live-Grenade Evasion + Player [E] Throwback
+    const dir53 = new BotAndHordeDirector(sc53, collider, w53b, vfx53b, aud53b);
+    dir53.configureMode('hazard', 6, 'standard', new THREE.Vector3(-12, -0.4, 214));
+    const bravoList = dir53.bots.filter((b) => b.alive && b.team === 'bravo');
+    const bThrow = bravoList[0];
+    const bEvade = bravoList[1];
+    assert.ok(bThrow && bEvade, 'Must have at least 2 Bravo bots for AI ordnance/evasion test');
+    const localProxy53 = { id: 'local', team: 'alpha', pos: new THREE.Vector3(-26, -0.4, 214), alive: true, crouch: false, downed: false, vehicle: null };
+    bThrow.pos.set(-12, -0.4, 214);
+    bThrow.losBlocked = true;
+    bThrow.losBlockedSec = 1.6;
+    bThrow.grenadeCd = 0;
+    bThrow.fireCd = 5.0; // prevent instant LOS reset before throw tick
+    dir53._aiGrenadeGlobalCd = 0;
+    let enemyNadeCallbackFired = false;
+    dir53.update(0.05, localProxy53, [], { onEnemyGrenade: () => { enemyNadeCallbackFired = true; } }, null, veh53b);
+    assert.ok(dir53.aiGrenadesThrown >= 1 && enemyNadeCallbackFired, `Occluded Bravo bot must throw ballistic grenade (thrown=${dir53.aiGrenadesThrown})`);
+
+    // Live grenade evasion test on bEvade
+    bEvade.pos.set(-48, -0.4, 214);
+    bEvade.stunTimer = 0;
+    const evadeNadePos = new THREE.Vector3(-46.2, -0.2, 214);
+    w53b.spawnExternalGrenade('frag', evadeNadePos, new THREE.Vector3(0, 0, 0), 'local', 'alpha', 3.0);
+    const dBeforeEvade = Math.hypot(bEvade.pos.x - evadeNadePos.x, bEvade.pos.z - evadeNadePos.z);
+    for (let s = 0; s < 10; s++) {
+      dir53.update(0.05, localProxy53, [], {}, null, veh53b);
+    }
+    const dAfterEvade = Math.hypot(bEvade.pos.x - evadeNadePos.x, bEvade.pos.z - evadeNadePos.z);
+    assert.ok(dir53.aiGrenadeEvades >= 1 && dAfterEvade > dBeforeEvade + 0.5, `Bot must radially sprint away from live grenade (${dBeforeEvade.toFixed(2)}m -> ${dAfterEvade.toFixed(2)}m)`);
+
+    // Player [E] Throwback test
+    const hostileG = w53b.spawnExternalGrenade('frag', new THREE.Vector3(-24.6, -0.1, 214), new THREE.Vector3(0, 0, 0), bThrow.id, 'bravo', 0.72);
+    const foundTb = w53b.findNearestThrowbackGrenade(localProxy53.pos, 'alpha', 2.95);
+    assert.ok(foundTb && foundTb.grenade === hostileG, 'findNearestThrowbackGrenade must detect nearby hostile frag');
+    const tbRes = w53b.throwbackGrenade(foundTb.grenade, new THREE.Vector3(1, 0.2, 0), 'local', 'alpha');
+    assert.ok(tbRes && tbRes.ownerId === 'local' && tbRes.team === 'alpha' && tbRes.thrownBack === true && tbRes.fuse >= 1.18, 'throwbackGrenade must flip ownership/team, flag thrownBack, and extend fuse >= 1.18s');
+    assert.ok(w53b.throwbackCount >= 1, 'throwbackCount must increment');
+
+    // 17d. Pentatonic Highlight Chime & Zero shadowBlur Guarantee
+    aud53b.playHighlightChime(3, true);
+    assert.ok(aud53b.getAcousticDiagnostics().highlightChimeCount >= 1, 'playHighlightChime must increment highlightChimeCount');
+    const mainSrc53 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(!/\.shadowBlur\s*=/.test(mainSrc53), 'main.js must remain 100% shadowBlur-free in V5.3');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.2 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.3 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

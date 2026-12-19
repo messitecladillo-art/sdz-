@@ -416,3 +416,27 @@
 - `MultiplayerClient` 零增字节复用 20Hz 状态包 `yaw/pitch` 驱动同乘炮手 `aimTurretWorld`，收到 `peer_fire` 时触发 `VehicleSystem.pulseRemoteTurretFire` 并传入 `ignoreVehicleId` 防止远端炮弹误击自车 OBB；`server/index.mjs` 升至 `5.2.0`。
 - **无头 CLI QA (`npm run test:sim`)**：**30/30 PASS（`3.86s`）**（新增 Check 30 全覆盖共享载具材质、闲置枪焰/VFX 剔除、破片清烟/实弹穿烟 LOS、空仓挂机/战术 `+1` 换弹/检视平滑打断/按 `R` 温雷及双端联机炮塔同步）。
 - **RTX 4060 实机 1080p 验收 (`docs/qa_v35_perf_report.json`)**：南门 Draw Calls 由 V5.1 `481 DC` 降至 **`421 DC`（`-60 DC` / 低于 V5.0 的 `454 DC`）**、SUV 车顶炮塔 **`111 DC`**、副驾实机 **`130 FPS · 184 DC`**、180 帧中位帧时 **`p50 = 8.4–8.5ms`（`118 FPS`）**、`walkAcrossTrees` 最高 **`126.1 FPS`（`max 12.7–16.4ms`）**、`hipfirePan` **`116.1–133.3 FPS`**、`max = 20.9ms`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜实弹全通；实机浏览器验证 `v52_cs2_smoke_blast_clear_and_cook.png` 及真实键鼠 `4`+长按+`R` 温雷、`F` 检视开火打断、`R` 战术换弹上膛 `31/177` 全通零报错；`restore_assets.py`、`check:git-size` 与合规扫描全绿。
+
+---
+
+## V5.3 GTA5 级载具分部位毁伤与主驾 `R` 纳米修复 × AI 掩体丢雷/闪避与 `[E]` 反投活雷 × 16:40 暗房连拍击杀高光显影
+
+### 1. GTA5 级载具部位毁伤物理与驾驶位 `R` 键纳米修复（`VehicleSystem.js`, `WeaponSystem.js`, `ProceduralAudio.js`, `main.js`）
+- **多部位精准射线判定 (`raycastVehicles` + `applyPartDamage`)**：扩展直升机粗检半径并独立球体判定 `heli` 尾桨（`[0.22, 2.08, 5.76], r = 0.92`）与陆地四轮（`wheelLocals` `suv r = 0.44 / coupe r = 0.36`），辅以主 OBB 前置引擎舱（`1.45×` 暴击）与主车体分段分类，步枪/重机枪及爪刀近战统一经 `applyPartDamage` 结算。
+- **爆胎失控物理与轮毂火花**：单胎击穿（`45 HP`）即刻在 `pivot` 内瘪胎缩放（`scale(1, 0.74, 0.74), y = -0.10`）、触发 `playTireBlowout` 泄气尖爆音效、限制最高速度并叠加偏航拖拽/高频抖动与滚转倾斜；车速 `> 3.2 m/s` 时轮毂着地点持续溅射橙色火花；车体 `< 38% HP` 自动冒出 `isBlastSmoke: true` 破损黑烟（不误挡 AI 视线）。
+- **直升机尾桨断裂与自旋迫降**：击断 `MH-6` 尾桨（`65 HP`）将尾桨残缺缩扁、播放 `playRotorFailure`、激活反扭矩持续偏航自旋（`+2.95 rad/s`）、可控自旋下降（`vy <= -3.2 m/s`）、滚转振荡与尾部黑烟尾迹，留足窗口供乘员按 `E` 跳伞并触发 `断翼迫降` 暗房显影。
+- **无冲突主驾 `R` 键纳米修复 (`repairVehicle`)**：仅在主驾（`isLocalDriver()`）时响应 `KeyR`，`6s` 冷却恢复所有爆胎、尾桨状态并 `+260 HP`，右下 HUD 实时提示损毁部位与按 `R` 修复。
+
+### 2. AI 战术投掷物、6.2m 活雷闪避、360° 危险箭标与 `[E]` 反投活雷（`BotAndHordeDirector.js`, `WeaponSystem.js`, `main.js`）
+- **AI 抛物线掩体驱逐与破片清烟**：非 `synth` 武装 AI 在目标掩体遮蔽 `>= 1.25s`（`8–29m`）或被烟雾弹阻挡视线（`8–27m`）时，经 `2.4m` 前向无碰撞检测后调用 `spawnExternalGrenade` 抛投 `frag`/`stun`（全局 `6.5s` / 单体 `16s` 冷却）。
+- **活雷 6.2m 径向冲刺闪避**：全员非致盲 Bot 检测到 `6.2m` 内活跃非烟雾手雷时自动解除蹲姿并以 `1.24×` 速度径向撤离。
+- **360° 危险箭标与 Priority-0 `[E]` 反投 (`以彼之道`)**：`#inkFxCanvas` Section 6（零 `shadowBlur`）绘制 `14m` 内活跃手雷的朱红/琥珀方位双箭标、引信弧形进度与 `⚠ [E 反投] 1.9s` 提示；`triggerInteract()` 最高优先级检测 `< 2.95m` 可反投活雷，`throwbackGrenade()` 翻转归属与阵营、延长引信至 `>= 1.18s` 并沿准星高速反甩。
+
+### 3. 16:40 暗房 35mm 连拍击杀高光印记 × 零 `preserveDrawingBuffer` 全彩抓帧（`main.js`, `ProceduralAudio.js`）
+- **渲染后同步帧内抓帧**：针对 WebGL 默认 `preserveDrawingBuffer: false` 导致渲染外调用 `drawImage` 截出黑框的问题，改用 `pendingHighlightSnapshot` / `pendingStunSnapshot` 标志位，在 `animate()` 中 `postPipeline.render` 结束后的同一同步 tick 立即复制至 `96×54` 离屏缓冲（`0` 额外 WebGL Draw Call、`0` FBO 重建），随后进入 `drawInkFxCanvas` 渲染。
+- **零圆角 35mm 胶片暗房连拍条（零 `shadowBlur`）**：位于右上 `#killfeed` 下方（`by = 212 * dpr` 零遮挡），配备 35mm 齿孔、实时全彩 16:40 击杀定格、Claude Serif 高光标题（`一击破颅`/`青锋背刺`/`凌空瞬爆`/`以彼之道`/`重机压制`/`断翼迫降`/`双连破敌`–`五连绝尘`）、朱红 `013` 印章与 `playHighlightChime` 五声音阶风铃音效。
+
+### 4. 渲染剔除补齐 & V5.3 全量实机验收
+- 补充 `BotAndHordeDirector` 撤离信标视锥剔除与 `pipCam` 18° 窄视锥物资箱预剔除，保持全画质 `postQuality = 0.85` 零降级。
+- **无头 CLI QA (`npm run test:sim`)**：**31/31 PASS（`3.57s`）**（新增 Check 31 全覆盖爆胎射线/瘪胎/偏航/修复、直升机尾桨射线/自旋迫降/修复、AI 丢雷与 6.2m 闪避、`[E]` 反投活雷、五声风铃音效及零 `shadowBlur` 扫描）。
+- **RTX 4060 实机 1080p 验收 (`docs/qa_v35_perf_report.json`)**：南门稳态 **`435 DC`（`postQuality = 0.85` 满画质、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜实弹全绿）**，`hipfirePan = 109.1 FPS (p50 8.4ms)`、`walkAcrossTrees = 102.1 FPS (p50 8.4ms)`、`pipAdsFiring = 76.2 FPS (p50 12.5ms)`、`overall180 = 93.5 FPS (p50 8.5ms, max 20.9ms)`；肉眼核验 `v53_highlight_stamp_and_throwback.png` 暗房全彩缩略图零遮挡、爆胎越野与 `[E 反投]` 箭标全部精准到位；实机浏览器 DOM/键盘实测 `SDZGTA V5.3`、`P` 召车登车、主驾 `R` 纳米修复反馈与 `E` 下车 0 报错通过；`build_claude_fonts.py`（4,261 字形）、`restore_assets.py`、`check:git-size`（534 文件全部 `< 45 MB`）与合规扫描 `0` 命中。

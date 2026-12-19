@@ -32,6 +32,9 @@ export class ProceduralAudio {
     this.grenadeCookTickCount = 0;
     this.smokeHissCount = 0;
     this.stunConcussionCount = 0;
+    this.tireBlowoutCount = 0;
+    this.rotorFailureCount = 0;
+    this.highlightChimeCount = 0;
     this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
@@ -1187,6 +1190,91 @@ export class ProceduralAudio {
     o.stop(t + 0.038);
   }
 
+  /**
+   * V5.3 载具爆胎泄气破响 + 金属轮毂触地刮擦声
+   */
+  playTireBlowout(distance = 4) {
+    this.tireBlowoutCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.12, 1 - Math.max(0, distance) / 55);
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(980, t);
+      bp.frequency.exponentialRampToValueAtTime(240, t + 0.18);
+      bp.Q.value = 1.1;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.55 * atten, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
+      src.connect(bp).connect(g);
+      this._route(g, 0.25);
+      src.start(t);
+      src.stop(t + 0.22);
+    }
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(720, t + 0.02);
+    o.frequency.exponentialRampToValueAtTime(260, t + 0.16);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.24 * atten, t + 0.02);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(og);
+    this._route(og, 0.18);
+    o.start(t + 0.02);
+    o.stop(t + 0.19);
+  }
+
+  /**
+   * V5.3 直升机尾旋翼击毁断裂 + 座舱三连警示蜂鸣
+   */
+  playRotorFailure(distance = 4) {
+    this.rotorFailureCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.14, 1 - Math.max(0, distance) / 80);
+    for (let i = 0; i < 3; i++) {
+      const st = t + i * 0.12;
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(i % 2 === 0 ? 1380 : 980, st);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.18 * atten, st);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.085);
+      o.connect(g);
+      this._route(g, 0.15);
+      o.start(st);
+      o.stop(st + 0.092);
+    }
+  }
+
+  /**
+   * V5.3 16:40 高光击杀五声音阶（宫商角徵羽）连杀泛音钟声
+   */
+  playHighlightChime(streak = 1, isSpecial = false) {
+    this.highlightChimeCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const root = pentatonic[Math.min(pentatonic.length - 1, Math.max(0, Math.round(streak) - 1))];
+    const notes = isSpecial ? [[0.0, root, 0.16], [0.055, root * 1.5, 0.13], [0.0, 261.63, 0.11]] : [[0.0, root, 0.15], [0.05, root * 1.25, 0.10]];
+    for (const [delay, freq, amp] of notes) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(freq, t + delay);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + delay);
+      g.gain.exponentialRampToValueAtTime(amp, t + delay + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.42);
+      o.connect(g);
+      this._route(g, 0.24);
+      o.start(t + delay);
+      o.stop(t + delay + 0.45);
+    }
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -1203,6 +1291,9 @@ export class ProceduralAudio {
       grenadeCookTickCount: this.grenadeCookTickCount,
       smokeHissCount: this.smokeHissCount,
       stunConcussionCount: this.stunConcussionCount,
+      tireBlowoutCount: this.tireBlowoutCount,
+      rotorFailureCount: this.rotorFailureCount,
+      highlightChimeCount: this.highlightChimeCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

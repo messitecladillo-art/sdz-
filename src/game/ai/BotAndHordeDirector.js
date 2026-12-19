@@ -84,6 +84,11 @@ export class BotAndHordeDirector {
     this.navWaypoint = null;
     this.chauffeurArrivals = 0;
 
+    // V5.3 AI Tactical Ordnance & Live Grenade Evasion telemetry
+    this._aiGrenadeGlobalCd = 0;
+    this.aiGrenadesThrown = 0;
+    this.aiGrenadeEvades = 0;
+
     // Sandbox
     this.wantedLevel = 0;
     this.wantedScore = 0;
@@ -603,6 +608,9 @@ export class BotAndHordeDirector {
       underFireTimer: 0,
       stunTimer: 0,
       losBlocked: false,
+      losBlockedSec: 0,
+      grenadeCd: 4.5 + Math.random() * 5.0,
+      _lastEvadeG: null,
       stuckAcc: 0,
       bypassTimer: 0,
       bypassAngle: 0,
@@ -918,6 +926,13 @@ export class BotAndHordeDirector {
       for (const ez of this.extractionZones) {
         ez.smokeCd -= dt;
         const d = localPlayer.pos.distanceTo(ez.pos);
+        if (hasFrustum && d > 24) {
+          _botSphere.center.set(ez.pos.x, ez.pos.y + 36, ez.pos.z);
+          _botSphere.radius = 40;
+          ez.group.visible = _frustum.intersectsSphere(_botSphere);
+        } else {
+          ez.group.visible = true;
+        }
         if (d < 6.5 && localPlayer.alive && !this.hazardExtracted) {
           activeEx = ez;
           if (ez.smokeCd <= 0) {
@@ -1058,6 +1073,29 @@ export class BotAndHordeDirector {
     }
 
     // 6. Update all Bots
+    if (this._aiGrenadeGlobalCd > 0) this._aiGrenadeGlobalCd = Math.max(0, this._aiGrenadeGlobalCd - dt);
+    const tryAiGrenadeThrow = (bot, target, nadeId, dist2D) => {
+      if (!this.weaponSys?.spawnExternalGrenade || !target) return false;
+      const throwOrig = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.55, bot.pos.z);
+      const dx = target.pos.x - throwOrig.x;
+      const dy = (target.pos.y + 0.5) - throwOrig.y;
+      const dz = target.pos.z - throwOrig.z;
+      const tFlight = THREE.MathUtils.clamp(dist2D / 16.5, 0.55, 1.55);
+      const vx = dx / tFlight;
+      const vz = dz / tFlight;
+      const vy = THREE.MathUtils.clamp((dy + 0.5 * 9.81 * tFlight * tFlight) / tFlight, 2.2, 14.5);
+      const vel = new THREE.Vector3(vx, vy, vz);
+      const throwDir = vel.clone().normalize();
+      if (this.collider?.raycastWorld(throwOrig, throwDir, 2.4, _losHit)) return false;
+      this.weaponSys.spawnExternalGrenade(nadeId, throwOrig, vel, bot.id, bot.team, nadeId === 'frag' ? 2.45 : 1.75);
+      bot.grenadeCd = 16.0;
+      this._aiGrenadeGlobalCd = 6.5;
+      bot.losBlockedSec = 0;
+      this.aiGrenadesThrown++;
+      this.emitSound(throwOrig, 'fire');
+      callbacks?.onEnemyGrenade?.(bot, nadeId, throwOrig, target);
+      return true;
+    };
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.alive) {
@@ -1089,6 +1127,7 @@ export class BotAndHordeDirector {
       if (b.underFireTimer > 0) b.underFireTimer = Math.max(0, b.underFireTimer - dt);
       if (b.bypassTimer > 0) b.bypassTimer = Math.max(0, b.bypassTimer - dt);
       if (b.stunTimer > 0) b.stunTimer = Math.max(0, b.stunTimer - dt);
+      if (b.grenadeCd > 0) b.grenadeCd = Math.max(0, b.grenadeCd - dt);
       const botVoiceLevel = b.talkTimer > 0
         ? Math.min(1, 0.40 + 0.54 * Math.abs(Math.sin(b.talkTimer * 14.5)))
         : 0;
@@ -1340,13 +1379,22 @@ export class BotAndHordeDirector {
 
       let enemy = null;
       let bestDist = b.team === 'synth' ? 75 : 78;
+      let smokeBlockedEnemy = null;
+      let smokeBestDist = 27;
       if (b.stunTimer <= 0) {
         for (let j = 0; j < allTargets.length; j++) {
           const t = allTargets[j];
           if (!t.alive || t.id === b.id) continue;
           if (b.team === t.team && b.team !== 'ffa') continue;
-          if (this.vfx?.isInsideSmoke(t.pos) || this.vfx?.isLineBlockedBySmoke?.(b.pos, t.pos)) continue;
           const d = b.pos.distanceTo(t.pos);
+          const smoked = Boolean(this.vfx?.isInsideSmoke(t.pos) || this.vfx?.isLineBlockedBySmoke?.(b.pos, t.pos));
+          if (smoked) {
+            if (d >= 8 && d < smokeBestDist) {
+              smokeBestDist = d;
+              smokeBlockedEnemy = t;
+            }
+            continue;
+          }
           if (d < bestDist) {
             bestDist = d;
             enemy = t;
@@ -1422,11 +1470,18 @@ export class BotAndHordeDirector {
 
         const rx = -_toTarget.z / dist, rz = _toTarget.x / dist;
         if (b.losBlocked) {
+          b.losBlockedSec = (b.losBlockedSec || 0) + dt;
           // Flank at 38° angle around occluded walls instead of standing blind behind cover!
           const flankAng = Math.atan2(_toTarget.z, _toTarget.x) + b.strafeDir * 0.66;
           moveX = Math.cos(flankAng) * (cfg.speed * 0.92);
           moveZ = Math.sin(flankAng) * (cfg.speed * 0.92);
+          // V5.3 Ballistic Cover-Flush Ordnance (frag / stun) when target stays occluded >= 1.25s within 8-29m
+          if (b.grenadeCd <= 0 && this._aiGrenadeGlobalCd <= 0 && b.losBlockedSec >= 1.25 && dist >= 8 && dist <= 29) {
+            const nadeId = (dist < 17 && Math.random() < 0.35) ? 'stun' : 'frag';
+            tryAiGrenadeThrow(b, enemy, nadeId, dist);
+          }
         } else {
+          b.losBlockedSec = 0;
           const strafeSpd = b.crouch ? 1.45 : 2.65;
           moveX = rx * b.strafeDir * strafeSpd + (dist > 28 ? (_toTarget.x / dist) * 2.5 : 0);
           moveZ = rz * b.strafeDir * strafeSpd + (dist > 28 ? (_toTarget.z / dist) * 2.5 : 0);
@@ -1455,6 +1510,11 @@ export class BotAndHordeDirector {
         b.pitch = THREE.MathUtils.lerp(b.pitch || 0, 0, Math.min(1, dt * 6));
         b.crouch = false;
         b.losBlocked = false;
+        b.losBlockedSec = 0;
+        // V5.3 CS2-Style Tactical Smoke Clearing: chuck HE frag into smoke cloud hiding an opponent (8-27m)
+        if (smokeBlockedEnemy && b.team !== 'synth' && b.grenadeCd <= 0 && this._aiGrenadeGlobalCd <= 0) {
+          tryAiGrenadeThrow(b, smokeBlockedEnemy, 'frag', smokeBestDist);
+        }
         // Patrol or push Havoc Conquest objectives / PUBG safe zone
         let goal = this.waypoints[b.targetWp % this.waypoints.length].pos;
         if (this.mode === 'havoc' && this.sectors.length) {
@@ -1483,6 +1543,31 @@ export class BotAndHordeDirector {
               moveZ = (fz / fd) * (cfg.speed * 1.25);
               break;
             }
+          }
+        }
+      }
+
+      // V5.3 Live Grenade Evasion: non-stunned bots sprint radially away from live frag/stun/thermite within 6.2m!
+      if (b.stunTimer <= 0 && this.weaponSys?.grenades?.length) {
+        for (let gi = 0; gi < this.weaponSys.grenades.length; gi++) {
+          const g = this.weaponSys.grenades[gi];
+          if (!g || !g.def || g.def.id === 'smoke') continue;
+          if (Math.abs(g.pos.y - b.pos.y) > 3.0) continue;
+          const ex = b.pos.x - g.pos.x;
+          const ez = b.pos.z - g.pos.z;
+          const ed = Math.hypot(ex, ez);
+          if (ed < 6.2) {
+            const awayX = ed > 0.05 ? ex / ed : Math.cos(b.yaw);
+            const awayZ = ed > 0.05 ? ez / ed : Math.sin(b.yaw);
+            moveX = awayX * (cfg.speed * 1.24);
+            moveZ = awayZ * (cfg.speed * 1.24);
+            b.crouch = false;
+            b.yaw = Math.atan2(-awayX, -awayZ);
+            if (b._lastEvadeG !== g) {
+              b._lastEvadeG = g;
+              this.aiGrenadeEvades++;
+            }
+            break;
           }
         }
       }

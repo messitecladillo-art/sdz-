@@ -43,6 +43,7 @@ export class WeaponSystem {
     this.meleeSwingDuration = 0.28;
     this.meleeCombo = 0;
     this.meleeHeavy = false;
+    this.throwbackCount = 0;
     this.thermiteZones = [];
     this.smokeVents = [];
 
@@ -681,10 +682,14 @@ export class WeaponSystem {
 
     const vHit = vehicleSys?.raycastVehicles?.(origin, dir, range);
     if (vHit) {
-      vHit.vehicle.hp = Math.max(0, vHit.vehicle.hp - (heavy ? 45 : 22));
+      if (vehicleSys.applyPartDamage) {
+        vehicleSys.applyPartDamage(vHit.vehicle, vHit, heavy ? 45 : 22, this.audio);
+      } else {
+        vHit.vehicle.hp = Math.max(0, vHit.vehicle.hp - (heavy ? 45 : 22));
+      }
       this.vfx?.spawnImpact(vHit.point, vHit.normal, 'metal', 1.1);
       this.audio?.playMeleeSwing?.(heavy, 'metal');
-      return { hit: true, kind: 'vehicle', heavy };
+      return { hit: true, kind: 'vehicle', heavy, part: vHit.part || 'hull' };
     }
 
     const wHit = this.collider?.raycastWorld?.(origin, dir, range, _hit);
@@ -737,13 +742,102 @@ export class WeaponSystem {
       pos: origin.clone(),
       vel,
       fuse: liveFuse,
+      maxFuse: liveFuse,
       cooked: wasCooked,
+      thrownBack: false,
+      isExternal: false,
       mesh,
       sparkAcc: 0,
       spinRate: 7.5 + speedScale * 4.5,
     };
     this.grenades.push(item);
     return item;
+  }
+
+  /**
+   * V5.3 AI / Remote Ballistic Ordnance Spawner (frag / stun / smoke / thermite)
+   */
+  spawnExternalGrenade(defId, origin, velVec, ownerId = 'bot', team = 'bravo', customFuse = null) {
+    const def = THROWABLE_DEFS.find((d) => d.id === defId) || THROWABLE_DEFS[0];
+    const mesh = buildGrenade3DMesh(def, 1.15);
+    if (mesh.userData?.pinRing) mesh.userData.pinRing.visible = false;
+    if (mesh.userData?.spoon) mesh.userData.spoon.visible = false;
+    mesh.position.copy(origin);
+    this.scene.add(mesh);
+
+    const fuse = customFuse != null ? Math.max(0.45, customFuse) : def.fuse;
+    const item = {
+      def,
+      ownerId,
+      team,
+      pos: origin.clone(),
+      vel: velVec.clone(),
+      fuse,
+      maxFuse: fuse,
+      cooked: false,
+      thrownBack: false,
+      isExternal: true,
+      mesh,
+      sparkAcc: 0,
+      spinRate: 9.2,
+    };
+    this.grenades.push(item);
+    if (this.camera && origin.distanceTo(this.camera.position) < 28) {
+      this.audio?.playGrenadeThrowWhoosh?.(0.95);
+    }
+    return item;
+  }
+
+  /**
+   * V5.3 Find nearest live throwable grenade within reach for [E] Counter-Throwback (以彼之道)
+   */
+  findNearestThrowbackGrenade(worldPos, viewerTeam = 'alpha', maxDist = 2.95) {
+    if (!worldPos || !this.grenades.length) return null;
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < this.grenades.length; i++) {
+      const g = this.grenades[i];
+      if (!g || !g.def || g.fuse <= 0.14) continue;
+      if (g.def.id !== 'frag' && g.def.id !== 'stun') continue;
+      const isHostile = g.ownerId !== 'local' && (g.team !== viewerTeam || viewerTeam === 'ffa');
+      const isOwnBounced = g.ownerId === 'local' && g.fuse < (g.maxFuse || g.def.fuse) - 0.38;
+      if (!isHostile && !isOwnBounced) continue;
+      const d = g.pos.distanceTo(worldPos);
+      if (d <= maxDist) {
+        const score = isHostile ? d * 0.5 : d;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { grenade: g, dist: d, isHostile };
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * V5.3 [E] Live Grenade Counter-Throwback: flips ownership/team, extends fuse >= 1.18s & whips back along crosshair!
+   */
+  throwbackGrenade(g, newDir, newOwnerId = 'local', newTeam = 'alpha') {
+    if (!g || !newDir) return null;
+    const idx = this.grenades.indexOf(g);
+    if (idx < 0) return null;
+    g.ownerId = newOwnerId;
+    g.team = newTeam;
+    g.thrownBack = true;
+    g.isExternal = false;
+    g.fuse = Math.max(g.fuse, 1.18);
+    g.pos.y += 0.24;
+    g.vel.copy(newDir).normalize().multiplyScalar(22.5);
+    g.vel.y += 4.6;
+    g.spinRate = 12.5;
+    this.throwAnimDuration = 0.30;
+    this.throwAnimTimer = 0.30;
+    this.throwAnimMode = 'high';
+    this._cancelInspectSmooth();
+    this.throwbackCount = (this.throwbackCount || 0) + 1;
+    this.audio?.playGrenadeThrowWhoosh?.(1.15);
+    this.vfx?.spawnFuseSpark?.(g.pos, 0x56f0c8, 6, 0.85);
+    return g;
   }
 
   /**
@@ -1678,11 +1772,16 @@ export class WeaponSystem {
         this.projectiles.splice(i, 1);
       } else if (vehicleHit) {
         const v = vehicleHit.vehicle;
-        v.hp = Math.max(0, v.hp - p.damage * 0.75);
-        vehicleSys.vehicleBulletHits = (vehicleSys.vehicleBulletHits || 0) + 1;
+        const partInfo = vehicleSys?.applyPartDamage
+          ? vehicleSys.applyPartDamage(v, vehicleHit, p.damage * 0.75, this.audio)
+          : (() => {
+              v.hp = Math.max(0, v.hp - p.damage * 0.75);
+              vehicleSys.vehicleBulletHits = (vehicleSys.vehicleBulletHits || 0) + 1;
+              return { part: vehicleHit.part || 'hull', wheelIdx: vehicleHit.wheelIdx ?? -1, damage: p.damage * 0.75, blownNow: false, tailBrokenNow: false };
+            })();
         this.vfx?.spawnTracer(_orig, vehicleHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         this.vfx?.spawnImpact(vehicleHit.point, vehicleHit.normal, 'metal', 1.15);
-        if (onVehicleHit) onVehicleHit({ vehicle: v, attackerId: p.ownerId, point: vehicleHit.point, damage: p.damage * 0.75 });
+        if (onVehicleHit) onVehicleHit({ vehicle: v, attackerId: p.ownerId, point: vehicleHit.point, ...partInfo });
         applyAutocannonSplash(vehicleHit.point, null);
         this.projectiles.splice(i, 1);
       } else if (worldHit) {

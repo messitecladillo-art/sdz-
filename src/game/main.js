@@ -71,6 +71,7 @@ const _pipProjMat = new THREE.Matrix4();
 const _pipSphere = new THREE.Sphere();
 const _pipHiddenBots = [];
 const _pipHiddenVehs = [];
+const _pipHiddenLoots = [];
 let pipActiveThisFrame = false;
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
@@ -142,6 +143,10 @@ const player = {
   vehicle: null,
   vehicleSeat: -1,
   kills: 0,
+  killStreak: 0,
+  killStreakTimer: 0,
+  throwbacks: 0,
+  highlightsTriggered: 0,
   stepPhase: 0,
   lastStepHalf: 0,
   damageFlash: 0,
@@ -211,13 +216,59 @@ if (stunGhostCanvas) {
 }
 const stunGhostCtx = stunGhostCanvas ? stunGhostCanvas.getContext('2d') : null;
 
+let pendingStunSnapshot = false;
+let pendingHighlightSnapshot = false;
+
 function captureStunAfterimage(flashAmt = 0.85) {
   player.stunFlashAlpha = Math.max(player.stunFlashAlpha, flashAmt);
-  if (flashAmt >= 0.25 && stunGhostCtx && canvas) {
-    try {
-      stunGhostCtx.drawImage(canvas, 0, 0, stunGhostCanvas.width, stunGhostCanvas.height);
-      player.stunGhostAlpha = Math.max(player.stunGhostAlpha, Math.min(0.88, flashAmt * 0.94));
-    } catch {}
+  if (flashAmt >= 0.25) {
+    pendingStunSnapshot = true;
+    player.stunGhostAlpha = Math.max(player.stunGhostAlpha, Math.min(0.88, flashAmt * 0.94));
+  }
+}
+
+// V5.3 16:40 Darkroom 35mm Contact-Sheet Kill Highlight Snapshot (96x54 offscreen buffer, 0 extra WebGL DC, 0 FBO resize)
+const highlightThumbCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+if (highlightThumbCanvas) {
+  highlightThumbCanvas.width = 96;
+  highlightThumbCanvas.height = 54;
+}
+const highlightThumbCtx = highlightThumbCanvas ? highlightThumbCanvas.getContext('2d') : null;
+let activeHighlightStamp = null;
+
+function triggerHighlightStamp(title, sub = '', isSpecial = false, streakLabel = '') {
+  pendingHighlightSnapshot = true;
+  activeHighlightStamp = {
+    title,
+    sub,
+    streakLabel,
+    ttl: 2.55,
+    maxTtl: 2.55,
+    isSpecial: Boolean(isSpecial),
+  };
+  player.highlightsTriggered++;
+  audio?.playHighlightChime?.(Math.max(1, player.killStreak || 1), Boolean(isSpecial));
+}
+
+function registerLocalHighlightKill(bot, opts = {}) {
+  player.killStreak = player.killStreakTimer > 0 ? player.killStreak + 1 : 1;
+  player.killStreakTimer = 7.5;
+  const streakNames = ['', '', '双连破敌', '三连席卷', '四连横扫', '五连绝尘'];
+  const sLabel = player.killStreak >= 2 ? (streakNames[Math.min(5, player.killStreak)] || `${player.killStreak}连破敌`) : '';
+  const victim = bot?.name || '目标';
+
+  if (opts.isThrowback) {
+    triggerHighlightStamp('以彼之道', `反投瞬爆 · ${victim}`, true, sLabel);
+  } else if (opts.isBackstab) {
+    triggerHighlightStamp('青锋背刺', `爪刀一击 · ${victim}`, true, sLabel);
+  } else if (opts.isCooked) {
+    triggerHighlightStamp('凌空瞬爆', `温雷空爆 · ${victim}`, true, sLabel);
+  } else if (opts.isTurret && player.killStreak >= 2) {
+    triggerHighlightStamp('重机压制', `${sLabel} · ${victim}`, true, sLabel);
+  } else if (opts.head) {
+    triggerHighlightStamp('一击破颅', sLabel ? `${sLabel} · ${victim}` : `精准爆头 · ${victim}`, player.killStreak >= 2, sLabel);
+  } else if (player.killStreak >= 2) {
+    triggerHighlightStamp(sLabel, `连杀淘汰 · ${victim}`, player.killStreak >= 3, sLabel);
   }
 }
 
@@ -586,7 +637,18 @@ function drawInkFxCanvas(dt) {
   const hasHits = floatingHits.length > 0;
   const activeTurret = !uiPaused ? getLocalTurret() : null;
   const hasStunFlash = player.stunFlashAlpha > 0.005 || player.stunGhostAlpha > 0.005;
-  if (!hasSound && !hasDamage && !hasHits && !activeTurret && !hasStunFlash) {
+  let hasIncomingGrenade = false;
+  if (!uiPaused && weapons?.grenades?.length) {
+    for (let gi = 0; gi < weapons.grenades.length; gi++) {
+      const g = weapons.grenades[gi];
+      if (g && g.def?.id !== 'smoke' && g.fuse > 0.04 && g.pos.distanceToSquared(player.pos) <= 14 * 14) {
+        hasIncomingGrenade = true;
+        break;
+      }
+    }
+  }
+  const hasHighlightStamp = Boolean(activeHighlightStamp && activeHighlightStamp.ttl > 0);
+  if (!hasSound && !hasDamage && !hasHits && !activeTurret && !hasStunFlash && !hasIncomingGrenade && !hasHighlightStamp) {
     if (inkCanvasDirty) {
       inkFxCtx.clearRect(0, 0, inkFxCanvas.width, inkFxCanvas.height);
       inkCanvasDirty = false;
@@ -887,6 +949,157 @@ function drawInkFxCanvas(dt) {
       ctx.fillStyle = `rgba(252, 248, 238, ${a.toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
     }
+    ctx.restore();
+  }
+
+  // 6. V5.3 360° Incoming Grenade Danger Chevron + Fuse Countdown & [E 反投] Tag (ZERO shadowBlur!)
+  if (hasIncomingGrenade) {
+    const chevR = minDim * 0.195;
+    ctx.save();
+    for (let gi = 0; gi < weapons.grenades.length; gi++) {
+      const g = weapons.grenades[gi];
+      if (!g || g.def?.id === 'smoke' || g.fuse <= 0.04) continue;
+      const dist = g.pos.distanceTo(player.pos);
+      if (dist > 14.0) continue;
+      const dx = g.pos.x - player.pos.x;
+      const dz = g.pos.z - player.pos.z;
+      let rel = Math.atan2(dx, -dz) + player.yaw;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+
+      const px = cx + Math.sin(rel) * chevR;
+      const py = cy - Math.cos(rel) * chevR;
+      const isHostile = g.ownerId !== 'local' && (g.team !== player.team || player.team === 'ffa');
+      const urgent = isHostile || dist < 4.5 || g.fuse < 1.05;
+      const pulse = 0.78 + 0.22 * Math.sin(performance.now() * (urgent ? 0.024 : 0.013));
+      const fillCol = urgent ? '#d83a24' : '#d9982c';
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rel);
+      ctx.globalAlpha = pulse;
+      ctx.beginPath();
+      ctx.moveTo(0, -13 * dpr);
+      ctx.lineTo(10 * dpr, 5 * dpr);
+      ctx.lineTo(0, 0.5 * dpr);
+      ctx.lineTo(-10 * dpr, 5 * dpr);
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.lineWidth = 1.6 * dpr;
+      ctx.strokeStyle = 'rgba(14, 10, 8, 0.90)';
+      ctx.stroke();
+
+      // Fuse countdown radial tick arc around chevron
+      const fuseFrac = THREE.MathUtils.clamp(g.fuse / Math.max(0.5, g.maxFuse || g.def.fuse || 2.5), 0, 1);
+      ctx.beginPath();
+      ctx.arc(0, 0, 16 * dpr, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * fuseFrac);
+      ctx.lineWidth = 2.0 * dpr;
+      ctx.strokeStyle = urgent ? '#ff7d61' : '#f2c47e';
+      ctx.stroke();
+      ctx.restore();
+
+      const canThrowback =
+        !player.vehicle &&
+        dist <= 2.95 &&
+        g.fuse > 0.14 &&
+        (g.def.id === 'frag' || g.def.id === 'stun') &&
+        (isHostile || g.fuse < (g.maxFuse || g.def.fuse) - 0.38);
+      const tagTxt = canThrowback
+        ? `⚠ [E 反投] ${g.fuse.toFixed(1)}s`
+        : `⚠ ${g.def.short || '破片'} ${g.fuse.toFixed(1)}s · ${Math.round(dist)}m`;
+      ctx.font = `700 ${Math.round(11.5 * dpr)}px "Claude Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = 2.8 * dpr;
+      ctx.strokeStyle = 'rgba(12, 9, 7, 0.92)';
+      ctx.strokeText(tagTxt, px, py + 18 * dpr);
+      ctx.fillStyle = canThrowback ? '#ffe28c' : urgent ? '#ff9d8a' : '#f5ebd8';
+      ctx.fillText(tagTxt, px, py + 18 * dpr);
+    }
+    ctx.restore();
+  }
+
+  // 7. V5.3 16:40 Darkroom 35mm Contact-Sheet Kill Highlight Stamp (ZERO border-radius, ZERO shadowBlur!)
+  if (hasHighlightStamp) {
+    const st = activeHighlightStamp;
+    const age = st.maxTtl - st.ttl;
+    const enter = THREE.MathUtils.clamp(age / 0.20, 0, 1);
+    const exit = THREE.MathUtils.clamp(st.ttl / 0.42, 0, 1);
+    const alpha = enter * exit;
+    const bw = 248 * dpr;
+    const bh = 74 * dpr;
+    const bx = w - bw - 18 * dpr + (1 - enter) * 28 * dpr;
+    const by = 212 * dpr;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // Matte warm-sepia darkroom film strip base (sharp editorial corners)
+    ctx.fillStyle = 'rgba(23, 19, 16, 0.91)';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = st.isSpecial ? '#c8462d' : '#b9935a';
+    ctx.fillRect(bx, by, bw, 1.8 * dpr);
+    ctx.fillRect(bx, by + bh - 1.8 * dpr, bw, 1.8 * dpr);
+
+    // 35mm film sprocket notches along top & bottom margins
+    ctx.fillStyle = 'rgba(239, 230, 214, 0.28)';
+    for (let sx = 6; sx < 242; sx += 14) {
+      ctx.fillRect(bx + sx * dpr, by + 3.5 * dpr, 6 * dpr, 3.2 * dpr);
+      ctx.fillRect(bx + sx * dpr, by + bh - 6.7 * dpr, 6 * dpr, 3.2 * dpr);
+    }
+
+    // 96x54 live kill-moment snapshot inside thin gold hairline frame
+    const tx = bx + 8 * dpr;
+    const ty = by + 11 * dpr;
+    const tw = 88 * dpr;
+    const th = 50 * dpr;
+    if (highlightThumbCanvas) {
+      ctx.drawImage(highlightThumbCanvas, tx, ty, tw, th);
+    }
+    ctx.strokeStyle = 'rgba(217, 181, 120, 0.85)';
+    ctx.lineWidth = 1.2 * dpr;
+    ctx.strokeRect(tx, ty, tw, th);
+
+    // Micro timestamp inside frame bottom-left
+    ctx.font = `600 ${Math.round(8.5 * dpr)}px "Claude Sans", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(250, 238, 215, 0.88)';
+    ctx.fillText('16:40 // 暗房显影', tx + 3 * dpr, ty + th - 2 * dpr);
+
+    // Editorial Claude Serif title + subtitle
+    const textX = tx + tw + 10 * dpr;
+    ctx.font = `700 ${Math.round(16 * dpr)}px "Claude Serif", Georgia, serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#f8efe0';
+    ctx.fillText(st.title, textX, by + 15 * dpr);
+
+    ctx.font = `500 ${Math.round(10.5 * dpr)}px "Claude Sans", sans-serif`;
+    ctx.fillStyle = '#d8c9b4';
+    const subClip = String(st.sub || '').slice(0, 18);
+    ctx.fillText(subClip, textX, by + 38 * dpr);
+
+    if (st.streakLabel) {
+      ctx.font = `700 ${Math.round(9.5 * dpr)}px "Claude Sans", sans-serif`;
+      ctx.fillStyle = '#f2c47e';
+      ctx.fillText(`✦ ${st.streakLabel}`, textX, by + 53 * dpr);
+    }
+
+    // Vermilion square editorial chop seal (零一三)
+    const sealS = 22 * dpr;
+    const sealX = bx + bw - sealS - 8 * dpr;
+    const sealY = by + 13 * dpr;
+    ctx.fillStyle = '#c8462d';
+    ctx.fillRect(sealX, sealY, sealS, sealS);
+    ctx.strokeStyle = '#f3e7d2';
+    ctx.lineWidth = 1.0 * dpr;
+    ctx.strokeRect(sealX + 1.5 * dpr, sealY + 1.5 * dpr, sealS - 3 * dpr, sealS - 3 * dpr);
+    ctx.font = `700 ${Math.round(8.5 * dpr)}px "Claude Serif", serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f9f2e6';
+    ctx.fillText('013', sealX + sealS * 0.5, sealY + sealS * 0.52);
     ctx.restore();
   }
 }
@@ -2100,6 +2313,16 @@ function triggerInteract(forceManualDrawer = false) {
     exitVehicle(true);
     return;
   }
+  // Priority 0 (V5.3): [E] Live Grenade Counter-Throwback (以彼之道)
+  const nearThrowback = weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95);
+  if (nearThrowback) {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    weapons.throwbackGrenade(nearThrowback.grenade, dir, 'local', player.team);
+    player.throwbacks++;
+    showNotice('以彼之道！已将活雷反投掷出！', 1900);
+    return;
+  }
   // Priority 1: Hazard Operations Dreamcore Supply Case
   if (director.mode === 'hazard') {
     const nearBox = director.findNearestLootBox(player.pos, 4.8);
@@ -2204,6 +2427,12 @@ function handleCombatActorHit(ev) {
           director.triggerWanted(1, player.pos);
           audio.playHitConfirm(head, true);
           awardKillSalvage(bot);
+          registerLocalHighlightKill(bot, {
+            head,
+            isBackstab: !!ev.isBackstab,
+            isTurret: String(ev.weaponId || '').startsWith('turret_'),
+            weaponLabel: ev.weaponId,
+          });
           if (player.operatorId.startsWith('xiaoyizi')) {
             triggerLocalVoice(head ? 'headshot' : 'kill', { cooldownMs: 2500 });
           }
@@ -3229,7 +3458,20 @@ window.addEventListener('keydown', (e) => {
     openVoiceWheel();
   }
   else if (e.code === 'KeyR') {
-    if (!isLocalDriver()) {
+    if (isLocalDriver()) {
+      const rep = vehicles.repairVehicle(player.vehicle, audio);
+      if (rep.ok) {
+        const partsFixed = [];
+        if (rep.restoredTires > 0) partsFixed.push(`补胎×${rep.restoredTires}`);
+        if (rep.restoredRotor) partsFixed.push('尾桨重装');
+        const extra = partsFixed.length ? `${partsFixed.join(' · ')} · ` : '';
+        showNotice(`纳米修复完成：${extra}装甲 ${rep.hp}/${rep.maxHp}`, 2200);
+      } else if (rep.reason === 'cooldown') {
+        showNotice(`纳米修复充能中（还剩 ${rep.remaining.toFixed(1)}s）`, 1500);
+      } else if (rep.reason === 'full') {
+        showNotice('当前载具车体与轮胎完好，无需修复', 1400);
+      }
+    } else {
       if ((grenadeAiming || weapons?.throwCookActive) && weapons?.cookHeldGrenade?.()) {
         showNotice(`握片已弹开 · 引信开始倒计时（${weapons.throwCookFuse.toFixed(1)}s）· 松手凌空瞬爆！`, 1800);
       } else {
@@ -4137,8 +4379,11 @@ function updateHUD(stats) {
     const v = player.vehicle;
     const kmh = Math.round(v.speed * 3.6);
     const occ = vehicles.countOccupants(v);
+    const dmgTag = (v.hp < v.maxHp || (v.blownTireCount || 0) > 0 || v.tailRotorBroken)
+      ? `[损毁${v.blownTireCount > 0 ? `·爆胎×${v.blownTireCount}` : ''}${v.tailRotorBroken ? '·尾桨失效' : ''} · 按R纳米修复] `
+      : '';
     setCachedText('hudWeaponName', `${v.spec.name}`);
-    setCachedText('hudWeaponMeta', `乘员 ${occ}/${v.seats.length} · 海拔 ${Math.round(v.pos.y)}m · F1-F${v.seats.length}/C 换座 · Alt+P AI代驾 · E 离车`);
+    setCachedText('hudWeaponMeta', `${dmgTag}乘员 ${occ}/${v.seats.length} · 海拔 ${Math.round(v.pos.y)}m · F1-F${v.seats.length}/C 换座 · Alt+P AI代驾 · E 离车`);
     setCachedHtml('hudAmmo', `${kmh} <span>km/h</span>`);
   } else if (isLocalTurretGunner()) {
     const turret = getLocalTurret();
@@ -4228,12 +4473,17 @@ function updateHUD(stats) {
     }
   }
 
-  // Contextual Interact Prompt (V3.7: cleanly fades out during ADS so floating prompt never obstructs optic sightline!)
+  // Contextual Interact Prompt (V3.7+V5.3: Priority-0 live grenade throwback, cleanly fades out during ADS!)
+  const nearThrowback = (!player.vehicle && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
   const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
   const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
   const promptEl = $('interactPrompt');
   const adsFade = weapons && weapons.adsBlend > 0.25 ? (1 - THREE.MathUtils.smoothstep(weapons.adsBlend, 0.25, 0.65)) : 1;
-  if (nearLoot && !activeLootBox && !uiPaused) {
+  if (nearThrowback) {
+    setCachedText('interactPrompt', `按 E 反投活雷：${nearThrowback.grenade.def.name}（${nearThrowback.grenade.fuse.toFixed(1)}s）`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = '1';
+  } else if (nearLoot && !activeLootBox && !uiPaused) {
     setCachedText('interactPrompt', `按 E 搜索：${nearLoot.label}`);
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
@@ -4412,8 +4662,13 @@ function animate(now) {
                   if (killerId === 'local') {
                     player.kills++;
                     awardKillSalvage(bot);
+                    registerLocalHighlightKill(bot, {
+                      isCooked: Boolean(grenade.cooked),
+                      isThrowback: Boolean(grenade.thrownBack),
+                    });
                   }
-                  addKillfeed(`${player.name} [${grenade.def.short || '脉冲'}爆破] ${bot.name}`);
+                  const gTag = grenade.thrownBack ? '反投瞬爆' : grenade.cooked ? '凌空瞬爆' : `${grenade.def.short || '脉冲'}爆破`;
+                  addKillfeed(`${killerId === 'local' ? player.name : killerId} [${gTag}] ${bot.name}`);
                 },
                 null,
                 'chest',
@@ -4434,8 +4689,29 @@ function animate(now) {
       vehicles,
       (vEv) => {
         if (vEv.attackerId === 'local') {
-          triggerHitMarker(false);
-          audio.playHitConfirm(false, false);
+          triggerHitMarker(Boolean(vEv.blownNow || vEv.tailBrokenNow), { hitArmor: vEv.part === 'engine' });
+          audio.playHitConfirm(Boolean(vEv.blownNow || vEv.tailBrokenNow), false);
+          if (vEv.blownNow) {
+            floatingHits.push({
+              worldPos: vEv.point.clone().add(new THREE.Vector3(0, 0.45, 0)),
+              text: '💥 爆胎失控',
+              tier: 'armor',
+              life: 1.05,
+              maxLife: 1.05,
+              driftX: 0,
+            });
+            showNotice(`精准击穿 ${vEv.vehicle?.spec?.name || '载具'} 轮胎 · 降速跑偏擦出轮毂火花！`, 2200);
+          } else if (vEv.tailBrokenNow) {
+            floatingHits.push({
+              worldPos: vEv.point.clone().add(new THREE.Vector3(0, 0.55, 0)),
+              text: '💥 尾桨击毁',
+              tier: 'head',
+              life: 1.25,
+              maxLife: 1.25,
+              driftX: 0,
+            });
+            triggerHighlightStamp('断翼迫降', `${vEv.vehicle?.spec?.name || '直升机'} · 尾桨失效自旋`, true);
+          }
         }
       }
     );
@@ -4480,6 +4756,11 @@ function animate(now) {
       onNavArrived: (nav) => {
         showNotice(`AI 代驾已抵达终点「${nav.label}」· 驻车待命（按 F1 接管主驾或 M 重设导航点）`, 3200);
       },
+      onEnemyGrenade: (bot, nadeId, orig, tgt) => {
+        if (tgt?.id === 'local' && player.pos.distanceTo(orig) < 34) {
+          showNotice(`⚠ ${bot.name} 投出${nadeId === 'stun' ? '震爆闪光弹' : '破片手雷'} · 靠近按 E 可反投！`, 2000);
+        }
+      },
       onVictory: (msg) => showNotice(msg, 6500),
     }, camera, vehicles);
 
@@ -4514,6 +4795,14 @@ function animate(now) {
   if (player.stunGhostAlpha > 0) {
     player.stunGhostAlpha = Math.max(0, player.stunGhostAlpha - dt * 0.25);
   }
+  if (player.killStreakTimer > 0) {
+    player.killStreakTimer = Math.max(0, player.killStreakTimer - dt);
+    if (player.killStreakTimer <= 0) player.killStreak = 0;
+  }
+  if (activeHighlightStamp) {
+    activeHighlightStamp.ttl -= dt;
+    if (activeHighlightStamp.ttl <= 0) activeHighlightStamp = null;
+  }
 
   atmosphere.update(camera.position, dt, false);
   world.update(camera, now, dt, governor, pipActiveThisFrame);
@@ -4547,6 +4836,7 @@ function animate(now) {
     _pipFrustum.setFromProjectionMatrix(_pipProjMat);
     _pipHiddenBots.length = 0;
     _pipHiddenVehs.length = 0;
+    _pipHiddenLoots.length = 0;
     if (director?.bots) {
       for (let i = 0; i < director.bots.length; i++) {
         const b = director.bots[i];
@@ -4571,6 +4861,18 @@ function animate(now) {
         }
       }
     }
+    if (director?.lootBoxes) {
+      for (let i = 0; i < director.lootBoxes.length; i++) {
+        const lb = director.lootBoxes[i];
+        if (!lb?.group?.visible) continue;
+        _pipSphere.center.set(lb.pos.x, lb.pos.y + 0.6, lb.pos.z);
+        _pipSphere.radius = 1.8;
+        if (!_pipFrustum.intersectsSphere(_pipSphere)) {
+          lb.group.visible = false;
+          _pipHiddenLoots.push(lb.group);
+        }
+      }
+    }
     const prevVis = weapons.viewModelPivot.visible;
     const prevShellsVis = vfx.shells ? vfx.shells.visible : false;
     weapons.viewModelPivot.visible = false;
@@ -4580,8 +4882,10 @@ function animate(now) {
     renderer.setRenderTarget(null);
     for (let i = 0; i < _pipHiddenBots.length; i++) _pipHiddenBots[i].visible = true;
     for (let i = 0; i < _pipHiddenVehs.length; i++) _pipHiddenVehs[i].visible = true;
+    for (let i = 0; i < _pipHiddenLoots.length; i++) _pipHiddenLoots[i].visible = true;
     _pipHiddenBots.length = 0;
     _pipHiddenVehs.length = 0;
+    _pipHiddenLoots.length = 0;
     weapons.viewModelPivot.visible = prevVis;
     if (vfx.shells) vfx.shells.visible = prevShellsVis;
     camera.updateMatrixWorld(true);
@@ -4601,6 +4905,15 @@ function animate(now) {
     if (didPipRender) scene.matrixWorldAutoUpdate = true;
   }
   lastWorldStats = stats;
+  // Post-render synchronous WebGL canvas snapshot (safe under preserveDrawingBuffer:false, 0 extra WebGL Draw Calls!)
+  if (pendingStunSnapshot && stunGhostCtx && canvas) {
+    pendingStunSnapshot = false;
+    try { stunGhostCtx.drawImage(canvas, 0, 0, stunGhostCanvas.width, stunGhostCanvas.height); } catch {}
+  }
+  if (pendingHighlightSnapshot && highlightThumbCtx && canvas) {
+    pendingHighlightSnapshot = false;
+    try { highlightThumbCtx.drawImage(canvas, 0, 0, highlightThumbCanvas.width, highlightThumbCanvas.height); } catch {}
+  }
   drawInkFxCanvas(dt);
   updateTacticalWaypointsDOM(now);
   updateWorldBubbles(dt);
@@ -4827,9 +5140,33 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.2)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.3)
   window.__SDZGTA__ = {
-    version: '5.2.0',
+    version: '5.3.0',
+    triggerHighlightPreview: (title = '一击破颅', sub = '双连破敌 · Bravo-干员04', isSpecial = true, streakLabel = '双连破敌') => {
+      triggerHighlightStamp(title, sub, isSpecial, streakLabel);
+      return { title, sub, active: Boolean(activeHighlightStamp) };
+    },
+    damageVehiclePart: (vehIdOrType = 'suv', part = 'tire', wheelIdx = 0, dmg = 80) => {
+      const v = vehicles.vehicles.find((x) => x.id === vehIdOrType || x.type === vehIdOrType) || player.vehicle;
+      if (!v) return null;
+      const pt = v.pos.clone().add(new THREE.Vector3(0, 0.5, 0));
+      return vehicles.applyPartDamage(v, { part, wheelIdx, point: pt, normal: new THREE.Vector3(0, 1, 0), distance: 6 }, dmg, audio);
+    },
+    repairActiveVehicle: () => {
+      const v = player.vehicle || vehicles.findNearest(player.pos, 15);
+      if (!v) return null;
+      v.repairCd = 0;
+      return vehicles.repairVehicle(v, audio);
+    },
+    spawnHostileGrenadeNearPlayer: (defId = 'frag', dx = 1.25, dz = -1.65, fuse = 2.4) => {
+      const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+      const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+      const pos = player.pos.clone().addScaledVector(fwd, -dz).addScaledVector(right, dx);
+      pos.y += 0.25;
+      const g = weapons.spawnExternalGrenade(defId, pos, new THREE.Vector3(0, 0, 0), 'bot_qa', 'bravo', fuse);
+      return { id: g.def.id, fuse: g.fuse, dist: +g.pos.distanceTo(player.pos).toFixed(2) };
+    },
     cookHeldGrenade: () => weapons.cookHeldGrenade(),
     triggerStunAfterimage: (amt = 0.85) => {
       captureStunAfterimage(amt);
@@ -4934,6 +5271,11 @@ async function boot() {
         navActive: Boolean(director?.navWaypoint?.active),
         navLabel: director?.navWaypoint?.label || null,
         chauffeurArrivals: director?.chauffeurArrivals || 0,
+        blownTireCount: v?.blownTireCount || 0,
+        tailRotorBroken: Boolean(v?.tailRotorBroken),
+        tiresBlown: vehicles.tiresBlown || 0,
+        tailRotorsBroken: vehicles.tailRotorsBroken || 0,
+        repairsCompleted: vehicles.repairsCompleted || 0,
       };
     },
     useArmorPlate: (silent = false) => triggerUseArmorPlate(silent),
@@ -4957,17 +5299,55 @@ async function boot() {
     },
     resetPerfStats: () => {
       postPipeline?.resetFboResizes?.();
+      activeHighlightStamp = null;
+      pendingHighlightSnapshot = false;
+      pendingStunSnapshot = false;
+      if (vehicles?.vehicles) {
+        for (const vv of vehicles.vehicles) {
+          if (vv.hp < vv.maxHp || vv.blownTireCount > 0 || vv.tailRotorBroken) {
+            vv.repairCd = 0;
+            vehicles.repairVehicle(vv, null);
+          }
+        }
+        const firstSuv = vehicles.vehicles[0];
+        if (firstSuv && firstSuv.type === 'suv') {
+          const home = siteToWorld(123.5, 362.0, 0.12);
+          firstSuv.pos.copy(home);
+          firstSuv.yaw = Math.PI;
+          firstSuv.pitch = 0;
+          firstSuv.roll = 0;
+          firstSuv.speed = 0;
+          firstSuv.vel.set(0, 0, 0);
+          firstSuv.aiDriveInput = null;
+          firstSuv.group.position.copy(home);
+          firstSuv.group.rotation.set(0, Math.PI, 0, 'YXZ');
+        }
+      }
       if (vfx) {
         vfx.smokeItems.length = 0;
         vfx.sparkItems.length = 0;
         vfx.shockwaveItems.length = 0;
         vfx.tracerItems.length = 0;
         vfx.shellItems.length = 0;
+        vfx.decalItems.length = 0;
+        vfx.decalDirty = true;
         vfx.update(0.016, world.collider, audio);
       }
       if (weapons) {
         weapons.smokeVents.length = 0;
         weapons.thermiteZones.length = 0;
+        for (const g of weapons.grenades) {
+          if (g?.mesh) {
+            scene.remove(g.mesh);
+            g.mesh.traverse?.((ch) => {
+              if (ch.isMesh) {
+                ch.geometry?.dispose?.();
+                ch.material?.dispose?.();
+              }
+            });
+          }
+        }
+        weapons.grenades.length = 0;
       }
       if (director) {
         director.clearNavWaypoint?.();
@@ -5008,7 +5388,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.2.0',
+      version: '5.3.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -5282,7 +5662,14 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.2.0',
+      version: '5.3.0',
+      tiresBlown: vehicles.tiresBlown || 0,
+      tailRotorsBroken: vehicles.tailRotorsBroken || 0,
+      repairsCompleted: vehicles.repairsCompleted || 0,
+      throwbacks: player.throwbacks || 0,
+      aiGrenadesThrown: director.aiGrenadesThrown || 0,
+      aiGrenadeEvades: director.aiGrenadeEvades || 0,
+      highlightsTriggered: player.highlightsTriggered || 0,
       vehicleSeat: player.vehicleSeat,
       vehicleOccupants: player.vehicle ? vehicles.countOccupants(player.vehicle) : 0,
       buyModalOpen: Boolean($('buyModal') && !$('buyModal').hidden),

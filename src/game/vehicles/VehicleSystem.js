@@ -286,7 +286,7 @@ function buildVehicleMesh(type) {
   const mats = getSharedVehicleMaterials(type);
   const { paintMat, darkMat, tpsMat, alloyMat, seatMat, accentMat, tireMat, glassMat, headMat, tailMat, plumeMat } = mats;
 
-  const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0 };
+  const refs = { wheels: [], frontWheels: [], wheelLocals: [], rotors: [], tailRotorLocal: null, plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0 };
   const staticBuckets = new Map();
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -463,6 +463,7 @@ function buildVehicleMesh(type) {
       pivot.add(wheel);
       g.add(pivot);
       refs.wheels.push(wheel);
+      refs.wheelLocals.push({ x: pivot.position.x, y: pivot.position.y, z: pivot.position.z, r: 0.44 });
       if (isFront) refs.frontWheels.push(pivot);
     }
   } else if (type === 'coupe') {
@@ -520,6 +521,7 @@ function buildVehicleMesh(type) {
       pivot.add(wheel);
       g.add(pivot);
       refs.wheels.push(wheel);
+      refs.wheelLocals.push({ x: pivot.position.x, y: pivot.position.y, z: pivot.position.z, r: 0.36 });
       if (isFront) refs.frontWheels.push(pivot);
     }
   } else if (type === 'boat') {
@@ -633,6 +635,7 @@ function buildVehicleMesh(type) {
     tailRotor.position.set(0.22, 2.08, 5.76);
     g.add(tailRotor);
     refs.rotors.push(tailRotor);
+    refs.tailRotorLocal = { x: 0.22, y: 2.08, z: 5.76, r: 0.92 };
   } else if (type === 'vtol') {
     // === 苍穹 VTOL 垂直起降战机（52+ 部件串列气泡座舱，主飞视线高置零遮挡）===
     // Lower stealth fuselage spine & chined forward nose (sloping downward below y=1.70 -> 1.36!)
@@ -1182,6 +1185,9 @@ export class VehicleSystem {
     this.knockbackCount = 0;
     this.vehicleBulletHits = 0;
     this.turretShotsFired = 0;
+    this.tiresBlown = 0;
+    this.tailRotorsBroken = 0;
+    this.repairsCompleted = 0;
 
     // Single permanent shared headlight SpotLight (intensity=0 when off -> 0 shader recompiles, -80% SpotLight ALU!)
     this.sharedHeadlight = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.28, 0.55, 1.4);
@@ -1327,22 +1333,82 @@ export class VehicleSystem {
       const v = this.vehicles[i];
       if (!v || v.id === ignoreVehicleId) continue;
       const b = VEHICLE_BOUNDS[v.type] || VEHICLE_BOUNDS.suv;
-      // Fast coarse sphere reject
+      // Fast coarse sphere reject (expanded for heli tail-boom rotor at z=+5.76)
       const dx = v.pos.x - origin.x;
       const dy = (v.pos.y + b.cy) - origin.y;
       const dz = v.pos.z - origin.z;
-      const maxR = Math.max(b.hx, b.hy, b.hz) + 0.6;
+      const maxR = Math.max(b.hx, b.hy, b.hz) + (v.type === 'heli' ? 3.4 : 0.6);
       const proj = dx * dir.x + dy * dir.y + dz * dir.z;
       if (proj < -maxR || proj > bestT + maxR) continue;
       const perpSq = dx * dx + dy * dy + dz * dz - proj * proj;
       if (perpSq > maxR * maxR) continue;
 
-      // Exact oriented-box slab test in vehicle local space
+      // Exact localized part & oriented-box slab test in vehicle local space
       _vQuat.setFromAxisAngle(_vUp, v.yaw);
       _vInvQuat.copy(_vQuat).invert();
       _vLocalOrig.set(origin.x - v.pos.x, origin.y - (v.pos.y + b.cy), origin.z - v.pos.z).applyQuaternion(_vInvQuat);
       _vLocalDir.copy(dir).applyQuaternion(_vInvQuat);
 
+      // 1. V5.3 Heli Tail-Rotor localized sphere hit test (0.92m hub at [0.22, 2.08, 5.76])
+      if (v.type === 'heli' && v.refs?.tailRotorLocal) {
+        const tr = v.refs.tailRotorLocal;
+        const trX = tr.x;
+        const trY = tr.y - b.cy;
+        const trZ = tr.z;
+        const ocX = _vLocalOrig.x - trX;
+        const ocY = _vLocalOrig.y - trY;
+        const ocZ = _vLocalOrig.z - trZ;
+        const bDot = ocX * _vLocalDir.x + ocY * _vLocalDir.y + ocZ * _vLocalDir.z;
+        const cVal = ocX * ocX + ocY * ocY + ocZ * ocZ - tr.r * tr.r;
+        const disc = bDot * bDot - cVal;
+        if (disc >= 0) {
+          const sqrtD = Math.sqrt(disc);
+          let tTr = -bDot - sqrtD;
+          if (tTr < 0) tTr = -bDot + sqrtD;
+          if (tTr >= 0 && tTr < bestT) {
+            bestT = tTr;
+            const hx = _vLocalOrig.x + _vLocalDir.x * tTr;
+            const hy = _vLocalOrig.y + _vLocalDir.y * tTr;
+            const hz = _vLocalOrig.z + _vLocalDir.z * tTr;
+            const normal = new THREE.Vector3(hx - trX, hy - trY, hz - trZ).normalize().applyQuaternion(_vQuat).normalize();
+            const point = origin.clone().addScaledVector(dir, tTr);
+            best = { vehicle: v, distance: tTr, point, normal, part: 'tail_rotor', wheelIdx: -1 };
+          }
+        }
+      }
+
+      // 2. V5.3 Direct Tire Sphere hit test (guarantees outer sidewall hits register cleanly)
+      if (v.domain === 'ground' && v.refs?.wheelLocals?.length) {
+        for (let wi = 0; wi < v.refs.wheelLocals.length; wi++) {
+          const wl = v.refs.wheelLocals[wi];
+          const wx = wl.x;
+          const wy = wl.y - b.cy;
+          const wz = wl.z;
+          const wr = wl.r + 0.08;
+          const ocX = _vLocalOrig.x - wx;
+          const ocY = _vLocalOrig.y - wy;
+          const ocZ = _vLocalOrig.z - wz;
+          const bDot = ocX * _vLocalDir.x + ocY * _vLocalDir.y + ocZ * _vLocalDir.z;
+          const cVal = ocX * ocX + ocY * ocY + ocZ * ocZ - wr * wr;
+          const disc = bDot * bDot - cVal;
+          if (disc >= 0) {
+            const sqrtD = Math.sqrt(disc);
+            let tW = -bDot - sqrtD;
+            if (tW < 0) tW = -bDot + sqrtD;
+            if (tW >= 0 && tW < bestT) {
+              bestT = tW;
+              const hx = _vLocalOrig.x + _vLocalDir.x * tW;
+              const hy = _vLocalOrig.y + _vLocalDir.y * tW;
+              const hz = _vLocalOrig.z + _vLocalDir.z * tW;
+              const normal = new THREE.Vector3(hx - wx, hy - wy, hz - wz).normalize().applyQuaternion(_vQuat).normalize();
+              const point = origin.clone().addScaledVector(dir, tW);
+              best = { vehicle: v, distance: tW, point, normal, part: 'tire', wheelIdx: wi };
+            }
+          }
+        }
+      }
+
+      // 3. Exact oriented-box hull/engine slab test
       let tMin = 0.0;
       let tMax = bestT;
       let hitAxis = -1;
@@ -1375,10 +1441,138 @@ export class VehicleSystem {
         if (hitAxis < 0) localN.set(0, 1, 0);
         const normal = localN.applyQuaternion(_vQuat).normalize();
         const point = origin.clone().addScaledVector(dir, tMin);
-        best = { vehicle: v, distance: tMin, point, normal };
+
+        let part = 'hull';
+        let wheelIdx = -1;
+        const localHitX = _vLocalOrig.x + _vLocalDir.x * tMin;
+        const localHitY = _vLocalOrig.y + _vLocalDir.y * tMin + b.cy;
+        const localHitZ = _vLocalOrig.z + _vLocalDir.z * tMin;
+        if (v.domain === 'ground' && v.refs?.wheelLocals?.length) {
+          let bestWd = Infinity;
+          for (let wi = 0; wi < v.refs.wheelLocals.length; wi++) {
+            const wl = v.refs.wheelLocals[wi];
+            const dWheel = Math.hypot((localHitX - wl.x) * 0.65, localHitY - wl.y, localHitZ - wl.z);
+            if (dWheel <= wl.r + 0.18 && dWheel < bestWd) {
+              bestWd = dWheel;
+              part = 'tire';
+              wheelIdx = wi;
+            }
+          }
+        }
+        if (part === 'hull' && v.domain === 'ground' && localHitZ < -b.hz * 0.32 && localHitY > 0.42 && localHitY < 1.32) {
+          part = 'engine';
+        }
+        best = { vehicle: v, distance: tMin, point, normal, part, wheelIdx };
       }
     }
     return best;
+  }
+
+  /**
+   * V5.3 GTA5-Grade Localized Vehicle Part Damage:
+   * - Tire blowout: visual deflation + top-speed cap + lateral steering pull + rim sparks
+   * - Heli tail-rotor snap: blade shrink + anti-torque spinout + survivable autorotation descent
+   * - Engine bay hit: 1.45x critical armor damage
+   */
+  applyPartDamage(v, hit, rawDamage, audio = null) {
+    if (!v || !hit) return { part: 'hull', wheelIdx: -1, damage: rawDamage, blownNow: false, tailBrokenNow: false };
+    const part = hit.part || 'hull';
+    const wIdx = typeof hit.wheelIdx === 'number' ? hit.wheelIdx : -1;
+    let damage = rawDamage;
+    let blownNow = false;
+    let tailBrokenNow = false;
+
+    if (part === 'tire' && v.domain === 'ground' && wIdx >= 0 && wIdx < 4) {
+      damage = Math.max(4, Math.round(rawDamage * 0.36));
+      if (!v.blownTires[wIdx]) {
+        v.tireHp[wIdx] = Math.max(0, (v.tireHp[wIdx] ?? 45) - rawDamage);
+        if (v.tireHp[wIdx] <= 0) {
+          v.blownTires[wIdx] = true;
+          v.blownTireCount = v.blownTires.filter(Boolean).length;
+          this.tiresBlown++;
+          blownNow = true;
+          v._settledFrames = 0;
+          const wm = v.refs?.wheels?.[wIdx];
+          if (wm) {
+            wm.scale.set(1.0, 0.74, 0.74);
+            wm.position.y = -0.10;
+          }
+          if (hit.point) {
+            this.vfx?.spawnImpact?.(hit.point, hit.normal || _vUp, 'metal', 1.15);
+            this.vfx?.spawnFuseSpark?.(hit.point, 0xffa63a, 10, 1.05);
+          }
+          audio?.playTireBlowout?.(hit.distance ?? 12);
+        }
+      }
+    } else if (part === 'tail_rotor' && v.type === 'heli') {
+      damage = Math.max(8, Math.round(rawDamage * 0.65));
+      if (!v.tailRotorBroken) {
+        v.tailRotorHp = Math.max(0, (v.tailRotorHp ?? 65) - rawDamage);
+        if (v.tailRotorHp <= 0) {
+          v.tailRotorBroken = true;
+          this.tailRotorsBroken++;
+          tailBrokenNow = true;
+          v._settledFrames = 0;
+          const trMesh = v.refs?.rotors?.[1];
+          if (trMesh) trMesh.scale.set(1.0, 0.30, 0.48);
+          if (hit.point) {
+            this.vfx?.spawnImpact?.(hit.point, hit.normal || _vUp, 'metal', 1.35);
+            this.vfx?.spawnFuseSpark?.(hit.point, 0xff922e, 14, 1.15);
+          }
+          audio?.playRotorFailure?.(hit.distance ?? 16);
+        }
+      }
+    } else if (part === 'engine') {
+      damage = Math.round(rawDamage * 1.45);
+    }
+
+    v.hp = Math.max(60, v.hp - damage);
+    this.vehicleBulletHits++;
+    return { part, wheelIdx: wIdx, damage, blownNow, tailBrokenNow };
+  }
+
+  /**
+   * V5.3 Driver-seat Tactical Nano-Repair (R while driving, 6s cooldown):
+   * Restores blown tires, broken heli tail rotor, and +260 hull armor.
+   */
+  repairVehicle(v, audio = null) {
+    if (!v) return { ok: false, reason: 'none' };
+    const needsRepair =
+      v.hp < v.maxHp ||
+      (v.blownTireCount || 0) > 0 ||
+      Boolean(v.tailRotorBroken);
+    if (!needsRepair) return { ok: false, reason: 'full' };
+    if ((v.repairCd || 0) > 0) return { ok: false, reason: 'cooldown', remaining: v.repairCd };
+
+    const restoredTires = v.blownTireCount || 0;
+    const restoredRotor = Boolean(v.tailRotorBroken);
+    if (v.blownTires) {
+      for (let i = 0; i < 4; i++) {
+        v.blownTires[i] = false;
+        v.tireHp[i] = 45;
+        const wm = v.refs?.wheels?.[i];
+        if (wm) {
+          wm.scale.set(1, 1, 1);
+          wm.position.y = 0;
+        }
+      }
+    }
+    v.blownTireCount = 0;
+    if (v.type === 'heli') {
+      v.tailRotorHp = 65;
+      v.tailRotorBroken = false;
+      const trMesh = v.refs?.rotors?.[1];
+      if (trMesh) trMesh.scale.set(1, 1, 1);
+    }
+    v.hp = Math.min(v.maxHp, v.hp + 260);
+    v.repairCd = 6.0;
+    v._settledFrames = 0;
+    this.repairsCompleted++;
+    audio?.playArmorPlate?.();
+    if (this.vfx) {
+      this.vfx.spawnFuseSpark?.(new THREE.Vector3(v.pos.x, v.pos.y + 1.25, v.pos.z), 0x56f0c8, 12, 0.95);
+    }
+    return { ok: true, restoredTires, restoredRotor, hp: Math.round(v.hp), maxHp: v.maxHp };
   }
 
   spawnDefaults() {
@@ -1461,6 +1655,15 @@ export class VehicleSystem {
       speed: 0,
       hp: spec.hp,
       maxHp: spec.hp,
+      tireHp: [45, 45, 45, 45],
+      blownTires: [false, false, false, false],
+      blownTireCount: 0,
+      tailRotorHp: 65,
+      tailRotorBroken: false,
+      repairCd: 0,
+      damageSmokeAcc: 0,
+      rimSparkAcc: 0,
+      _lastGroundY: pos.y,
       driverId: null,
       seats: new Array(spec.seats.length).fill(null),
       aiDriveInput: null,
@@ -1845,7 +2048,32 @@ export class VehicleSystem {
         }
       }
       if (v.scrapeSparkCd > 0) v.scrapeSparkCd = Math.max(0, v.scrapeSparkCd - dt);
+      if (v.repairCd > 0) v.repairCd = Math.max(0, v.repairCd - dt);
       const turretsActive = this.updateTurrets(v, dt);
+
+      // V5.3 Critical Hull Damage Smoke (<38% HP, decorative isBlastSmoke so it won't block AI LOS!)
+      if (v.group.visible && v.hp < v.maxHp * 0.38 && this.vfx?.smokeItems) {
+        v.damageSmokeAcc = (v.damageSmokeAcc || 0) + dt;
+        if (v.damageSmokeAcc >= 0.42) {
+          v.damageSmokeAcc = 0;
+          const fxS = -Math.sin(v.yaw);
+          const fzS = -Math.cos(v.yaw);
+          const noseOff = v.domain === 'ground' ? 1.55 : 0.2;
+          if (this.vfx.smokeItems.length >= 64) this.vfx.smokeItems.shift();
+          this.vfx.smokeItems.push({
+            x: v.pos.x + fxS * noseOff + (Math.random() - 0.5) * 0.3,
+            y: v.pos.y + (v.domain === 'air' ? 2.1 : 1.15),
+            z: v.pos.z + fzS * noseOff + (Math.random() - 0.5) * 0.3,
+            baseRadius: 0.78 + Math.random() * 0.38,
+            color: 0x3b3835,
+            life: 1.55,
+            maxLife: 1.55,
+            spin: (Math.random() - 0.5) * 1.2,
+            phase: Math.random() * 6.28,
+            isBlastSmoke: true,
+          });
+        }
+      }
 
       if (isRemoteDriven) {
         v.remoteTarget.ttl = Math.max(0, v.remoteTarget.ttl - dt);
@@ -1877,9 +2105,11 @@ export class VehicleSystem {
         Math.abs(v.pos.x - (v._lastPx ?? v.pos.x)) > 1e-4 ||
         Math.abs(v.pos.y - (v._lastPy ?? v.pos.y)) > 1e-4 ||
         Math.abs(v.pos.z - (v._lastPz ?? v.pos.z)) > 1e-4;
+      const brokenHeliAirborne = v.type === 'heli' && v.tailRotorBroken && v.pos.y > (v._lastGroundY ?? -0.78) + 0.35;
       const stationary =
         !isControlled &&
         !posMovedExternally &&
+        !brokenHeliAirborne &&
         Math.abs(v.speed || 0) < 0.02 &&
         Math.abs(v.vy || 0) < 0.02 &&
         v.vel.lengthSq() < 0.0004 &&
@@ -1910,16 +2140,25 @@ export class VehicleSystem {
       const boost = isControlled && effectiveInput.boost ? 1.45 : 1.0;
 
       if (v.domain === 'ground') {
+        const blownCount = v.blownTireCount || 0;
+        const tireSpeedMult = blownCount > 0 ? Math.max(0.46, 1 - blownCount * 0.14) : 1.0;
+        const leftBlown = (v.blownTires?.[0] ? 1 : 0) + (v.blownTires?.[2] ? 1 : 0);
+        const rightBlown = (v.blownTires?.[1] ? 1 : 0) + (v.blownTires?.[3] ? 1 : 0);
         v.steerAngle = THREE.MathUtils.lerp(v.steerAngle || 0, steer, Math.min(1, dt * 10));
-        const accel = throttle * v.spec.accel * boost;
+        const accel = throttle * v.spec.accel * boost * (blownCount > 0 ? Math.max(0.62, 1 - blownCount * 0.09) : 1.0);
         v.speed += accel * dt;
-        const drag = isControlled && effectiveInput.handbrake ? 5.5 : throttle === 0 ? 2.6 : 0.7;
+        const drag = isControlled && effectiveInput.handbrake ? 5.5 : throttle === 0 ? 2.6 : 0.7 + blownCount * 0.18;
         v.speed *= Math.max(0, 1 - drag * dt);
-        v.speed = THREE.MathUtils.clamp(v.speed, -v.spec.maxSpeed * 0.4, v.spec.maxSpeed * boost);
+        v.speed = THREE.MathUtils.clamp(v.speed, -v.spec.maxSpeed * 0.4 * tireSpeedMult, v.spec.maxSpeed * boost * tireSpeedMult);
 
         if (Math.abs(v.speed) > 0.25) {
           const steerSign = v.speed >= 0 ? 1 : -1;
           v.yaw += steer * v.spec.turnRate * steerSign * Math.min(1, Math.abs(v.speed) / 6) * dt;
+          if (blownCount > 0 && Math.abs(v.speed) > 1.0) {
+            const pullSign = leftBlown - rightBlown;
+            const wobble = Math.sin(nowSec * 14.5) * 0.18 * blownCount;
+            v.yaw += (pullSign * 0.42 + wobble) * steerSign * Math.min(1, Math.abs(v.speed) / 14) * dt;
+          }
         }
         const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
         const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
@@ -1983,9 +2222,28 @@ export class VehicleSystem {
         }
 
         v.pitch = THREE.MathUtils.lerp(v.pitch, (v.terrainPitch || 0) - throttle * 0.035, Math.min(1, dt * 10));
-        v.roll = THREE.MathUtils.lerp(v.roll, (v.terrainRoll || 0) + steer * Math.min(1, Math.abs(v.speed) / 14) * 0.06, Math.min(1, dt * 10));
+        const tireRollLean = (rightBlown - leftBlown) * 0.055;
+        v.roll = THREE.MathUtils.lerp(v.roll, (v.terrainRoll || 0) + tireRollLean + steer * Math.min(1, Math.abs(v.speed) / 14) * 0.06, Math.min(1, dt * 10));
         for (const w of v.refs.wheels) w.rotation.x -= (v.speed * dt) / 0.4;
         for (const fw of v.refs.frontWheels) fw.rotation.y = THREE.MathUtils.lerp(fw.rotation.y, steer * 0.45, Math.min(1, dt * 12));
+
+        // V5.3 Metal Rim-on-Asphalt Orange Sparks when rolling on blown tires (>3.2 m/s)
+        if (blownCount > 0 && Math.abs(v.speed) > 3.2 && v.refs?.wheelLocals?.length) {
+          v.rimSparkAcc = (v.rimSparkAcc || 0) + dt;
+          if (v.rimSparkAcc >= 0.075) {
+            v.rimSparkAcc = 0;
+            const cy = Math.cos(v.yaw);
+            const sy = Math.sin(v.yaw);
+            for (let wi = 0; wi < 4; wi++) {
+              if (!v.blownTires[wi]) continue;
+              const wl = v.refs.wheelLocals[wi];
+              if (!wl) continue;
+              const wx = v.pos.x + wl.x * cy + wl.z * sy;
+              const wz = v.pos.z - wl.x * sy + wl.z * cy;
+              this.vfx?.spawnFuseSpark?.({ x: wx, y: v.pos.y + 0.10, z: wz }, 0xff9d2e, 2, 0.78);
+            }
+          }
+        }
       } else if (v.domain === 'water') {
         v.steerAngle = THREE.MathUtils.lerp(v.steerAngle || 0, steer, Math.min(1, dt * 10));
         v.speed += throttle * v.spec.accel * boost * dt;
@@ -2019,8 +2277,13 @@ export class VehicleSystem {
       } else if (v.domain === 'air' || v.domain === 'space') {
         const isSpace = v.domain === 'space';
         const inZeroG = isSpace && v.pos.y > SPACE_START_Y;
+        const tailBrokenHeli = v.type === 'heli' && v.tailRotorBroken;
+        const heliAirborne = v.pos.y > (v._lastGroundY ?? -0.78) + 0.35;
         const yawRate = isControlled ? (((effectiveInput.yawLeft || 0) - (effectiveInput.yawRight || 0)) + steer * 0.65) : 0;
         v.yaw += yawRate * v.spec.turnRate * dt;
+        if (tailBrokenHeli && (isControlled || heliAirborne)) {
+          v.yaw += 2.95 * dt;
+        }
 
         const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
         const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
@@ -2028,7 +2291,7 @@ export class VehicleSystem {
         const fwdAcc = throttle * v.spec.accel * boost;
         const strafeAcc = isControlled ? ((effectiveInput.strafeRight || 0) - (effectiveInput.strafeLeft || 0)) * v.spec.accel * 0.55 : 0;
         const vertAcc = isControlled
-          ? ascend * (isSpace ? (boost > 1 ? 140 : 75) : 24) * (v.type === 'vtol' ? 1.4 : 1.0)
+          ? ascend * (isSpace ? (boost > 1 ? 140 : 75) : (tailBrokenHeli ? 4.5 : 24)) * (v.type === 'vtol' ? 1.4 : 1.0)
           : 0;
 
         v.vel.x += (fx * fwdAcc + rx * strafeAcc) * dt;
@@ -2038,6 +2301,9 @@ export class VehicleSystem {
         const damp = inZeroG ? 0.45 : isControlled ? 1.5 : 2.8;
         v.vel.multiplyScalar(Math.max(0, 1 - damp * dt));
         if (!isControlled && !inZeroG) v.vel.y -= 9.81 * dt;
+        if (tailBrokenHeli && heliAirborne) {
+          v.vel.y = Math.min(v.vel.y - 4.8 * dt, -3.2);
+        }
 
         const maxS = v.spec.maxSpeed * boost;
         if (v.vel.length() > maxS) v.vel.setLength(maxS);
@@ -2085,6 +2351,7 @@ export class VehicleSystem {
         v.pos.set(nextX, nextY, nextZ);
 
         const groundY = this.collider?.floorAt(v.pos.x, v.pos.z, v.pos.y + 1.2, -1.6) ?? -0.78;
+        v._lastGroundY = groundY;
         if (v.pos.y < groundY + 0.08) {
           v.pos.y = groundY + 0.08;
           if (v.vel.y < 0) v.vel.y = 0;
@@ -2094,14 +2361,40 @@ export class VehicleSystem {
         v.speed = v.vel.length();
 
         const targetPitch = isControlled ? (-throttle * (isSpace ? 0.42 : 0.24) + (isSpace && ascend > 0 ? 0.35 : 0)) : 0;
-        const targetRoll = isControlled ? (steer * 0.28) : 0;
+        const tailOscRoll = tailBrokenHeli && heliAirborne ? Math.sin(nowSec * 6.4) * 0.24 : 0;
+        const targetRoll = (isControlled ? (steer * 0.28) : 0) + tailOscRoll;
         v.pitch = THREE.MathUtils.lerp(v.pitch, targetPitch, Math.min(1, dt * 6));
         v.roll = THREE.MathUtils.lerp(v.roll, targetRoll, Math.min(1, dt * 6));
+
+        if (tailBrokenHeli && v.group.visible && this.vfx?.smokeItems) {
+          v.rimSparkAcc = (v.rimSparkAcc || 0) + dt;
+          if (v.rimSparkAcc >= 0.18) {
+            v.rimSparkAcc = 0;
+            const tr = v.refs.tailRotorLocal || { x: 0.22, y: 2.08, z: 5.76 };
+            const cy = Math.cos(v.yaw);
+            const sy = Math.sin(v.yaw);
+            const txW = v.pos.x + tr.x * cy + tr.z * sy;
+            const tyW = v.pos.y + tr.y;
+            const tzW = v.pos.z - tr.x * sy + tr.z * cy;
+            if (this.vfx.smokeItems.length >= 64) this.vfx.smokeItems.shift();
+            this.vfx.smokeItems.push({
+              x: txW, y: tyW, z: tzW,
+              baseRadius: 0.92 + Math.random() * 0.35,
+              color: 0x33302d,
+              life: 1.75,
+              maxLife: 1.75,
+              spin: (Math.random() - 0.5) * 1.6,
+              phase: Math.random() * 6.28,
+              isBlastSmoke: true,
+            });
+            this.vfx.spawnFuseSpark?.({ x: txW, y: tyW, z: tzW }, 0xff8b2e, 2, 0.85);
+          }
+        }
 
         for (let r = 0; r < v.refs.rotors.length; r++) {
           const spin = isControlled || v.pos.y > groundY + 0.5 ? 28 : 2.5;
           if (r === 0) v.refs.rotors[r].rotation.y += spin * dt;
-          else v.refs.rotors[r].rotation.x += spin * 1.4 * dt;
+          else v.refs.rotors[r].rotation.x += (tailBrokenHeli ? 3.2 : spin * 1.4) * dt;
         }
         const thrusterOn = isControlled && (Math.abs(throttle) > 0.1 || ascend > 0.1 || boost > 1.0);
         for (const pl of v.refs.plumes) {
