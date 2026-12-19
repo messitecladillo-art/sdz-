@@ -1026,9 +1026,22 @@ def build_mp5k(mats):
         (-0.308, -0.100), (-0.296, -0.100), (-0.296, 0.024), (-0.308, 0.022),
     ], half_w=0.016, mat_key="rubber", bevel_w=0.0022)
 
-    # Claw-Mount Low-Profile Micro Reflex Sight co-witnessing above H&K drum sight
+    # Claw-Mount Low-Profile Hollow Aimpoint Micro T-2 Reflex Sight co-witnessing above H&K drum sight
     b.box("mp5_claw", (0.0, 0.012, 0.046), (0.026, 0.066, 0.010), "dark_steel", bevel_w=0.001)
-    b.lathe_y("mp5_micro_optic", [(-0.010, 0.0145), (0.036, 0.0155)], z_off=0.066, segs=18, mat_key="gunmetal")
+    bm_opt = bmesh.new()
+    segs_opt, y_o0, y_o1, z_oc = 24, -0.010, 0.036, 0.066
+    ro0, ri0, ro1, ri1 = 0.0145, 0.0123, 0.0155, 0.0131
+    vo0 = [bm_opt.verts.new((math.cos(a) * ro0, y_o0, z_oc + math.sin(a) * ro0)) for a in (s / segs_opt * 2 * math.pi for s in range(segs_opt))]
+    vo1 = [bm_opt.verts.new((math.cos(a) * ro1, y_o1, z_oc + math.sin(a) * ro1)) for a in (s / segs_opt * 2 * math.pi for s in range(segs_opt))]
+    vi0 = [bm_opt.verts.new((math.cos(a) * ri0, y_o0, z_oc + math.sin(a) * ri0)) for a in (s / segs_opt * 2 * math.pi for s in range(segs_opt))]
+    vi1 = [bm_opt.verts.new((math.cos(a) * ri1, y_o1, z_oc + math.sin(a) * ri1)) for a in (s / segs_opt * 2 * math.pi for s in range(segs_opt))]
+    for s in range(segs_opt):
+        sn = (s + 1) % segs_opt
+        bm_opt.faces.new((vo0[s], vo0[sn], vo1[sn], vo1[s]))
+        bm_opt.faces.new((vi1[s], vi1[sn], vi0[sn], vi0[s]))
+        bm_opt.faces.new((vo0[s], vi0[s], vi0[sn], vo0[sn]))
+        bm_opt.faces.new((vo1[sn], vi1[sn], vi1[s], vo1[s]))
+    b._finish("mp5_micro_optic", bm_opt, "gunmetal", smooth=True)
     b.lathe_y("mp5_lens_r", [(-0.0105, 0.0115), (-0.0095, 0.0115)], z_off=0.066, segs=16, mat_key="lens_cyan")
     b.lathe_y("mp5_lens_f", [(0.0355, 0.0125), (0.0365, 0.0125)], z_off=0.066, segs=16, mat_key="lens_ruby")
     b.join_and_parent("mp5k_Body", root)

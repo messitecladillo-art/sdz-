@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V3.5 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V3.6 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -909,7 +909,7 @@
 
   <!-- ZONE 1: Splash Boot Screen (Claude Archival Light-Table + Campus Crest + Calligraphic Emblem) -->
   <div id="splash">
-    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V3.5</div>
+    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V3.6</div>
     <img class="splash-crest" id="splashCrestArt" src="/assets/ui/ui_campus_crest.webp" alt="" />
     <img class="splash-emblem" src="/assets/ui/ui_title_emblem.webp" alt="省丹中 · 16:40" />
     <div class="splash-sub">
@@ -1167,7 +1167,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V3.5 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V3.6 演训总卷与终端配置</h2>
         <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
       </div>
       <div class="grid-2">
@@ -1207,7 +1207,20 @@
           </div>
           <div class="form-row"><label>渲染画质策略</label><select id="optQuality"><option value="auto" selected>自适应 60FPS（推荐）</option><option value="ultra">极致写实 Ultra (UE5+CAS)</option><option value="perf">电竞高帧 Performance</option></select></div>
           <div class="form-row"><label>手机触屏操控 HUD</label><select id="optTouch"><option value="auto" selected>自动识别设备</option><option value="on">强制开启（预览/平板）</option><option value="off">仅键鼠</option></select></div>
-          <div class="form-row"><label>多人联机房间号</label><input id="optRoom" type="text" value="sdz-main" style="width:128px;" /></div>
+          <div class="form-row"><label>联机阵营模式</label>
+            <select id="optTeam">
+              <option value="auto" selected>自动红蓝对抗 (真人 PVP)</option>
+              <option value="ffa">自由混战 FFA (全员 PVP)</option>
+              <option value="alpha">Alpha 特勤队 (合作/阵营)</option>
+              <option value="bravo">Bravo 突击队 (对抗阵营)</option>
+            </select>
+          </div>
+          <div class="form-row"><label>多人联机房间号</label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input id="optRoom" type="text" value="sdz-main" style="width:108px;" />
+              <button type="button" class="hud-btn" id="btnCopyInvite" style="padding:3px 9px;font-size:11px;">复制链接</button>
+            </div>
+          </div>
           <div style="display:flex;gap:12px;margin-top:12px;">
             <button type="button" class="hud-btn active" id="applyLobbyBtn" style="flex:1;justify-content:center;padding:8px 14px;font-size:13.5px;">盖章确认 · 部署演训</button>
             <button type="button" class="hud-btn" id="btnMute" style="padding:8px 14px;">声音：开</button>

@@ -1,0 +1,7 @@
+node_modules
+.git
+docs/qa_screenshots
+docs/ui_sources
+docs/character_sheets
+.tmp_*
+*.log

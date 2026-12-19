@@ -81,8 +81,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V3.5 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '3.5.0');
+    console.log('[V3.6 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.ok(bootMetrics.version >= '3.5.0', `Expected version >= 3.5.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
     assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
 
@@ -134,10 +134,32 @@ async function run() {
     assert.ok(shotInfo.after < shotInfo.before, 'Live chorded PiP shot must consume ammo');
     assert.equal(shotInfo.pipActive, true, 'PiP scope must stay active during live firing screenshot');
 
-    // Release buttons cleanly before perf benchmark
+    // Release buttons cleanly and capture all 3 V3.6 transparent 1x sights (AKM Kobra / S12K EOTech / MP5K Micro T-2)
     await page.evaluate(() => {
       window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 2, bubbles: true }));
       window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.05, 0.02);
+      window.__SDZGTA__.placeBotInFront(9.5, false, 'qbz191', 'xiaoyizi_human');
+    });
+    const reflexShots = [
+      ['akm', 'v36_ads_akm_kobra_transparent.png'],
+      ['s12k', 'v36_ads_s12k_eotech_transparent.png'],
+      ['mp5k', 'v36_ads_mp5k_reflex_transparent.png'],
+    ];
+    for (const [wid, fname] of reflexShots) {
+      const chOp = await page.evaluate((id) => {
+        window.__SDZGTA__.setPipScope(id, 1);
+        return true;
+      }, wid);
+      assert.equal(chOp, true);
+      await settleFrames(page, 6);
+      const crosshairOpacity = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('crosshair')).opacity || '1'));
+      assert.ok(crosshairOpacity < 0.12, `${wid} 1x ADS must fade out green hipfire crosshair (got opacity=${crosshairOpacity})`);
+      await page.screenshot({ path: path.join(OUT_DIR, fname) });
+      console.log(`[V3.6 1X TRANSPARENT OPTIC] ${wid} -> ${fname} (crosshairOpacity=${crosshairOpacity.toFixed(2)})`);
+    }
+
+    await page.evaluate(() => {
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
       window.__SDZGTA__.resetPerfStats();
     });
@@ -203,7 +225,7 @@ async function run() {
     });
 
     const report = {
-      version: '3.5.0',
+      version: bootMetrics.version,
       gpuRenderer: perfData.endMetrics.gpuRenderer,
       dpr: perfData.endMetrics.dpr,
       postQuality: perfData.endMetrics.postQuality,

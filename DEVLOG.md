@@ -200,3 +200,25 @@
   - 3D PiP 双倍镜开镜开火（60 帧）：**`41.3 FPS / p99 42.0ms → 49.8–51.6 FPS / p99 31.2ms`**；
   - 运行期 FBO 重分配：**`0 次`**；控制台/页面错误：**`0`**；
   - **V3.4 六图全量回归 (`qa_v34_complete_edition.mjs`)**：**6/6 PASS（0 报错）**；**514 文件全部 `< 45 MB`**；在线 `http://localhost:3000` 实时标签页刷新验证实测 **66 FPS**。
+
+---
+
+## V3.6 专项升级：1× 光学瞄具全透准直重做 × 公网纯网页 64+ 人高并发联机架构
+
+### 1. 彻底解决 1× 瞄准镜不透明问题（AKM Kobra / S12K EOTech / MP5K Aimpoint Micro T-2）
+- **根因定位**：`sdz_weapons.glb` 中 `WMat_LensCyan` 与 `WMat_LensRuby` 导出时为 `alpha = 1.0` 不透明自发光蓝片，AKM（`akm_kobra_dot`）与 S12K（`s12_eo_reticle`）镜窗中央贴有 4.8–6.4mm 实体圆柱阻塞视野，且 **MP5K `mp5_micro_optic` 经 `lathe_y` 建制带有前后两端实心封口盖（16+16 面）**；同时 1× 开镜未淡出绿色腰射 `#crosshair`，导致画面呈磨砂蓝片+肉色大圆点+错位绿十字。
+- **修复实现 (`src/game/weapons/WeaponDefs.js`, `src/game/weapons/WeaponSystem.js`, `src/game/main.js`, `scripts/build_blender_weapons.py`)**：
+  - 将 1× 镜片统一换为 **92.5% 透光 AR 增透镀膜玻璃**（`opacity: 0.075, depthWrite: false, renderOrder: 10`）；隐藏 AKM/S12K 粗大 3D 点柱；在 `WeaponDefs.js` 加载 `mp5k` 时外科剔除 `mp5_micro_optic` 精确 32 个端面封口三角面，加装黑化铝制内膛筒与前后倒角镜环并隐藏冗余前片（同步将 `scripts/build_blender_weapons.py` 改为真实镂空管建制）；
+  - 新建带 `#include <logdepthbuf_*>` 的 **加法混合 GLSL 准直激光分划着色器**（AKM 俄式 Kobra 红点+横翼+下竖标+V 翼、S12K EOTech 68-MOA 绯红全息环+四刻度+1-MOA 点、MP5K 圆形裁切 2-MOA 红点），校正 AKM 镜窗中心高 `sightY: 0.080`、压紧切枪举镜下落衰减，并按 `1 - smoothstep(adsBlend, 0.20, 0.68)` 平滑淡出 `#crosshair`；同步将 QBZ-191 / AWM 的 3D PiP 淡入提速至 `smoothstep(0.04, 0.58)`。
+- **视觉实测复检**：经 RTX 4060 实拍并逐张目检 `docs/qa_screenshots/v36_ads_akm_kobra_transparent.png`、`v36_ads_s12k_eotech_transparent.png` 与 `v36_ads_mp5k_reflex_transparent.png`——三款瞄具均实现 100% 透视居中（镜内清晰可见小姨子干员与省丹中南门校墙/标线，MP5K 镂空圆筒内可见前准星共视）、激光分划锐利居中、绿色腰射准星 `opacity = 0.00`。
+
+### 2. 公网纯网页端高并发联机升级 (`server/index.mjs`, `MultiplayerClient.js`, `public/index.html`, `main.js`, `Dockerfile`)
+- **非阻塞 Gzip 与防刷守卫**：`getGzippedAsync` + `inFlightGzip` 请求合并（`110 MB` 上限 + CORS 头），消除大 GLB 首次压缩阻塞 WS 事件循环；新增 `maxPayload: 16KB`、`25s` WS `ping/pong` 死连接回收与 `65 msg/s` 洪泛拦截。
+- **20Hz 240m 空间 AOI 批处理 + `O(1)` 命中单播 + 真 PVP 阵营均衡**：
+  - 将原每包立即 `O(N²)` 广播改为 **50ms（20Hz）房间合包节拍**：每个移动玩家仅序列化一次，240m 内合并发送 `t: 'b'` 批次（单移动者保 `t: 'ps'` 兼容），240m 外 2Hz 全图雷达更新；`peer_hit` 改为 `O(1)` 目标直达单播；
+  - 根治旧版所有网页玩家同属 `alpha` 无法互相射击的缺陷，实装 **自动红蓝阵营均衡 / FFA 混战**（`#optTeam` + `set_team`）、全房 `peer_elim` PVP 击杀链与烽火物资箱 `loot_open` 同步；大厅新增「复制链接」按钮并支持 `?ws=` 动静分离 CDN 部署与 `Dockerfile` 一键打包。
+- **远程联机真人 44 骨 LOD**：`MultiplayerClient.update` 接入主相机视锥裁剪与距离分层（`<36m` 60Hz、`36–95m` 30Hz、`95–220m` 15Hz、`>220m` 或视锥外隐藏零骨骼开销、`<42m` 投射阴影）。
+
+### 3. V3.6 最终验收数据
+- **无头 CLI QA (`npm run test:sim`)**：**22/22 PASS（2.76s）**（新增 Check 22：**32 并发网页 WebSocket 客户端**同房压测，实证 16v16 自动红蓝平衡、20Hz 240m AOI 批处理与远距剔除、`O(1)` `peer_hit` 单播零旁观冗余、`peer_elim` 击杀广播与 `loot_open` 迟到继承）。
+- **RTX 4060 实机 GPU QA (`node scripts/qa_v35_perf_and_ads_fire.mjs`)**：6/6 开镜射击全绿、3 款 1× 透明瞄具实拍全过、180 帧综合 **`66.3 FPS`**（平视转动 `84.2 FPS`、穿越树木行走 `77.8 FPS`、3D PiP 双倍镜开火 `48.7 FPS`，`p50 = 12.6ms`，`p95 = 25.0ms`，`fboResizes = 0`，`errors = []`）；`restore_assets.py` 全绿、`check:git-size` 全部 `< 45 MB`、`http://localhost:3000` 实机页签加载验证 `HTTP 200` 零报错。

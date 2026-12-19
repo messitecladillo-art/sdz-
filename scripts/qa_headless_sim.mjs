@@ -595,12 +595,99 @@ async function run() {
     const savingsPct = Math.round((1 - compactRaw.length / legacyRaw.length) * 100);
     check(`4-client WebSocket relay + compact delta state (-${savingsPct}% WS bandwidth: ${legacyRaw.length}B -> ${compactRaw.length}B) + Gzip verified`, () => {});
     check('V3.4 Multiplayer live chat (pos + text) & directional peer_hit attackerPos relay verified', () => {});
+
+    // 8b. V3.6 32-Client Concurrent Website Room Load + Auto Red/Blue Balance + 20Hz Spatial AOI Batching + O(1) Unicast Hit + Elim/Loot Sync
+    const scaleN = 32;
+    const scaleClients = [];
+    const scaleMeta = [];
+    const scaleInbox0 = [];
+    const scaleInbox2 = [];
+    await Promise.all(
+      Array.from({ length: scaleN }, (_, i) => new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=qa-scale32&name=Scale${i + 1}&team=auto`);
+        ws.once('error', reject);
+        ws.on('message', (raw) => {
+          const msg = JSON.parse(raw.toString());
+          if (msg.type === 'welcome') {
+            scaleMeta[i] = { id: msg.id, team: msg.team };
+            resolve();
+          }
+          if (i === 0) scaleInbox0.push(msg);
+          if (i === 2) scaleInbox2.push(msg);
+        });
+        scaleClients[i] = ws;
+      }))
+    );
+
+    const alphaCount = scaleMeta.filter((m) => m.team === 'alpha').length;
+    const bravoCount = scaleMeta.filter((m) => m.team === 'bravo').length;
+    assert.equal(alphaCount, 16, `Expected 16 alpha players in 32-client auto room, got ${alphaCount}`);
+    assert.equal(bravoCount, 16, `Expected 16 bravo players in 32-client auto room, got ${bravoCount}`);
+
+    const nearIds = new Set(scaleMeta.slice(1, 16).map((m) => m.id));
+    const farIds = new Set(scaleMeta.slice(16, 32).map((m) => m.id));
+
+    // Place clients 0..15 within 240m AOI around (0,0,0) and clients 16..31 far away at (420,0,420) (~594m > 240m)
+    const sendWave = (dx) => {
+      for (let i = 0; i < scaleN; i++) {
+        const isNear = i < 16;
+        const x = isNear ? i * 2 + dx : 420 + (i - 16) * 2 + dx;
+        const z = isNear ? dx : 420 + dx;
+        scaleClients[i].send(JSON.stringify({ t: 's', p: [x, 0.1, z, 0.5, 0, 3.2], f: 4, w: 'akm', o: 'student' }));
+      }
+    };
+    sendWave(0);
+    await new Promise((r) => setTimeout(r, 85));
+    // Two waves 75ms apart guarantee at least one non-radar 50ms AOI tick (radar tick is every 500ms)
+    scaleInbox0.length = 0;
+    sendWave(1.5);
+    await new Promise((r) => setTimeout(r, 75));
+    sendWave(3.0);
+    await new Promise((r) => setTimeout(r, 75));
+
+    const batches0 = scaleInbox0.filter((m) => m.t === 'b' && Array.isArray(m.list));
+    assert.ok(batches0.length >= 1, `Client 0 must receive batched t:"b" AOI snapshots in 32-player room (got ${batches0.length})`);
+    const hasAoiFilteredBatch = batches0.some((b) => {
+      const nNear = b.list.filter((it) => nearIds.has(it.id)).length;
+      const nFar = b.list.filter((it) => farIds.has(it.id)).length;
+      return nNear >= 10 && nFar === 0;
+    });
+    assert.ok(hasAoiFilteredBatch, 'At least one 20Hz AOI batch must contain >=10 near movers and 0 far (>240m) movers');
+
+    // O(1) Direct Target Unicast peer_hit + room-wide peer_elim + Hazard loot_open persistence
+    scaleInbox0.length = 0;
+    scaleInbox2.length = 0;
+    const c0Id = scaleMeta[0].id;
+    scaleClients[1].send(JSON.stringify({ type: 'hit', targetId: c0Id, damage: 49, zone: 'chest', weaponId: 'akm' }));
+    scaleClients[0].send(JSON.stringify({ type: 'elim', killerId: scaleMeta[1].id, killerName: 'Scale2', weaponId: 'akm', head: true }));
+    scaleClients[3].send(JSON.stringify({ type: 'loot_open', boxId: 'crate_gym_01' }));
+    await new Promise((r) => setTimeout(r, 110));
+
+    assert.ok(scaleInbox0.some((m) => m.type === 'peer_hit' && m.targetId === c0Id), 'Target client 0 must receive unicast peer_hit');
+    assert.equal(scaleInbox2.filter((m) => m.type === 'peer_hit').length, 0, 'Bystander client 2 must receive ZERO peer_hit spam (O(1) unicast)');
+    assert.ok(scaleInbox2.some((m) => m.type === 'peer_elim' && m.victimId === c0Id && m.head === true), 'Room must receive peer_elim PVP killfeed');
+    assert.ok(scaleInbox2.some((m) => m.type === 'loot_open' && m.boxId === 'crate_gym_01'), 'Room must receive Hazard loot_open sync');
+
+    // Verify 33rd late joiner receives openedLoot state in welcome packet
+    const lateWelcome = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=qa-scale32&name=LateJoiner`);
+      ws.once('error', reject);
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString());
+        if (msg.type === 'welcome') { ws.close(); resolve(msg); }
+      });
+    });
+    assert.ok(Array.isArray(lateWelcome.openedLoot) && lateWelcome.openedLoot.includes('crate_gym_01'), 'Late joiner must inherit openedLoot crates');
+
+    for (const c of scaleClients) c.close();
+    await new Promise((r) => setTimeout(r, 80));
+    check('V3.6 32-client concurrent website room: 16v16 auto-balance + 20Hz Spatial AOI batching + O(1) hit unicast + PVP elim/loot sync verified', () => {});
   } finally {
     await srv.close();
   }
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V3.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V3.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

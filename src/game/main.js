@@ -1009,10 +1009,29 @@ function renderLootDrawer() {
   });
 }
 
+function markRemoteLootOpened(boxId) {
+  if (!director?.lootBoxes) return;
+  const idx = Number(boxId);
+  const box = Number.isInteger(idx) ? director.lootBoxes[idx] : director.lootBoxes.find((b) => b.id === boxId);
+  if (!box || box.opened) return;
+  box.opened = true;
+  for (const it of box.items) it.taken = true;
+  if (box.beacon) box.beacon.visible = false;
+  if (activeLootBox === box) closeLootDrawer();
+}
+
+function notifyLootOpenedIfEmpty(box) {
+  if (!box || !box.opened || !director?.lootBoxes) return;
+  const idx = director.lootBoxes.indexOf(box);
+  if (idx >= 0) net?.sendLootOpen?.(String(idx));
+}
+
 $('lootTakeAllBtn').onclick = () => {
   if (!activeLootBox) return;
-  const { gained, count } = director.takeAllFromBox(activeLootBox);
+  const box = activeLootBox;
+  const { gained, count } = director.takeAllFromBox(box);
   if (count > 0) showNotice(`一键搜刮 ${count} 件梦核物资 (+₩${gained.toLocaleString()})！`, 2200);
+  notifyLootOpenedIfEmpty(box);
   closeLootDrawer();
 };
 $('lootCloseBtn').onclick = closeLootDrawer;
@@ -1207,8 +1226,10 @@ function exitVehicle(autoParachute = true) {
 
 function triggerInteract() {
   if (activeLootBox) {
-    const { gained, count } = director.takeAllFromBox(activeLootBox);
+    const box = activeLootBox;
+    const { gained, count } = director.takeAllFromBox(box);
     if (count > 0) showNotice(`一键收入 ${count} 件物资 (+₩${gained.toLocaleString()})`, 2000);
+    notifyLootOpenedIfEmpty(box);
     closeLootDrawer();
     return;
   }
@@ -1325,7 +1346,7 @@ function tryFireLocal() {
   }
 }
 
-function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPart = null, hitDir = null) {
+function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPart = null, hitDir = null, attackerId = null, weaponId = null) {
   if (!player.alive) return;
   let dmg = rawDmg;
   if (player.shieldTimer > 0) dmg *= 0.25; // Energy Riot Shield blocks 75% incoming fire!
@@ -1362,7 +1383,11 @@ function applyPlayerDamage(rawDmg, attackerName, fromPos, zone = 'torso', bodyPa
     player.hp = 0;
     player.alive = false;
     vfx.spawnDigitalDeconstruct(player.pos, 0x38e8ff);
-    addKillfeed(`${attackerName} [梦核解构] ${player.name}`);
+    if (attackerId) {
+      net?.sendElim?.(attackerId, attackerName || '联机干员', weaponId || 'qbz191', zone === 'head');
+    } else {
+      addKillfeed(`${attackerName} [梦核解构] ${player.name}`);
+    }
     showNotice('已触发虚拟梦核解构退场 · 3 秒后自动重新部署…', 3000);
     setTimeout(() => {
       player.hp = 100;
@@ -1716,6 +1741,21 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('selected', x === b));
   };
 });
+if ($('btnCopyInvite')) {
+  $('btnCopyInvite').onclick = () => {
+    const room = $('optRoom').value.trim() || 'sdz-main';
+    const teamPref = $('optTeam')?.value || 'auto';
+    const u = new URL(location.href);
+    u.searchParams.set('room', room);
+    if (teamPref !== 'auto') u.searchParams.set('team', teamPref);
+    else u.searchParams.delete('team');
+    const inviteUrl = u.toString();
+    navigator.clipboard?.writeText?.(inviteUrl).then(
+      () => showNotice(`已复制网站联机链接（房间 ${room}），发给好友打开即同房！`, 2800),
+      () => showNotice(`联机链接：${inviteUrl}`, 3500)
+    );
+  };
+}
 $('applyLobbyBtn').onclick = () => {
   const botN = Number($('optBots').value) || 0;
   const diff = $('optDiff').value;
@@ -1724,6 +1764,7 @@ $('applyLobbyBtn').onclick = () => {
   const qual = $('optQuality').value;
   const touchOpt = $('optTouch').value;
   const room = $('optRoom').value.trim() || 'sdz-main';
+  const teamPref = $('optTeam')?.value || 'auto';
 
   setOperator(opId);
   atmosphere.applyPreset(wIdx);
@@ -1731,7 +1772,13 @@ $('applyLobbyBtn').onclick = () => {
   governor.setMode(qual);
   touchHud.setEnabled(touchOpt === 'on' ? true : touchOpt === 'off' ? false : isTouchDevice);
   director.configureMode(selectedMode, botN, diff, player.pos);
-  if (room !== net.roomId) net.connect(room, player.name);
+  const desiredTeam = selectedMode === 'pve' ? 'alpha' : teamPref;
+  if (room !== net.roomId) {
+    net.connect(room, player.name, desiredTeam);
+  } else {
+    net.sendTeam(desiredTeam);
+    if (desiredTeam !== 'auto') player.team = desiredTeam;
+  }
   player.kills = 0;
   player.hp = 100;
   player.armor = 100;
@@ -2372,7 +2419,10 @@ function updateCamera(dt) {
   const showLegacyScope = !player.vehicle && player.ads && (def.optic === '4x' || def.optic === '8x') && !usePipNow;
   $('scopeOverlay').hidden = !showLegacyScope;
   const chEl = $('crosshair');
-  chEl.style.opacity = showLegacyScope || usePipNow || player.vehicle ? '0' : '1';
+  const hipCrossAlpha = showLegacyScope || usePipNow || player.vehicle
+    ? 0
+    : (1 - THREE.MathUtils.smoothstep(weapons.adsBlend || 0, 0.20, 0.68));
+  chEl.style.opacity = hipCrossAlpha.toFixed(2);
   chEl.classList.toggle('awp-unscoped', def.id === 'awm' && !player.ads);
 
   // Live PiP Laser Rangefinder & Zoom Readout Badge!
@@ -2735,8 +2785,9 @@ function animate(now) {
       crouch: player.crouch, lean: player.lean, parachute: player.parachute,
       weaponId: weapons.activeId, operatorId: player.operatorId,
       vehicleId: player.vehicle?.id || null,
+      team: player.team,
       hp: player.hp, alive: player.alive, mode: director.mode,
-    });
+    }, camera, player.pos, world.collider);
   }
 
   vfx.update(dt, world.collider, audio);
@@ -2845,10 +2896,23 @@ async function boot() {
   net = new MultiplayerClient(scene, {
     onStatus: (s) => { $('hudNet').textContent = s; },
     onRosterChange: (count) => { $('hudNet').textContent = `房间 ${net.roomId} · ${count}人在线`; },
+    onWelcome: (m) => {
+      if (selectedMode === 'pve') {
+        player.team = 'alpha';
+      } else if (m.team) {
+        player.team = m.team;
+      }
+      if (Array.isArray(m.openedLoot)) {
+        for (const bid of m.openedLoot) markRemoteLootOpened(bid);
+      }
+    },
+    onTeamAssigned: (tm) => {
+      player.team = selectedMode === 'pve' ? 'alpha' : tm;
+    },
     onRemoteFire: (m) => {
       const orig = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
       weapons.spawnExternalShot(
-        m.id, 'alpha', m.weaponId, orig,
+        m.id, m.team || 'bravo', m.weaponId, orig,
         new THREE.Vector3(m.dir.x, m.dir.y, m.dir.z),
         camera.position
       );
@@ -2856,7 +2920,20 @@ async function boot() {
     },
     onLocalHit: (m) => {
       const from = m.attackerPos ? new THREE.Vector3(m.attackerPos.x, m.attackerPos.y, m.attackerPos.z) : null;
-      applyPlayerDamage(m.damage, m.attackerName || '联机干员', from, m.zone);
+      applyPlayerDamage(m.damage, m.attackerName || '联机干员', from, m.zone, null, null, m.attackerId, m.weaponId);
+    },
+    onPeerElim: (m) => {
+      if (m.killerId === net.localId) {
+        player.kills++;
+        audio.playHitConfirm(!!m.head, true);
+        if (player.operatorId.startsWith('xiaoyizi')) {
+          triggerLocalVoice(m.head ? 'headshot' : 'kill', { cooldownMs: 2500 });
+        }
+      }
+      addKillfeed(`${m.killerName} ${m.head ? '[真人爆头解构]' : '[真人对枪解构]'} ${m.victimName}`);
+    },
+    onRemoteLootOpen: (m) => {
+      if (m?.boxId !== undefined) markRemoteLootOpened(m.boxId);
     },
     onRemoteVoice: (m) => {
       const dist = m.pos ? player.pos.distanceTo(new THREE.Vector3(m.pos.x, m.pos.y, m.pos.z)) : 12;
@@ -2897,8 +2974,10 @@ async function boot() {
     onNotice: showNotice,
   });
   const room = params.get('room') || 'sdz-main';
+  const initTeam = selectedMode === 'pve' ? 'alpha' : (params.get('team') || 'auto');
   $('optRoom').value = room;
-  net.connect(room, player.name);
+  if ($('optTeam')) $('optTeam').value = initTeam;
+  net.connect(room, player.name, initTeam);
 
   teleportToStop(0);
 
@@ -2961,9 +3040,9 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V3.5)
+  // Expose deterministic QA & visual inspection API (SDZGTA V3.6)
   window.__SDZGTA__ = {
-    version: '3.5.0',
+    version: '3.6.0',
     resetPerfStats: () => { postPipeline?.resetFboResizes?.(); },
     setVoiceWheel: (open, sectorIdx = 0, commit = false) => {
       if (open) openVoiceWheel(sectorIdx);
@@ -2997,7 +3076,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '3.5.0',
+      version: '3.6.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -3070,6 +3149,7 @@ async function boot() {
     },
     setPipScope: (weaponId = 'awm', stage = 1) => {
       if (weaponId) { weapons.equip(weaponId); playerAvatar.setWeapon(weaponId); }
+      weapons.drawTimer = 0;
       player.awpZoomStage = weaponId === 'awm' ? stage : 0;
       player.ads = stage > 0;
       weapons.adsBlend = stage > 0 ? 1.0 : 0.0;
@@ -3266,7 +3346,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '3.5.0',
+      version: '3.6.0',
       firstPerson: player.firstPerson,
       weaponsGlbLoaded: isWeaponGlbLoaded(),
       loadedCharacters: getLoadedCharacterKeys(),

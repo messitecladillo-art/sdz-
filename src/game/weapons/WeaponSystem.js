@@ -497,13 +497,23 @@ export class WeaponSystem {
     if (ud?.pipScopeMat) {
       const u = ud.pipScopeMat.uniforms;
       u.uScopeTex.value = opts.pipTexture || null;
-      u.uActive.value = usePip ? THREE.MathUtils.smoothstep(this.adsBlend, 0.18, 0.92) : 0.0;
+      u.uActive.value = usePip ? THREE.MathUtils.smoothstep(this.adsBlend, 0.04, 0.58) : 0.0;
       u.uEyeShift.value.set(
         THREE.MathUtils.clamp(-this.swayX * 5.2, -0.26, 0.26),
         THREE.MathUtils.clamp(this.swayY * 5.2 + this.kickZ * 2.2, -0.26, 0.26)
       );
       u.uZoomStage.value = opts.zoomStage || 1.0;
       u.uTime.value = performance.now() * 0.001;
+    }
+
+    // Update V3.6 1x Transparent Reflex / Holographic Collimated Laser Reticle Uniforms!
+    if (ud?.reflexMat) {
+      const ru = ud.reflexMat.uniforms;
+      ru.uAds.value = this.adsBlend;
+      ru.uEyeShift.value.set(
+        THREE.MathUtils.clamp(-this.swayX * 3.8, -0.35, 0.35),
+        THREE.MathUtils.clamp(this.swayY * 3.8 + this.kickZ * 1.4, -0.35, 0.35)
+      );
     }
 
     // V3.5 Throttled Raycast Rangefinder + Clamped Non-Clipping PEQ-15 Laser Beam & Target Dot!
@@ -528,12 +538,13 @@ export class WeaponSystem {
       }
     }
 
-    // Classic CS:GO lower-right viewmodel framing (or exact PiP / SightSocket optical centering in ADS!)
+    // Classic CS:GO lower-right viewmodel framing (or exact PiP / 1x Reflex SightSocket optical centering in ADS!)
     const sightPos = ud?.sightPos || null;
     const pipSpec = usePip ? ud?.pipSpec : null;
+    const reflexSpec = ud?.reflexSpec || null;
     const adsTx = pipSpec ? -pipSpec.pos.x : (sightPos ? -sightPos.x : 0.0);
     const adsTy = pipSpec ? -pipSpec.pos.y : (sightPos ? -sightPos.y : -0.145);
-    const adsTz = pipSpec ? pipSpec.adsZ : -0.34;
+    const adsTz = pipSpec ? pipSpec.adsZ : (reflexSpec ? reflexSpec.adsZ : -0.34);
     let tx = THREE.MathUtils.lerp(0.235, adsTx, this.adsBlend);
     let ty = THREE.MathUtils.lerp(-0.195, adsTy, this.adsBlend);
     let tz = THREE.MathUtils.lerp(-0.445, adsTz, this.adsBlend) + this.kickZ;
@@ -566,11 +577,11 @@ export class WeaponSystem {
       this.wallPull = THREE.MathUtils.lerp(this.wallPull, 0, Math.min(1, dt * 16));
     }
 
-    // 0.26s CS:GO Flip-Up Weapon Draw Animation
+    // 0.26s CS:GO Flip-Up Weapon Draw Animation (damped cleanly when immediately snapping into ADS)
     if (this.drawTimer > 0) {
       this.drawTimer = Math.max(0, this.drawTimer - dt);
       const d = this.drawTimer / this.drawDuration;
-      const ease = d * d;
+      const ease = d * d * (1 - this.adsBlend * 0.72);
       ty -= ease * 0.22;
       rx -= ease * 0.62;
       rz += ease * 0.28;

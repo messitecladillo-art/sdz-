@@ -408,6 +408,100 @@ const PIP_SCOPE_SPECS = {
   awm:    { pos: new THREE.Vector3(0.0, 0.090, 0.1570), radius: 0.0205, adsZ: -0.236, fov1: 16, fov2: 7.5 },
 };
 
+const REFLEX_OPTIC_SPECS = {
+  akm:  { sightY: 0.080, glassZ: 0.0212, w: 0.021, h: 0.019, adsZ: -0.22 },
+  s12k: { sightY: 0.084, glassZ: 0.0154, w: 0.029, h: 0.025, adsZ: -0.21 },
+  mp5k: { sightY: 0.066, glassZ: 0.0115, w: 0.021, h: 0.021, adsZ: -0.19 },
+};
+
+/**
+ * V3.6 1× 真透明 AR 镀膜光学反射/全息瞄准镜激光分划着色器（带 logdepthbuf 精确深度防穿模 + 叠加发光）：
+ * - AKM (Kobra EKP-8-02): 俄式锐利红玉三向 T 字横杠 + 中心激光尖点
+ * - S12K (EOTech EXPS3): 经典 68-MOA 镂空全息外环 + 12/3/6/9 点刻度 + 1-MOA 中心微点
+ * - MP5K (Aimpoint Micro T-2): 圆形镜筒内锐利 2-MOA 精密红点
+ */
+function createReflexReticleMaterial(weaponId) {
+  const mode = weaponId === 's12k' ? 1.0 : weaponId === 'mp5k' ? 2.0 : 0.0;
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uEyeShift: { value: new THREE.Vector2(0, 0) },
+      uAds: { value: 0.0 },
+      uMode: { value: mode },
+    },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }
+    `,
+    fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      uniform vec2 uEyeShift;
+      uniform float uAds;
+      uniform float uMode;
+      varying vec2 vUv;
+
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec2 raw = vUv * 2.0 - 1.0;
+        if (uMode > 1.5) {
+          if (length(raw) > 0.92) discard;
+        } else {
+          if (abs(raw.x) > 0.94 || abs(raw.y) > 0.94) discard;
+        }
+
+        vec2 p = raw - uEyeShift;
+        float r = length(p);
+        vec2 ap = abs(p);
+        float intensity = 0.0;
+        vec3 col = vec3(1.0, 0.16, 0.08);
+
+        if (uMode < 0.5) {
+          // AKM Russian Kobra EKP-8-02: sharp ruby center pinpoint + horizontal T-bars + lower vertical post
+          float dotCore = 1.0 - smoothstep(0.022, 0.048, r);
+          float dotHalo = exp(-r * r * 140.0) * 0.42;
+          float hBars = (1.0 - smoothstep(0.012, 0.026, ap.y)) * step(0.14, ap.x) * step(ap.x, 0.44);
+          float vPost = (1.0 - smoothstep(0.012, 0.026, ap.x)) * step(p.y, -0.14) * step(-0.46, p.y);
+          // Subtle Russian inverted chevron wings below dot
+          float ch = (1.0 - smoothstep(0.012, 0.028, abs(p.y + ap.x * 0.78 + 0.015))) * step(0.045, ap.x) * step(ap.x, 0.12);
+          intensity = clamp(dotCore * 1.35 + dotHalo + (hBars + vPost) * 0.92 + ch * 0.65, 0.0, 1.6);
+          col = vec3(1.0, 0.15, 0.07);
+        } else if (uMode < 1.5) {
+          // S12K EOTech EXPS3 Holographic: 68-MOA thin ring + 4 cardinal ticks + 1-MOA pinpoint center dot
+          float ring = 1.0 - smoothstep(0.012, 0.028, abs(r - 0.42));
+          float ticks =
+            (1.0 - smoothstep(0.011, 0.024, ap.x)) * step(0.32, ap.y) * step(ap.y, 0.54) +
+            (1.0 - smoothstep(0.011, 0.024, ap.y)) * step(0.32, ap.x) * step(ap.x, 0.54);
+          float cDot = 1.0 - smoothstep(0.018, 0.040, r);
+          float cHalo = exp(-r * r * 180.0) * 0.35;
+          intensity = clamp(ring * 0.95 + ticks * 0.95 + cDot * 1.35 + cHalo, 0.0, 1.6);
+          col = vec3(1.0, 0.18, 0.09);
+        } else {
+          // MP5K Aimpoint Micro T-2: crisp 2-MOA pinpoint red dot
+          float cDot = 1.0 - smoothstep(0.030, 0.062, r);
+          float cHalo = exp(-r * r * 95.0) * 0.45;
+          intensity = clamp(cDot * 1.4 + cHalo, 0.0, 1.6);
+          col = vec3(1.0, 0.14, 0.09);
+        }
+
+        if (intensity < 0.015) discard;
+        float gain = mix(0.65, 1.25, uAds);
+        gl_FragColor = vec4(col * intensity * gain, clamp(intensity, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
 /**
  * 构建极致颗粒度的第一人称写实双臂：
  * - 支持角色服装皮肤联动：省丹中校服（蓝白双杠）/ 小姨子·人形态（墨绿纯棉卫衣）/ 小姨子·奶蛙形态（墨绿卫衣 + 奶蛙金黄手指！）
@@ -666,13 +760,92 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const cloned = entry.root.clone(true);
     cloned.position.set(0, 0, 0);
     cloned.rotation.set(0, 0, 0);
+
+    // V3.6 Crystal-Clear AR-Coated Optical Glass for all 1x Reflex / Holo sights (replaces opaque Blender WMat_LensCyan/Ruby!)
+    const isReflexWeapon = Boolean(REFLEX_OPTIC_SPECS[def.id]);
+    const arGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x9ee8ff,
+      emissive: 0x0e3848,
+      emissiveIntensity: 0.10,
+      transparent: true,
+      opacity: isViewModel ? 0.075 : 0.22,
+      roughness: 0.05,
+      metalness: 0.10,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
     cloned.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = !isViewModel;
         o.receiveShadow = true;
+        const matName = o.material?.name || '';
+        if (matName === 'WMat_LensCyan' && (isReflexWeapon || !isViewModel)) {
+          o.material = arGlassMat;
+          o.castShadow = false;
+          o.receiveShadow = false;
+          o.renderOrder = 10;
+        } else if (def.id === 'akm' && matName === 'WMat_LensRuby') {
+          // Hide oversized opaque 3D red cylinder inside Kobra window (replaced by collimated laser reticle!)
+          o.visible = false;
+        } else if (def.id === 's12k' && matName === 'WMat_FiberGreen') {
+          // Hide oversized opaque 3D green cylinder inside EOTech window (replaced by 68-MOA holo reticle!)
+          o.visible = false;
+        } else if (def.id === 'mp5k' && matName === 'WMat_LensRuby') {
+          // Hide redundant front disc in 1P viewmodel (avoids double-stacked lens haze inside Micro T-2 tube)
+          if (isViewModel) {
+            o.visible = false;
+          } else {
+            o.material = arGlassMat;
+            o.castShadow = false;
+            o.receiveShadow = false;
+            o.renderOrder = 10;
+          }
+        } else if (def.id === 'mp5k' && matName === 'WMat_Gunmetal' && o.geometry?.index) {
+          // Punch open the solid front & rear end-caps of mp5_micro_optic (16+16 cap tris) so Aimpoint Micro T-2 is truly hollow & see-through!
+          const srcGeo = o.geometry.clone();
+          const pos = srcGeo.attributes.position.array;
+          const srcIdx = srcGeo.index.array;
+          const kept = [];
+          for (let i = 0; i < srcIdx.length; i += 3) {
+            const ia = srcIdx[i], ib = srcIdx[i + 1], ic = srcIdx[i + 2];
+            const a = ia * 3, b = ib * 3, c = ic * 3;
+            const cx = (pos[a] + pos[b] + pos[c]) / 3;
+            const cy = (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3;
+            const cz = (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3;
+            const r = Math.hypot(cx, cy - 0.066);
+            if (r <= 0.0165 && cz >= -0.038 && cz <= 0.012) {
+              const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+              const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+              const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+              const len = Math.hypot(nx, ny, nz) || 1;
+              if (Math.abs(nz / len) > 0.92) continue;
+            }
+            kept.push(ia, ib, ic);
+          }
+          srcGeo.setIndex(kept);
+          o.geometry = srcGeo;
+        }
       }
     });
     g.add(cloned);
+
+    // Add machined anodized hollow inner bore liner + beveled end rims for MP5K Aimpoint Micro T-2
+    if (def.id === 'mp5k') {
+      const boreMat = new THREE.MeshStandardMaterial({ color: 0x101318, roughness: 0.62, metalness: 0.55, side: THREE.BackSide });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.34, metalness: 0.82, side: THREE.DoubleSide });
+      const innerTube = new THREE.Mesh(new THREE.CylinderGeometry(0.0124, 0.0132, 0.046, 24, 1, true), boreMat);
+      innerTube.rotation.x = Math.PI / 2;
+      innerTube.position.set(0, 0.066, -0.013);
+      g.add(innerTube);
+      const rearRim = new THREE.Mesh(new THREE.RingGeometry(0.0123, 0.0146, 24), rimMat);
+      rearRim.position.set(0, 0.066, 0.0101);
+      g.add(rearRim);
+      const frontRim = new THREE.Mesh(new THREE.RingGeometry(0.0131, 0.0156, 24), rimMat);
+      frontRim.rotation.y = Math.PI;
+      frontRim.position.set(0, 0.066, -0.0361);
+      g.add(frontRim);
+    }
 
     const gripSockets = {
       grip: entry.grip.clone(),
@@ -707,6 +880,21 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
       pipLensMesh.renderOrder = 6;
       // CircleGeometry naturally faces +Z (directly back toward 1P eye camera!)
       g.add(pipLensMesh);
+    }
+
+    // V3.6 True See-Through Collimated Laser Reticle Plane for 1x Sights (AKM Kobra / S12K EOTech / MP5K Micro T-2!)
+    let reflexMat = null;
+    let reflexMesh = null;
+    const reflexSpec = REFLEX_OPTIC_SPECS[def.id] || null;
+    const sightPos = entry.sight.clone();
+    if (reflexSpec) {
+      sightPos.x = 0;
+      sightPos.y = reflexSpec.sightY;
+      reflexMat = createReflexReticleMaterial(def.id);
+      reflexMesh = new THREE.Mesh(new THREE.PlaneGeometry(reflexSpec.w, reflexSpec.h), reflexMat);
+      reflexMesh.position.set(0, reflexSpec.sightY, reflexSpec.glassZ);
+      reflexMesh.renderOrder = 11;
+      g.add(reflexMesh);
     }
 
     // Real raycast-clamped PEQ-15 visible laser beam from exact PeqSocket (unit length 1.0 along -Z, scaled dynamically!)
@@ -781,10 +969,13 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
       peqLocal: entry.peq.clone(),
       ammoLCD,
       charmPivot,
-      sightPos: entry.sight.clone(),
+      sightPos,
       pipScopeMat,
       pipLensMesh,
       pipSpec,
+      reflexMat,
+      reflexMesh,
+      reflexSpec,
       gripSockets,
       isGlbWeapon: true,
     };
@@ -812,7 +1003,16 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
   });
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x16191e, map: tex.gunmetal || null, metalness: 0.86, roughness: 0.24 });
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xe3b84f, metalness: 0.88, roughness: 0.22 });
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x4ae8ff, emissive: 0x1ba2cc, emissiveIntensity: 0.85, roughness: 0.08, metalness: 0.25 });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0x9ee8ff,
+    emissive: 0x0e3848,
+    emissiveIntensity: 0.14,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    roughness: 0.06,
+    metalness: 0.15,
+  });
   const smokeMagMat = new THREE.MeshStandardMaterial({
     color: def.dreamStyle === 'cassette' ? 0x3b6896 : 0x1c242b,
     transparent: true,

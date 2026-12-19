@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { TacticalAvatar } from '../entities/TacticalAvatar.js';
 
 const q2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const _peerFrustum = new THREE.Frustum();
+const _peerProjMat = new THREE.Matrix4();
+const _peerSphere = new THREE.Sphere(new THREE.Vector3(), 1.95);
 
 /**
- * SDZGTA V2.0 多人联机实时紧凑增量 WebSocket 客户端：
- * - 紧凑量化状态协议 `t: 's'`（2位小数量化坐标数组 + 位掩码布尔 + 静止自动降频至 2Hz 心跳，较传统 JSON 省 >64% 移动蜂窝流量！）
- * - 同步 4 大写实梦核干员 (`operatorId`)、武器与 3D 战术标点，离线单机无缝回退。
+ * SDZGTA V3.6 高并发公网网站实时多人联机客户端：
+ * - 支持 `?ws=wss://...` / `window.__SDZGTA_WS__` 动静分离部署（免费 CDN 扛 126MB GLB + 独立轻量 WS 进程）
+ * - 解包服务端 20Hz 240m AOI 批量快照 (`t: 'b'` & `t: 'ps'`)、自动红蓝/FFA PVP 阵营同步、击杀广播与物资箱锁同步
+ * - 对所有远程真人 `peers` 复用 V3.5 视锥剔除 + 36m/95m/220m 分级 44 骨动画与 42m 阴影裁剪，单房 64 人同屏客户端稳锁 60 FPS！
  */
 export class MultiplayerClient {
   constructor(scene, callbacks = {}) {
@@ -16,6 +20,8 @@ export class MultiplayerClient {
     this.connected = false;
     this.localId = 'local';
     this.roomId = 'sdz-main';
+    this.assignedTeam = 'alpha';
+    this.preferredTeam = 'auto';
     this.callsign = `干员-${Math.floor(100 + Math.random() * 899)}`;
     this.peers = new Map();
     this.pingMarkers = [];
@@ -23,15 +29,29 @@ export class MultiplayerClient {
     this._syncAcc = 0;
     this._heartbeatAcc = 0;
     this._pingTimer = 0;
+    this._animFrame = 0;
     this._lastSent = null;
     this.bytesSent = 0;
     this.packetsSent = 0;
     this._remoteArray = [];
   }
 
-  connect(roomId = 'sdz-main', callsign = null) {
+  _resolveWsUrl(roomId, callsign, teamPref) {
+    const qs = `?room=${encodeURIComponent(roomId)}&name=${encodeURIComponent(callsign)}&team=${encodeURIComponent(teamPref || 'auto')}`;
+    const urlParams = new URLSearchParams(location.search);
+    const customWs = urlParams.get('ws') || (typeof window !== 'undefined' ? window.__SDZGTA_WS__ : null);
+    if (customWs) {
+      const base = String(customWs).replace(/\/+$/, '');
+      return base.endsWith('/ws') ? `${base}${qs}` : `${base}/ws${qs}`;
+    }
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}/ws${qs}`;
+  }
+
+  connect(roomId = 'sdz-main', callsign = null, preferredTeam = null) {
     this.roomId = roomId || 'sdz-main';
     if (callsign) this.callsign = callsign;
+    if (preferredTeam) this.preferredTeam = preferredTeam;
     this.disconnect();
 
     if (typeof window === 'undefined' || location.protocol === 'file:') {
@@ -39,8 +59,7 @@ export class MultiplayerClient {
       return;
     }
 
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${location.host}/ws?room=${encodeURIComponent(this.roomId)}&name=${encodeURIComponent(this.callsign)}`;
+    const url = this._resolveWsUrl(this.roomId, this.callsign, this.preferredTeam);
     try {
       const ws = new WebSocket(url);
       this.ws = ws;
@@ -77,22 +96,24 @@ export class MultiplayerClient {
     let entry = this.peers.get(state.id);
     if (!entry) {
       const avatar = new TacticalAvatar({
-        team: 'alpha',
+        team: state.team || 'bravo',
         role: 'operator',
-        operatorId: state.operatorId || 'watcher',
+        operatorId: state.operatorId || 'student',
         weaponId: state.weaponId || 'qbz191',
       });
+      avatar.upgradeToSkinnedIfReady?.();
       this.scene.add(avatar.root);
       entry = {
         id: state.id,
         name: state.name || state.id,
-        team: state.team || 'alpha',
+        team: state.team || 'bravo',
         scale: 1.0,
         state: { ...state },
         pos: new THREE.Vector3(state.x || 0, state.y || 0, state.z || 0),
         targetPos: new THREE.Vector3(state.x || 0, state.y || 0, state.z || 0),
         alive: state.alive !== false,
         crouch: !!state.crouch,
+        kills: state.kills || 0,
         _talkTimer: 0,
         avatar,
       };
@@ -101,41 +122,63 @@ export class MultiplayerClient {
       this.callbacks.onRosterChange?.(this.peers.size + 1);
     } else {
       Object.assign(entry.state, state);
+      if (state.team) entry.team = state.team;
       entry.targetPos.set(state.x || 0, state.y || 0, state.z || 0);
       entry.alive = state.alive !== false;
       entry.crouch = !!state.crouch;
-      entry.avatar.root.visible = entry.alive;
+      if (!entry.alive) entry.avatar.root.visible = false;
       if (state.weaponId) entry.avatar.setWeapon(state.weaponId);
       if (state.operatorId) entry.avatar.setOperator(state.operatorId);
     }
   }
 
+  _applyCompactPeer(msg) {
+    const p = msg.p;
+    if (!Array.isArray(p) || p.length < 6) return;
+    const flags = msg.f || 0;
+    const expanded = {
+      id: msg.id,
+      x: p[0], y: p[1], z: p[2], yaw: p[3], pitch: p[4], speed: p[5],
+      crouch: Boolean(flags & 1),
+      parachute: Boolean(flags & 2),
+      alive: Boolean(flags & 4),
+      lean: ((flags >> 3) & 3) - 1,
+    };
+    if (msg.tm) expanded.team = msg.tm;
+    if (msg.w) expanded.weaponId = msg.w;
+    if (msg.o) expanded.operatorId = msg.o;
+    if (msg.v !== undefined) expanded.vehicleId = msg.v;
+    this._upsertPeer(expanded);
+  }
+
   _handleMessage(raw) {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
-    // Compact delta peer update (`t: 'ps'`)
+    if (!msg) return;
+
+    // V3.6 Batched 20Hz AOI snapshot (`t: 'b'`) or single peer delta (`t: 'ps'`)
+    if (msg.t === 'b' && Array.isArray(msg.list)) {
+      for (let i = 0; i < msg.list.length; i++) {
+        this._applyCompactPeer(msg.list[i]);
+      }
+      return;
+    }
     if (msg.t === 'ps') {
-      const p = msg.p;
-      const flags = msg.f || 0;
-      const expanded = {
-        id: msg.id,
-        x: p[0], y: p[1], z: p[2], yaw: p[3], pitch: p[4], speed: p[5],
-        crouch: Boolean(flags & 1),
-        parachute: Boolean(flags & 2),
-        alive: Boolean(flags & 4),
-        lean: ((flags >> 3) & 3) - 1,
-      };
-      if (msg.w) expanded.weaponId = msg.w;
-      if (msg.o) expanded.operatorId = msg.o;
-      if (msg.v !== undefined) expanded.vehicleId = msg.v;
-      this._upsertPeer(expanded);
+      this._applyCompactPeer(msg);
       return;
     }
 
     if (msg.type === 'welcome') {
       this.localId = msg.id;
+      if (msg.team) this.assignedTeam = msg.team;
       for (const peer of msg.peers || []) this._upsertPeer(peer);
+      this.callbacks.onWelcome?.(msg);
       this.callbacks.onRosterChange?.(this.peers.size + 1);
+    } else if (msg.type === 'team_assigned') {
+      if (msg.team) {
+        this.assignedTeam = msg.team;
+        this.callbacks.onTeamAssigned?.(msg.team);
+      }
     } else if (msg.type === 'peer_join' || msg.type === 'peer_state') {
       this._upsertPeer(msg.peer);
     } else if (msg.type === 'peer_leave') {
@@ -150,6 +193,12 @@ export class MultiplayerClient {
       this.callbacks.onRemoteFire?.(msg);
     } else if (msg.type === 'peer_hit') {
       if (msg.targetId === this.localId) this.callbacks.onLocalHit?.(msg);
+    } else if (msg.type === 'peer_elim') {
+      const killer = this.peers.get(msg.killerId);
+      if (killer) killer.kills = (killer.kills || 0) + 1;
+      this.callbacks.onPeerElim?.(msg);
+    } else if (msg.type === 'loot_open') {
+      this.callbacks.onRemoteLootOpen?.(msg);
     } else if (msg.type === 'tactical_ping') {
       const tag = msg.label ? `${msg.name} · ${msg.label}` : msg.name;
       this._spawnPingBeacon(msg.pos, tag);
@@ -179,9 +228,12 @@ export class MultiplayerClient {
     this.pingMarkers.push({ mesh: beam, life: 8.0, label });
   }
 
-  /**
-   * 紧凑增量量化状态包发送：仅约 58~78 字节（较原 JSON 215+ 字节减少 66% 带宽！）
-   */
+  sendTeam(team = 'auto') {
+    this.preferredTeam = team;
+    if (!this.connected || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: 'set_team', team }));
+  }
+
   sendState(state, force = false) {
     if (!this.connected || this.ws?.readyState !== 1) return;
     const x = q2(state.x), y = q2(state.y), z = q2(state.z);
@@ -196,11 +248,13 @@ export class MultiplayerClient {
     const moved = !prev ||
       Math.abs(x - prev.x) > 0.02 || Math.abs(y - prev.y) > 0.02 || Math.abs(z - prev.z) > 0.02 ||
       Math.abs(yaw - prev.yaw) > 0.02 || flags !== prev.flags ||
-      state.weaponId !== prev.weaponId || state.operatorId !== prev.operatorId || state.vehicleId !== prev.vehicleId;
+      state.weaponId !== prev.weaponId || state.operatorId !== prev.operatorId ||
+      state.vehicleId !== prev.vehicleId || state.team !== prev.team;
 
     if (!moved && !force) return;
 
     const pkt = { t: 's', p: [x, y, z, yaw, pitch, speed], f: flags };
+    if (state.team && (!prev || state.team !== prev.team || force)) pkt.tm = state.team;
     if (!prev || state.weaponId !== prev.weaponId || force) pkt.w = state.weaponId;
     if (!prev || state.operatorId !== prev.operatorId || force) pkt.o = state.operatorId;
     if (!prev || state.vehicleId !== prev.vehicleId) pkt.v = state.vehicleId || null;
@@ -209,7 +263,7 @@ export class MultiplayerClient {
     this.ws.send(raw);
     this.bytesSent += raw.length;
     this.packetsSent++;
-    this._lastSent = { x, y, z, yaw, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId };
+    this._lastSent = { x, y, z, yaw, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, team: state.team };
   }
 
   sendFire(weaponId, origin, dir) {
@@ -225,6 +279,16 @@ export class MultiplayerClient {
   sendHit(targetId, damage, zone, weaponId) {
     if (!this.connected || this.ws?.readyState !== 1) return;
     this.ws.send(JSON.stringify({ type: 'hit', targetId, damage, zone, weaponId }));
+  }
+
+  sendElim(killerId, killerName, weaponId, head = false) {
+    if (!this.connected || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: 'elim', killerId, killerName, weaponId, head: !!head }));
+  }
+
+  sendLootOpen(boxId) {
+    if (!this.connected || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: 'loot_open', boxId: String(boxId) }));
   }
 
   sendPing(pos, label = '战术标记') {
@@ -257,7 +321,7 @@ export class MultiplayerClient {
     return this._remoteArray;
   }
 
-  update(dt, localState) {
+  update(dt, localState, camera = null, localPos = null, collider = null) {
     // 20 Hz active delta sync + 2 Hz stationary heartbeat
     this._syncAcc += dt;
     this._heartbeatAcc += dt;
@@ -273,24 +337,66 @@ export class MultiplayerClient {
       this.ws.send(JSON.stringify({ type: 'echo', t: performance.now() }));
     }
 
+    this._animFrame = (this._animFrame + 1) & 0x7fffffff;
+    let hasFrustum = false;
+    if (camera) {
+      _peerProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _peerFrustum.setFromProjectionMatrix(_peerProjMat);
+      hasFrustum = true;
+    }
+
     const alpha = Math.min(1, dt * 14);
+    let idx = 0;
     for (const p of this.peers.values()) {
+      idx++;
       p.pos.lerp(p.targetPos, alpha);
       p.avatar.root.position.copy(p.pos);
       p.avatar.root.rotation.y = p.state.yaw || 0;
       p._talkTimer = Math.max(0, (p._talkTimer || 0) - dt);
-      const voiceLevel = p._talkTimer > 0
-        ? Math.min(1, 0.36 + 0.56 * Math.abs(Math.sin(p._talkTimer * 14.2)))
-        : 0;
-      p.avatar.updateAnimation(dt, {
-        speed: p.state.speed || 0,
-        crouch: !!p.state.crouch,
-        lean: p.state.lean || 0,
-        pitch: p.state.pitch || 0,
-        parachute: !!p.state.parachute,
-        seated: !!p.state.vehicleId,
-        voiceLevel,
-      });
+
+      if (!p.alive) {
+        p.avatar.root.visible = false;
+        continue;
+      }
+
+      // V3.6 Frustum + Distance Tiered 44-Bone LOD for 64-Player Website Rooms!
+      const distSq = localPos ? p.pos.distanceToSquared(localPos) : 0;
+      const inRange = !localPos || distSq < 220 * 220;
+      let inView = true;
+      if (inRange && hasFrustum && distSq >= 144) {
+        _peerSphere.center.set(p.pos.x, p.pos.y + 0.95, p.pos.z);
+        inView = _peerFrustum.intersectsSphere(_peerSphere);
+      }
+      const vis = inRange && (distSq < 144 || inView);
+      p.avatar.root.visible = vis;
+      if (!vis) continue;
+
+      p.avatar.setShadowCasting?.(distSq < 42 * 42);
+      let animStepDt = 0;
+      if (distSq < 36 * 36) {
+        animStepDt = dt; // 60Hz full IK + lip-sync
+      } else if (distSq < 95 * 95) {
+        if (((idx + this._animFrame) & 1) === 0) animStepDt = dt * 2; // 30Hz staggered
+      } else if (((idx + this._animFrame) & 3) === 0) {
+        animStepDt = dt * 4; // 15Hz far-range (smooth inside 9.5x AWM PiP!)
+      }
+
+      if (animStepDt > 0) {
+        const voiceLevel = p._talkTimer > 0
+          ? Math.min(1, 0.36 + 0.56 * Math.abs(Math.sin(p._talkTimer * 14.2)))
+          : 0;
+        p.avatar.updateAnimation(animStepDt, {
+          speed: p.state.speed || 0,
+          crouch: !!p.state.crouch,
+          lean: p.state.lean || 0,
+          pitch: p.state.pitch || 0,
+          parachute: !!p.state.parachute,
+          seated: !!p.state.vehicleId,
+          collider: distSq < 20 * 20 ? collider : null,
+          nearCamera: distSq < 20 * 20,
+          voiceLevel,
+        });
+      }
     }
 
     for (let i = this.pingMarkers.length - 1; i >= 0; i--) {

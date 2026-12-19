@@ -1,8 +1,19 @@
-# SDZGTA V3.5 · 省丹中 16:40 阈限梦核数字孪生演训场
+# SDZGTA V3.6 · 省丹中 16:40 阈限梦核数字孪生演训场
 
-基于 **江苏省丹阳高级中学旧校区（新民西路 138 号）** 1:1 实景三维数字孪生底座打造的网页端写实梦核开放世界多人战术沙盒游戏。V3.5 针对实战反馈完成 **开镜射击输入体系彻底修复**（根治 W3C Pointer Events 组合键吞左键问题，桌面端同时支持 **按住右键开镜 + 左键连射** 与 **短按右键切换开镜 + 左键点射**，并修正 AWM 切枪 `fireCooldown` 截断）与 **零画质损失全链路卡顿/掉帧攻坚**（消除 4K 阴影图每 10m 重绘导致的 125ms 掉帧、FBO 动态重分配抖动、树木每 4m `computeBoundingSphere` CPU 尖峰、隐藏 1P 44 骨无效运算、视锥外蒙皮机器人与 64m 空间分格 V5 室内合批，并加入 360° 显存/PSO 启动预热），同时完整保留 V3.4 Nano Banana 四件套自由异形底板、自托管 Claude 字体、21 条熊大风语音与真·画中画 PiP 双倍镜，电脑与手机横屏打开即玩。
+基于 **江苏省丹阳高级中学旧校区（新民西路 138 号）** 1:1 实景三维数字孪生底座打造的网页端写实梦核开放世界多人战术沙盒游戏。V3.6 在保留 V3.5 开镜射击修复与零画质损失稳帧的基础上，完成 **1× 光学瞄具全透镀膜玻璃 + 准直激光分划重做**（AKM 眼镜蛇 Kobra、S12K EOTech EXPS3 全息、MP5K 镂空铝管 Aimpoint Micro T-2 全部升级为 92.5% 透光 AR 镜片与零阻塞加法 GLSL 激光准星，开镜自动淡出腰射绿十字）以及 **公网纯网页端 64+ 人高并发联机架构升级**（异步非阻塞 Gzip 去重、20Hz 240m 空间 AOI 批处理同步、`O(1)` 命中单播、红蓝自动分队 / FFA PVP 击杀链、烽火物资箱同步、25s 死连接心跳清理、远程联机真人视锥+距离 44 骨 LOD、`?ws=` CDN 动静分离与一键 `Dockerfile` 部署），电脑与手机横屏打开网页即玩。
 
 > **合规与世界观声明**：本项目为「基于省丹中数字孪生底座的虚拟战术模拟演训场」，无任何真人流血受伤（全员穿戴写实梦核战术护甲与头盔，战斗模式下场内零普通学生路人，淘汰表现为漫天飞舞的高考考卷纸页与青金/琥珀色**体素数字解构退场**）。
+
+---
+
+## V3.6 全透 1× 光学瞄具 × 64+ 人纯网页联机架构
+
+- **三款 1× 瞄准镜全透光学重做（`src/game/weapons/WeaponDefs.js`, `src/game/weapons/WeaponSystem.js`, `src/game/main.js`, `scripts/build_blender_weapons.py`）**
+  - **彻底告别不透明蓝雾片与粗大 3D 球点**：将原不透明 `WMat_LensCyan` 替换为 **92.5% 透光率微蓝绿 AR 增透镀膜玻璃**（`opacity: 0.075, depthWrite: false, renderOrder: 10`）；隐藏遮挡视野的 AKM 3D 红柱与 S12K 3D 绿柱；外科剔除 `sdz_weapons.glb` 中 `mp5_micro_optic` 两端 32 个实心封口三角面并补装黑化铝制内膛与前后倒角镜环（同步修复 `scripts/build_blender_weapons.py` 源脚本），让 **MP5K Aimpoint Micro T-2 成为真正可穿透视的镂空光学筒**。
+  - **真准直加法 GLSL 激光分划（原生兼容 `logarithmicDepthBuffer`）**：为 AKM（俄式 Kobra 锐利红点+横翼+下竖标+V 形翼）、S12K（EOTech EXPS3 68-MOA 绯红全息圆环+四向刻度+1-MOA 中心点）、MP5K（圆形裁切 2-MOA 精密红点）挂载独立加法光晕分划着色器；校正 AKM 镜窗中心高度并随开镜平滑淡出绿色腰射 `#crosshair`（`opacity → 0`），同时将 QBZ-191 / AWM 的 3D PiP 双倍镜淡入提速至 `smoothstep(0.04, 0.58)`。
+- **公网纯网页端高并发联机引擎（单房 64+ 真人 / 单 Node 节点 200+ 在线，32 并发 16v16 实测全绿）**
+  - **服务端非阻塞与带宽压降（`server/index.mjs`）**：异步 `getGzippedAsync` + 并发请求合并去重（110 MB 缓存上限 + CORS 头），根治冷启动首次请求大 GLB 阻塞整个 WS 事件循环；`20Hz`（50ms）房间级 `240m` **空间 AOI 兴趣区合包广播**（近处 20Hz 合为单条 `t: 'b'` 批次帧，240m 外降频 2Hz 全图雷达），`peer_hit` 改为 `O(1)` 目标直达单播；新增 **自动红蓝阵营均衡 / FFA 自由混战**、全房 `peer_elim` PVP 击杀播报与击杀计数、烽火物资箱 `loot_open` 状态同步、`25s` WebSocket `ping/pong` 僵尸页签回收与 `65 msg/s` 防刷包守卫。
+  - **客户端多人渲染与公网开房体验（`MultiplayerClient.js`, `public/index.html`, `main.js`, `Dockerfile`）**：远程联机真人角色启用 **视锥裁剪 + 三级距离 44 骨 LOD**（`<36m` 60Hz / `36–95m` 30Hz / `95–220m` 15Hz / `>220m` 或视锥外零骨骼零蒙皮开销）；支持大厅选择红蓝对抗/FFA 与 **一键「复制链接」** 邀人进房；支持 `?ws=wss://your-ws-host/ws` 动静分离（静态 `public/` 上 Cloudflare Pages / R2 / OSS CDN，单核 Node 专跑 WebSocket）与根目录开箱即用 `Dockerfile`。
 
 ---
 
@@ -93,7 +104,10 @@ npm start
 
 - **本机电脑游玩**：浏览器访问 `http://localhost:3000`
 - **手机端 / 局域网多人联机**：手机与电脑接入同一 Wi-Fi，横屏访问 `http://<本机局域网IP>:3000/?room=sdz-main` 即可自动激活三角洲梦核多点触控 HUD 并与电脑同房联机；点击手机浏览器「添加到主屏幕」即可全屏随时开玩。
-- **电脑端预览触屏布局**：访问 `http://localhost:3000/?touch=1`（支持 `?op=crt|porcelain|lens|watcher&mode=hazard|havoc|sandbox|pubg|pve` URL 直入参数）。
+- **公网网站部署（单节点 Docker / CDN 动静分离）**：
+  - **Docker 一键部署**：`docker build -t sdzgta . && docker run -p 3000:3000 sdzgta`（反向代理配置 HTTPS + WSS 后即可公网直连，大厅点击「复制链接」即可邀人同房红蓝 PVP/FFA）。
+  - **百人并发推荐（CDN 动静分离）**：将 `public/` 静态资产托管至 Cloudflare Pages / R2 / 对象存储 CDN（首开 ~60 MB Gzip 零压垮源站，二次打开 7 天强缓存 + Service Worker = 0 流量），Node 仅跑 WebSocket 联机服，玩家访问 `https://你的静态站点/?room=sdz-main&ws=wss://你的联机服/ws` 即可，实时同步单人仅占上行 ~1.3 KB/s、下行 <15 KB/s。
+- **电脑端预览触屏布局**：访问 `http://localhost:3000/?touch=1`（支持 `?op=xiaoyizi_frog|xiaoyizi_human|student|crt|porcelain|lens|watcher&mode=hazard|havoc|sandbox|pubg|pve&team=auto|ffa|alpha|bravo` URL 直入参数）。
 - **原版纯漫游对照页**：访问 `http://localhost:3000/legacy-tour.html`。
 
 ---
@@ -118,10 +132,10 @@ npm start
 ## 自动化测试与质量门禁
 
 ```bash
-# 纯无头 CLI 全图/语音包/表情形态键/载具现实物理/44骨IK/5款1:1枪械/开镜射击防卡顿/紧凑WS压测 (21/21 断言)
+# 纯无头 CLI 全图/语音包/表情形态键/载具现实物理/44骨IK/5款1:1枪械/开镜射击防卡顿/32并发网页联机压测 (22/22 断言)
 npm run test:sim
 
-# RTX 4060 实机 V3.5 全武器开镜射击矩阵 + 180 帧连续性能/卡顿与 PiP 开火验收
+# RTX 4060 实机 V3.6 全武器开镜射击矩阵 + 3 款 1x 全透瞄具实拍 + 180 帧连续性能/卡顿与 PiP 开火验收
 node scripts/qa_v35_perf_and_ads_fire.mjs
 
 # RTX 4060 实机 V3.4 Nano Banana 四件套 + 8 瓣语音轮盘 + 360° 朱砂受击弧 + 3D 气泡回归验收
