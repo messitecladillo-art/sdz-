@@ -24,6 +24,12 @@ export class ProceduralAudio {
     this.meleeSwingCount = 0;
     this.plateInsertCount = 0;
     this.stunCount = 0;
+    this.turretShotCount = 0;
+    this.turretOverheatCount = 0;
+    this.inspectFoleyCount = 0;
+    this.grenadePinCount = 0;
+    this.grenadeBounceCount = 0;
+    this.smokeHissCount = 0;
     this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
@@ -925,6 +931,236 @@ export class ProceduralAudio {
     }
   }
 
+  /**
+   * V5.1 车载重机枪 / 六管加特林 / 25-30mm 遥控链炮声学合成（按距离衰减 + 枪管热谐波）
+   */
+  playTurretShot(turretId = 'hmg_127', heat = 0, distance = 0) {
+    this.turretShotCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const distAtten = Math.max(0.08, 1 - Math.max(0, distance) / 195);
+    const t = this.ctx.currentTime;
+    const isGatling = turretId === 'm134_gatling';
+    const isCannon = turretId === 'autocannon_25' || turretId === 'orbital_cannon';
+    const dur = isGatling ? 0.052 : isCannon ? 0.145 : 0.112;
+
+    // Punchy low-end breech thump / rotary buzz
+    const osc = this.ctx.createOscillator();
+    osc.type = isGatling ? 'sawtooth' : isCannon ? 'triangle' : 'sawtooth';
+    const fStart = isGatling ? 168 + heat * 36 : isCannon ? 104 : 132 + heat * 18;
+    const fEnd = isGatling ? 92 : isCannon ? 34 : 44;
+    osc.frequency.setValueAtTime(fStart, t);
+    osc.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime((isGatling ? 0.24 : isCannon ? 0.44 : 0.36) * distAtten, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(og);
+    this._route(og, isCannon ? 0.38 : 0.24);
+    osc.start(t);
+    osc.stop(t + dur + 0.015);
+
+    // Metallic breech crack / high-pressure gas burst
+    if (this.noiseBuf) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isGatling ? 1280 : isCannon ? 720 : 960, t);
+      bp.Q.value = isGatling ? 1.8 : 1.15;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime((isGatling ? 0.22 : isCannon ? 0.42 : 0.34) * distAtten, t);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.92);
+      nSrc.connect(bp).connect(ng);
+      this._route(ng, isCannon ? 0.42 : 0.28);
+      nSrc.start(t);
+      nSrc.stop(t + dur + 0.01);
+    }
+  }
+
+  /**
+   * V5.1 车载武器站过热锁止高压泄气冷却音
+   */
+  playTurretOverheat() {
+    this.turretOverheatCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1950, t);
+    bp.frequency.exponentialRampToValueAtTime(620, t + 0.48);
+    bp.Q.value = 1.6;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.50);
+    src.connect(bp).connect(g);
+    this._route(g, 0.22);
+    src.start(t);
+    src.stop(t + 0.52);
+  }
+
+  /**
+   * V5.1 武器检视机械拟音（衣袖擦声 cloth / 拉栓压膛检查 check / 爪刀指环甩转与拉环轻响 spin）
+   */
+  playInspectFoley(kind = 'cloth') {
+    this.inspectFoleyCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    if (kind === 'check') {
+      for (const [delay, f0, f1, amp] of [[0.0, 2250, 1120, 0.18], [0.048, 1680, 820, 0.15]]) {
+        const o = this.ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f0, t + delay);
+        o.frequency.exponentialRampToValueAtTime(f1, t + delay + 0.045);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(amp, t + delay);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.055);
+        o.connect(g);
+        this._route(g, 0.10);
+        o.start(t + delay);
+        o.stop(t + delay + 0.06);
+      }
+      return;
+    }
+    if (kind === 'spin') {
+      const o = this.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(2880, t);
+      o.frequency.exponentialRampToValueAtTime(1720, t + 0.11);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g);
+      this._route(g, 0.14);
+      o.start(t);
+      o.stop(t + 0.13);
+    }
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(kind === 'spin' ? 1850 : 920, t);
+      bp.Q.value = 1.4;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.11, t + 0.02);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      src.connect(bp).connect(ng);
+      this._route(ng, 0.08);
+      src.start(t);
+      src.stop(t + 0.12);
+    }
+  }
+
+  /**
+   * V5.1 投掷物拔出黄铜保险拉环 + 握片张力清脆声
+   */
+  playGrenadePinPull() {
+    this.grenadePinCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(2680, t);
+    o.frequency.exponentialRampToValueAtTime(1480, t + 0.06);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.20, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+    o.connect(g);
+    this._route(g, 0.10);
+    o.start(t);
+    o.stop(t + 0.075);
+
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3200, t);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.16, t + 0.012);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      src.connect(hp).connect(ng);
+      this._route(ng, 0.08);
+      src.start(t + 0.012);
+      src.stop(t + 0.095);
+    }
+  }
+
+  /**
+   * V5.1 挥臂甩投呼啸风声
+   */
+  playGrenadeThrowWhoosh(speedScale = 1.0) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const s = Math.max(0.45, Math.min(1.2, speedScale));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(540 * s, t);
+    bp.frequency.exponentialRampToValueAtTime(220, t + 0.13);
+    bp.Q.value = 1.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22 * s, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    src.connect(bp).connect(g);
+    this._route(g, 0.10);
+    src.start(t);
+    src.stop(t + 0.15);
+  }
+
+  /**
+   * V5.1 投掷物触碰墙面/地面/载具装甲金属弹跳清脆撞击声
+   */
+  playGrenadeBounce(role = 'stone', impactVel = 3.0) {
+    this.grenadeBounceCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const amp = Math.max(0.07, Math.min(0.32, Math.abs(impactVel) / 10));
+    const isMetal = role === 'metal' || role === 'armor';
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(isMetal ? 1480 : role === 'wood' ? 620 : 920, t);
+    o.frequency.exponentialRampToValueAtTime(isMetal ? 520 : 320, t + 0.075);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(amp, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    o.connect(g);
+    this._route(g, 0.22);
+    o.start(t);
+    o.stop(t + 0.09);
+  }
+
+  /**
+   * V5.1 烟雾弹高压喷气持续嘶鸣声
+   */
+  playSmokeHiss(distance = 5) {
+    this.smokeHissCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const atten = Math.max(0.06, 1 - Math.max(0, distance) / 46);
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, t);
+    bp.frequency.exponentialRampToValueAtTime(1280, t + 1.55);
+    bp.Q.value = 1.35;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.24 * atten, t + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.60);
+    src.connect(bp).connect(g);
+    this._route(g, 0.30);
+    src.start(t);
+    src.stop(t + 1.64);
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -933,6 +1169,12 @@ export class ProceduralAudio {
       reloadStageCount: this.reloadStageCount,
       whizCount: this.whizCount,
       armorBreakCount: this.armorBreakCount,
+      turretShotCount: this.turretShotCount,
+      turretOverheatCount: this.turretOverheatCount,
+      inspectFoleyCount: this.inspectFoleyCount,
+      grenadePinCount: this.grenadePinCount,
+      grenadeBounceCount: this.grenadeBounceCount,
+      smokeHissCount: this.smokeHissCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

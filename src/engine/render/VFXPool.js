@@ -177,16 +177,32 @@ export class VFXPool {
     this.smokeItems = [];
     scene.add(this.smokes);
 
+    // 8. V5.1 Expanding Shockwave Domes, Flash Bursts & Molten Lava Rings (single pre-warmed InstancedMesh -> 0 DC when idle!)
+    const shockGeo = new THREE.SphereGeometry(1.0, 18, 12);
+    const shockMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.46,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.shockwaves = new THREE.InstancedMesh(shockGeo, shockMat, 20);
+    this.shockwaves.frustumCulled = false;
+    this.shockwaves.count = 0;
+    this.shockwaveItems = [];
+    scene.add(this.shockwaves);
+
     this.flashLight = new THREE.PointLight(0xffb85c, 0, 15, 2);
     this.flashLight.visible = true;
     scene.add(this.flashLight);
     this.flashTimer = 0;
 
-    // V3.7 Zero-Stutter Pre-Allocation: allocate instanceColor on ALL 7 InstancedMesh pools at construction
-    // so boot renderer.compile() compiles USE_INSTANCING_COLOR PSOs upfront (eliminates 66ms first-shot recompile hitch!)
+    // V3.7+V5.1 Zero-Stutter Pre-Allocation: allocate instanceColor on ALL 8 InstancedMesh pools at construction
+    // so boot renderer.compile() compiles USE_INSTANCING_COLOR PSOs upfront (eliminates first-shot/first-blast recompile hitch!)
     const initM = new THREE.Matrix4();
     const initC = new THREE.Color(0xffffff);
-    for (const pool of [this.tracers, this.sparks, this.shells, this.decals, this.voxels, this.papers, this.smokes]) {
+    for (const pool of [this.tracers, this.sparks, this.shells, this.decals, this.voxels, this.papers, this.smokes, this.shockwaves]) {
       pool.setMatrixAt(0, initM);
       pool.setColorAt(0, initC);
       pool.instanceMatrix.needsUpdate = true;
@@ -310,23 +326,130 @@ export class VFXPool {
     }
   }
 
+  spawnShockwave(pos, r0, r1, colorHex = 0xffc878, life = 0.28, flatY = false) {
+    if (this.shockwaveItems.length >= 20) this.shockwaveItems.shift();
+    this.shockwaveItems.push({
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      r0,
+      r1,
+      flatY,
+      color: colorHex,
+      life,
+      maxLife: life,
+    });
+  }
+
+  spawnFuseSpark(pos, colorHex = 0xffb84d, count = 2, scale = 0.72) {
+    for (let i = 0; i < count; i++) {
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
+      this.sparkItems.push({
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        vx: (Math.random() - 0.5) * 1.9,
+        vy: 0.7 + Math.random() * 1.4,
+        vz: (Math.random() - 0.5) * 1.9,
+        scale: scale * (0.75 + Math.random() * 0.5),
+        color: colorHex,
+        life: 0.16 + Math.random() * 0.14,
+        maxLife: 0.30,
+      });
+    }
+  }
+
   spawnExplosion(pos, radius = 6) {
+    this.flashLight.color.setHex(0xffb454);
     this.flashLight.position.copy(pos);
-    this.flashLight.intensity = 42;
-    this.flashTimer = 0.14;
-    for (let i = 0; i < 28; i++) {
+    this.flashLight.intensity = 52;
+    this.flashLight.distance = 22;
+    this.flashTimer = 0.16;
+
+    // 1. 3D spherical blast pressure dome + ground Mach-stem shockwave ring
+    this.spawnShockwave(pos, 0.4, radius * 0.90, 0xffb86c, 0.24, false);
+    this.spawnShockwave({ x: pos.x, y: pos.y + 0.08, z: pos.z }, 0.5, radius * 1.18, 0xffe4b8, 0.34, true);
+
+    // 2. Persistent ground scorch crater decal
+    this.spawnBulletDecal(pos, _up, 'stone', 4.4);
+
+    // 3. 16 radial high-velocity glowing shrapnel streaks
+    const originUp = new THREE.Vector3(pos.x, pos.y + 0.26, pos.z);
+    for (let s = 0; s < 16; s++) {
+      const az = (s / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const el = 0.08 + Math.random() * 0.72;
+      const len = radius * (0.75 + Math.random() * 0.65);
+      const end = new THREE.Vector3(
+        originUp.x + Math.cos(az) * Math.cos(el) * len,
+        originUp.y + Math.sin(el) * len,
+        originUp.z + Math.sin(az) * Math.cos(el) * len
+      );
+      this.spawnTracer(originUp, end, s % 3 === 0 ? 0xfff0b8 : 0xff9438);
+    }
+
+    // 4. 38 hot shrapnel debris & spark chunks
+    for (let i = 0; i < 38; i++) {
       if (this.sparkItems.length >= 288) this.sparkItems.shift();
       const a = Math.random() * Math.PI * 2;
-      const spd = 4 + Math.random() * (radius * 1.8);
+      const spd = 4.2 + Math.random() * (radius * 1.9);
       this.sparkItems.push({
         x: pos.x, y: pos.y + 0.3, z: pos.z,
         vx: Math.cos(a) * spd,
-        vy: 3.5 + Math.random() * 7.5,
+        vy: 3.6 + Math.random() * 8.2,
         vz: Math.sin(a) * spd,
-        scale: 1.6 + Math.random() * 1.8,
-        color: i % 3 === 0 ? 0x38e8ff : 0xff9b38,
-        life: 0.55 + Math.random() * 0.35,
-        maxLife: 0.9,
+        scale: 1.55 + Math.random() * 1.9,
+        color: i % 4 === 0 ? 0xfff0a8 : i % 3 === 0 ? 0x38e8ff : 0xff8a30,
+        life: 0.55 + Math.random() * 0.42,
+        maxLife: 0.97,
+      });
+    }
+
+    // 5. 6 brief dark cordite blast smoke clouds (marked isBlastSmoke so they don't act like M18 vision smoke)
+    for (let b = 0; b < 6; b++) {
+      if (this.smokeItems.length >= 64) this.smokeItems.shift();
+      const a = (b / 6) * Math.PI * 2 + Math.random() * 0.5;
+      const r = 0.6 + Math.random() * (radius * 0.35);
+      this.smokeItems.push({
+        x: pos.x + Math.cos(a) * r,
+        y: pos.y + 0.65 + Math.random() * 0.9,
+        z: pos.z + Math.sin(a) * r,
+        baseRadius: 1.45 + Math.random() * 0.85,
+        color: b % 2 === 0 ? 0x45403b : 0x5c534a,
+        life: 2.1,
+        maxLife: 2.1,
+        spin: (Math.random() - 0.5) * 1.4,
+        phase: Math.random() * 6.28,
+        isBlastSmoke: true,
+      });
+    }
+  }
+
+  /**
+   * V5.1 M84 震爆闪光弹：镁光高频冷白闪球 + 扩散声学冲击环 + 镁火花溅射
+   */
+  spawnStunFlash(pos, radius = 11.5) {
+    this.flashLight.color.setHex(0xe2fbff);
+    this.flashLight.position.copy(pos);
+    this.flashLight.intensity = 68;
+    this.flashLight.distance = 24;
+    this.flashTimer = 0.18;
+
+    this.spawnShockwave({ x: pos.x, y: pos.y + 0.3, z: pos.z }, 0.3, 4.8, 0xf2ffff, 0.19, false);
+    this.spawnShockwave({ x: pos.x, y: pos.y + 0.12, z: pos.z }, 0.6, radius, 0x62eeff, 0.28, true);
+
+    for (let i = 0; i < 26; i++) {
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
+      const a = Math.random() * Math.PI * 2;
+      const spd = 3.8 + Math.random() * 7.8;
+      this.sparkItems.push({
+        x: pos.x, y: pos.y + 0.28, z: pos.z,
+        vx: Math.cos(a) * spd,
+        vy: 2.0 + Math.random() * 5.2,
+        vz: Math.sin(a) * spd,
+        scale: 1.15 + Math.random() * 1.1,
+        color: i % 2 === 0 ? 0xf6ffff : 0x5ae8ff,
+        life: 0.28 + Math.random() * 0.22,
+        maxLife: 0.50,
       });
     }
   }
@@ -373,19 +496,38 @@ export class VFXPool {
     }
   }
 
-  spawnSmokeCloud(pos, duration = 12.0, colorHex = 0xd8dfe3) {
-    for (let i = 0; i < 8; i++) {
+  spawnSmokePuff(pos, spreadR = 2.4, duration = 13.5, colorHex = 0xdce3e8) {
+    if (this.smokeItems.length >= 64) this.smokeItems.shift();
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * spreadR;
+    this.smokeItems.push({
+      x: pos.x + Math.cos(a) * r,
+      y: pos.y + 0.75 + Math.random() * 1.85,
+      z: pos.z + Math.sin(a) * r,
+      baseRadius: 2.15 + Math.random() * 1.35,
+      color: colorHex,
+      life: duration,
+      maxLife: duration,
+      spin: (Math.random() - 0.5) * 0.75,
+      phase: Math.random() * 6.28,
+    });
+  }
+
+  spawnSmokeCloud(pos, duration = 14.5, colorHex = 0xdce3e8) {
+    for (let i = 0; i < 12; i++) {
       if (this.smokeItems.length >= 64) this.smokeItems.shift();
-      const a = (i / 8) * Math.PI * 2;
-      const r = i === 0 ? 0 : 1.4 + Math.random() * 1.6;
+      const a = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const r = i < 2 ? 0.35 * i : 1.15 + Math.random() * 2.15;
       this.smokeItems.push({
         x: pos.x + Math.cos(a) * r,
-        y: pos.y + 1.1 + Math.random() * 1.4,
+        y: pos.y + 0.8 + (i % 3) * 0.72 + Math.random() * 0.45,
         z: pos.z + Math.sin(a) * r,
-        baseRadius: 2.2 + Math.random() * 1.3,
+        baseRadius: 2.15 + Math.random() * 1.35,
         color: colorHex,
         life: duration,
         maxLife: duration,
+        spin: (Math.random() - 0.5) * 0.65,
+        phase: Math.random() * 6.28,
       });
     }
   }
@@ -393,7 +535,7 @@ export class VFXPool {
   isInsideSmoke(pos) {
     for (let i = 0; i < this.smokeItems.length; i++) {
       const s = this.smokeItems[i];
-      if (s.isThermiteEmber) continue;
+      if (s.isThermiteEmber || s.isBlastSmoke) continue;
       const dx = pos.x - s.x, dz = pos.z - s.z;
       if (dx * dx + dz * dz < (s.baseRadius + 1.2) ** 2) return true;
     }
@@ -412,7 +554,7 @@ export class VFXPool {
     if (lenSq < 1e-4) return this.isInsideSmoke(pA);
     for (let i = 0; i < this.smokeItems.length; i++) {
       const s = this.smokeItems[i];
-      if (s.life <= 0.35 || s.isThermiteEmber) continue;
+      if (s.life <= 0.35 || s.isThermiteEmber || s.isBlastSmoke) continue;
       const t = Math.max(0, Math.min(1, ((s.x - pA.x) * abx + (s.y - pA.y) * aby + (s.z - pA.z) * abz) / lenSq));
       const cx = pA.x + abx * t - s.x;
       const cy = pA.y + aby * t - s.y;
@@ -424,42 +566,50 @@ export class VFXPool {
   }
 
   /**
-   * V4.0 铝热破甲燃烧弹火花与灼烧火云（复用既有 InstancedMesh 池，0 额外 Draw Call！）
+   * V5.1 铝热破甲燃烧弹：地面熔岩光环 + 2500°C 白热火花喷泉 + 灼烧碳痕与热烟（复用 InstancedMesh 池）
    */
-  spawnThermiteBurst(pos, radius = 4.2, initial = false) {
+  spawnThermiteBurst(pos, radius = 4.6, initial = false) {
     if (initial) {
+      this.flashLight.color.setHex(0xff7838);
       this.flashLight.position.copy(pos);
-      this.flashLight.intensity = 34;
-      this.flashTimer = 0.16;
+      this.flashLight.intensity = 40;
+      this.flashLight.distance = 18;
+      this.flashTimer = 0.18;
+      this.spawnBulletDecal(pos, _up, 'stone', 3.6);
+      this.spawnShockwave({ x: pos.x, y: pos.y + 0.06, z: pos.z }, radius * 0.35, radius * 0.96, 0xff5a24, 0.56, true);
+    } else {
+      this.spawnShockwave({ x: pos.x, y: pos.y + 0.06, z: pos.z }, radius * 0.70, radius * 0.98, 0xff6e2c, 0.38, true);
     }
-    const count = initial ? 26 : 10;
+    const count = initial ? 34 : 14;
     for (let i = 0; i < count; i++) {
       if (this.sparkItems.length >= 288) this.sparkItems.shift();
       const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * radius * 0.86;
+      const r = Math.random() * radius * 0.88;
       this.sparkItems.push({
         x: pos.x + Math.cos(a) * r,
         y: pos.y + 0.12 + Math.random() * 0.25,
         z: pos.z + Math.sin(a) * r,
-        vx: (Math.random() - 0.5) * (initial ? 6.5 : 1.4),
-        vy: (initial ? 3.2 : 1.4) + Math.random() * (initial ? 5.2 : 2.6),
-        vz: (Math.random() - 0.5) * (initial ? 6.5 : 1.4),
-        scale: (initial ? 1.5 : 1.15) + Math.random() * 1.1,
-        color: i % 3 === 0 ? 0xffe066 : i % 2 === 0 ? 0xff5a28 : 0xff9438,
-        life: 0.42 + Math.random() * 0.34,
-        maxLife: 0.76,
+        vx: (Math.random() - 0.5) * (initial ? 6.8 : 1.8),
+        vy: (initial ? 3.5 : 1.7) + Math.random() * (initial ? 5.6 : 3.2),
+        vz: (Math.random() - 0.5) * (initial ? 6.8 : 1.8),
+        scale: (initial ? 1.55 : 1.2) + Math.random() * 1.15,
+        color: i % 3 === 0 ? 0xfff2a6 : i % 2 === 0 ? 0xff5a24 : 0xff9438,
+        life: 0.42 + Math.random() * 0.36,
+        maxLife: 0.78,
       });
     }
-    if (initial || Math.random() < 0.45) {
+    if (initial || Math.random() < 0.55) {
       if (this.smokeItems.length >= 64) this.smokeItems.shift();
       this.smokeItems.push({
-        x: pos.x + (Math.random() - 0.5) * radius * 0.5,
-        y: pos.y + 0.45,
-        z: pos.z + (Math.random() - 0.5) * radius * 0.5,
-        baseRadius: 1.45 + Math.random() * 0.7,
-        color: 0xff6e30,
-        life: 1.05,
-        maxLife: 1.05,
+        x: pos.x + (Math.random() - 0.5) * radius * 0.55,
+        y: pos.y + 0.48,
+        z: pos.z + (Math.random() - 0.5) * radius * 0.55,
+        baseRadius: 1.45 + Math.random() * 0.75,
+        color: Math.random() < 0.5 ? 0xff6e30 : 0x3b3530,
+        life: 1.15,
+        maxLife: 1.15,
+        spin: (Math.random() - 0.5) * 1.2,
+        phase: Math.random() * 6.28,
         isThermiteEmber: true,
       });
     }
@@ -468,7 +618,10 @@ export class VFXPool {
   update(dt, collider = null, audio = null) {
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
-      if (this.flashTimer <= 0) this.flashLight.intensity = 0;
+      if (this.flashTimer <= 0) {
+        this.flashLight.intensity = 0;
+        this.flashLight.color.setHex(0xffb85c);
+      }
     }
 
     // 1. Tracers
@@ -654,18 +807,19 @@ export class VFXPool {
       if (this.papers.instanceColor) this.papers.instanceColor.needsUpdate = true;
     }
 
-    // 7. Volumetric Smoke
+    // 7. Volumetric Smoke (with gentle organic billowing rotation & thermal rise!)
     let smc = 0;
     for (let i = this.smokeItems.length - 1; i >= 0; i--) {
       const s = this.smokeItems[i];
       s.life -= dt;
       if (s.life <= 0) { this.smokeItems.splice(i, 1); continue; }
       const age = 1 - s.life / s.maxLife;
-      const grow = Math.min(1, age * 6) * Math.min(1, s.life * 0.4);
-      const r = s.baseRadius * (0.45 + grow * 0.9);
-      _pos.set(s.x, s.y + age * 0.8, s.z);
-      _quat.identity();
-      _scale.set(r, r * 0.78, r);
+      const grow = Math.min(1, age * 5.2) * Math.min(1, s.life * 0.45);
+      const r = s.baseRadius * (0.42 + grow * 0.96);
+      const swirl = (s.phase || 0) + age * (s.spin || 0.4) * 4.0;
+      _pos.set(s.x + Math.sin(swirl) * 0.14, s.y + age * (s.isBlastSmoke ? 1.85 : 0.92), s.z + Math.cos(swirl) * 0.14);
+      _quat.setFromAxisAngle(_up, swirl);
+      _scale.set(r, r * 0.80, r);
       _m4.compose(_pos, _quat, _scale);
       this.smokes.setMatrixAt(smc, _m4);
       this.smokes.setColorAt(smc, _col.setHex(s.color));
@@ -675,6 +829,31 @@ export class VFXPool {
     if (smc > 0) {
       this.smokes.instanceMatrix.needsUpdate = true;
       if (this.smokes.instanceColor) this.smokes.instanceColor.needsUpdate = true;
+    }
+
+    // 8. Expanding Shockwave Domes, Flash Bursts & Molten Lava Rings
+    let swc = 0;
+    for (let i = this.shockwaveItems.length - 1; i >= 0; i--) {
+      const w = this.shockwaveItems[i];
+      w.life -= dt;
+      if (w.life <= 0) { this.shockwaveItems.splice(i, 1); continue; }
+      const age = 1 - w.life / w.maxLife;
+      const easeOut = 1 - (1 - age) * (1 - age);
+      const fade = Math.max(0.02, 1 - age);
+      const r = THREE.MathUtils.lerp(w.r0, w.r1, easeOut);
+      _pos.set(w.x, w.y, w.z);
+      _quat.identity();
+      _scale.set(r, w.flatY ? Math.max(0.06, r * 0.08 * fade) : r * 0.85, r);
+      _m4.compose(_pos, _quat, _scale);
+      this.shockwaves.setMatrixAt(swc, _m4);
+      _col.setHex(w.color).multiplyScalar(fade);
+      this.shockwaves.setColorAt(swc, _col);
+      swc++;
+    }
+    this.shockwaves.count = swc;
+    if (swc > 0) {
+      this.shockwaves.instanceMatrix.needsUpdate = true;
+      if (this.shockwaves.instanceColor) this.shockwaves.instanceColor.needsUpdate = true;
     }
   }
 }

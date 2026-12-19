@@ -83,7 +83,7 @@ async function run() {
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
     console.log('[V5.0 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.0.0', `Expected version 5.0.0, got ${bootMetrics.version}`);
+    assert.equal(bootMetrics.version, '5.1.0', `Expected version 5.1.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -292,7 +292,81 @@ async function run() {
       window.__SDZGTA__.exitVehicle();
     });
 
+    // =========================================================================
+    // V5.1 Showcase Visual Verification (5 Real-GPU 1080p Captures)
+    // =========================================================================
+    // (6) V5.1 1P Multi-Act Rifle Inspect (left OLED + 013 IC-Card + 16:40 Casio Watch!)
     await page.evaluate(() => {
+      window.__SDZGTA__.setPose(123.5, 366.0, 0.12, 0.0, 0.04);
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      window.__SDZGTA__.setInspectPreview(0.22);
+    });
+    await settleFrames(page, 12);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v51_weapon_inspect_1p.png') });
+    console.log('[V5.1 SHOT] captured v51_weapon_inspect_1p.png');
+
+    // (7) V5.1 1P Grenade Pin-Pull Overhand Wind-Up + Left Lead Sighting Hand + Active 4-Throwable VFX Downrange (open plaza!)
+    await page.evaluate(() => {
+      window.__SDZGTA__.setInspectPreview(-1);
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, -0.55, 0.02);
+      window.__SDZGTA__.equipCsSlot(4);
+      window.__SDZGTA__.setThrowPrepare(true, 'high');
+      window.__SDZGTA__.spawnDemoThrowableVfx(16);
+    });
+    await settleFrames(page, 6);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v51_grenade_pinpull_throw_vfx.png') });
+    console.log('[V5.1 SHOT] captured v51_grenade_pinpull_throw_vfx.png');
+    await page.evaluate(() => {
+      window.__SDZGTA__.setThrowPrepare(false, 'high');
+    });
+
+    // (8) V5.1 1P SUV Seat 3 Roof 12.7mm Heavy MG Turret Firing + Etched Brass Reticle/Thermal Arc + AI Chauffeur!
+    await page.evaluate(() => {
+      window.__SDZGTA__.setPose(123.5, 362.0, 0.12, Math.PI, 0.0);
+      window.__SDZGTA__.deployVehicle('suv');
+      window.__SDZGTA__.engageAiChauffeur(-40, 224, '新民西路商业街');
+    });
+    await settleFrames(page, 14);
+    const suvTurretFire = await page.evaluate(() => window.__SDZGTA__.fireMountedTurret(7));
+    const suvTurretDiag = await page.evaluate(() => window.__SDZGTA__.getVehicleDiagnostics());
+    console.log('[V5.1 SUV TURRET DIAG]', JSON.stringify({ fire: suvTurretFire, diag: suvTurretDiag }));
+    assert.equal(suvTurretDiag.seatIdx, 3, 'engageAiChauffeur on SUV must seat player in Seat 3 roof HMG');
+    assert.equal(suvTurretDiag.turretId, 'hmg_127', 'SUV Seat 3 turret must be hmg_127');
+    assert.ok(suvTurretFire && suvTurretFire.fired >= 5 && suvTurretDiag.turretHeat > 0.15, 'SUV roof HMG must fire & build thermal heat');
+    await settleFrames(page, 2);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v51_suv_roof_turret_1p.png') });
+    console.log('[V5.1 SHOT] captured v51_suv_roof_turret_1p.png');
+
+    // (9) V5.1 #mapModal Showing Active Golden Gate-Routed Navigation Path & AI Chauffeur Controls
+    await page.evaluate(() => {
+      window.__SDZGTA__.toggleModal('mapModal');
+    });
+    await settleFrames(page, 6);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v51_map_nav_autopilot.png') });
+    console.log('[V5.1 SHOT] captured v51_map_nav_autopilot.png');
+    await page.evaluate(() => {
+      window.__SDZGTA__.toggleModal('mapModal');
+      window.__SDZGTA__.exitVehicle();
+    });
+
+    // (10) V5.1 1P MH-6 Helicopter Seat 2 Port-Door M134 6-Barrel Gatling Airborne Over Campus!
+    await page.evaluate(() => {
+      window.__SDZGTA__.setPose(192.0, 152.0, 0.2, -Math.PI * 0.5, 0.0);
+      window.__SDZGTA__.deployVehicle('heli');
+      window.__SDZGTA__.engageAiChauffeur(-20, 40, '来秀楼广场');
+    });
+    await settleFrames(page, 28);
+    const heliGatFire = await page.evaluate(() => window.__SDZGTA__.fireMountedTurret(10));
+    const heliGatDiag = await page.evaluate(() => window.__SDZGTA__.getVehicleDiagnostics());
+    console.log('[V5.1 HELI GATLING DIAG]', JSON.stringify({ fire: heliGatFire, diag: heliGatDiag }));
+    assert.equal(heliGatDiag.turretId, 'm134_gatling', 'Heli Seat 2 turret must be m134_gatling');
+    assert.ok(heliGatFire && heliGatFire.fired >= 8, 'M134 Gatling must fire crisp burst');
+    await settleFrames(page, 2);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v51_heli_door_gatling_1p.png') });
+    console.log('[V5.1 SHOT] captured v51_heli_door_gatling_1p.png');
+
+    await page.evaluate(() => {
+      window.__SDZGTA__.exitVehicle();
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
       window.__SDZGTA__.resetPerfStats();
     });
@@ -389,7 +463,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.0 GPU QA] ALL ADS FIRING, V5.0 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.1 GPU QA] ALL ADS FIRING, V5.1 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

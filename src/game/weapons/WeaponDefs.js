@@ -449,6 +449,14 @@ export function buildGrenade3DMesh(thDef = THROWABLE_DEFS[0], scale = 1.0) {
   pinRing.rotation.y = 0.35;
   g.add(pinRing);
 
+  g.userData = {
+    pinRing,
+    spoon,
+    pinRestPos: pinRing.position.clone(),
+    pinRestRot: pinRing.rotation.clone(),
+    spoonRestPos: spoon.position.clone(),
+  };
+
   g.scale.setScalar(scale);
   return g;
 }
@@ -837,7 +845,8 @@ function createMuzzleFlameRig(weaponId, muzzlePos) {
  * - 3 节指骨（近节/中节/远节 + 指甲床）写实五指，精准抓握每把 1:1 武器专属握把与护木（含 MP5K 垂直前握把！）
  * - 独立暴露 leftGroup / rightGroup，供 1P 分步战术换弹、H&K Slap 拍拉柄与 AWM 旋转拉栓实时动画驱动！
  */
-function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verticalFore = false, operatorId = 'student') {
+function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verticalFore = false, operatorId = 'student', gripMode = null) {
+  const mode = gripMode || (verticalFore ? 'vfg' : 'rifle');
   const hands = new THREE.Group();
   const isXiaoyizi = operatorId === 'xiaoyizi_human' || operatorId === 'xiaoyizi_frog';
   const isFrog = operatorId === 'xiaoyizi_frog';
@@ -956,27 +965,108 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
   hands.add(rGroup);
 
   // =========================================================================
-  // 2. Left Support Hand (adapts automatically to Standard Handguard OR MP5K Vertical Foregrip!)
+  // 2. Left Support Hand (V5.1: 5 Dedicated Ergonomic Grip Modes — Rifle C-Clamp / MP5K VFG / Combat Thumbs-Forward Pistol / Karambit CQB Parry Guard / Grenade Pin-Ready Hold!)
   // =========================================================================
   const lGroup = new THREE.Group();
   const fP = forePos || new THREE.Vector3(0, -0.026, isSmg ? -0.15 : -0.235);
-  const lPalmPos = verticalFore
+  const lPalmPos = mode === 'pistol'
+    ? new THREE.Vector3(fP.x - 0.022, fP.y - 0.004, fP.z + 0.010)
+    : mode === 'karambit'
+    ? new THREE.Vector3(fP.x, fP.y, fP.z)
+    : mode === 'grenade'
+    ? new THREE.Vector3(fP.x - 0.016, fP.y - 0.004, fP.z + 0.012)
+    : mode === 'vfg'
     ? new THREE.Vector3(fP.x - 0.022, fP.y - 0.006, fP.z + 0.006)
     : new THREE.Vector3(fP.x - 0.022, fP.y - 0.014, fP.z);
-  const lWristPos = lPalmPos.clone().add(new THREE.Vector3(-0.066, -0.064, 0.078));
+  const lWristPos = mode === 'pistol'
+    ? lPalmPos.clone().add(new THREE.Vector3(-0.072, -0.044, 0.086))
+    : mode === 'karambit'
+    ? lPalmPos.clone().add(new THREE.Vector3(-0.078, -0.068, 0.095))
+    : mode === 'grenade'
+    ? lPalmPos.clone().add(new THREE.Vector3(-0.068, -0.056, 0.082))
+    : lPalmPos.clone().add(new THREE.Vector3(-0.066, -0.064, 0.078));
   const lElbowPos = lWristPos.clone().add(new THREE.Vector3(-0.148, -0.146, 0.185));
 
-  const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.042, 8, 14), gloveMat);
-  lPalm.rotation.x = verticalFore ? 0.15 : Math.PI / 2;
-  lPalm.scale.set(1.06, 1.0, 0.86);
+  const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.040, 8, 14), gloveMat);
+  if (mode === 'pistol') {
+    lPalm.rotation.set(0.28, 0.36, 0.18);
+  } else if (mode === 'karambit') {
+    lPalm.rotation.set(0.45, -0.22, -0.35);
+  } else if (mode === 'grenade') {
+    lPalm.rotation.set(0.55, 0.42, -0.24);
+  } else {
+    lPalm.rotation.x = mode === 'vfg' ? 0.15 : Math.PI / 2;
+  }
+  lPalm.scale.set(1.04, 1.0, 0.84);
   lPalm.position.copy(lPalmPos);
   lGroup.add(lPalm);
-  const lThenar = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), skinMat);
-  lThenar.scale.set(1.0, 0.85, 1.22);
-  lThenar.position.set(lPalmPos.x - 0.006, lPalmPos.y + 0.015, lPalmPos.z + 0.020);
+  const lThenar = new THREE.Mesh(new THREE.SphereGeometry(0.020, 12, 10), skinMat);
+  lThenar.scale.set(1.0, 0.85, 1.20);
+  lThenar.position.set(lPalmPos.x - 0.005, lPalmPos.y + 0.014, lPalmPos.z + 0.018);
   lGroup.add(lThenar);
 
-  if (verticalFore) {
+  if (mode === 'pistol') {
+    // Authentic Thumbs-Forward Combat Pistol Support Grip (wraps cleanly around front of right fingers, ZERO palm clipping!)
+    for (let f = 0; f < 4; f++) {
+      const fy = lPalmPos.y + 0.022 - f * 0.0155;
+      addThreePhalanxFinger(
+        lGroup,
+        new THREE.Vector3(lPalmPos.x - 0.004, fy, lPalmPos.z - 0.018),
+        new THREE.Vector3(lPalmPos.x + 0.018, fy, lPalmPos.z - 0.036),
+        new THREE.Vector3(lPalmPos.x + 0.044, fy - 0.002, lPalmPos.z - 0.030),
+        new THREE.Vector3(lPalmPos.x + 0.048, fy - 0.003, lPalmPos.z - 0.010),
+        0.0078 - f * 0.0004
+      );
+    }
+    // Left support thumb extended forward along pistol frame rail!
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x - 0.002, lPalmPos.y + 0.028, lPalmPos.z + 0.004),
+      new THREE.Vector3(lPalmPos.x + 0.008, lPalmPos.y + 0.046, lPalmPos.z - 0.022), 0.0094, 0.0084, gloveMat, true);
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x + 0.008, lPalmPos.y + 0.046, lPalmPos.z - 0.022),
+      new THREE.Vector3(lPalmPos.x + 0.010, lPalmPos.y + 0.056, lPalmPos.z - 0.058), 0.0080, 0.0066, skinMat, true);
+  } else if (mode === 'karambit') {
+    // Open-palm tactical CQB guard / parry hand (natural relaxed arcade, NOT clutching thin air!)
+    for (let f = 0; f < 4; f++) {
+      const fx = lPalmPos.x - 0.012 + f * 0.014;
+      const fz = lPalmPos.z - 0.014 - f * 0.004;
+      addThreePhalanxFinger(
+        lGroup,
+        new THREE.Vector3(fx, lPalmPos.y + 0.016, fz),
+        new THREE.Vector3(fx + 0.008, lPalmPos.y + 0.036, fz - 0.022),
+        new THREE.Vector3(fx + 0.018, lPalmPos.y + 0.046, fz - 0.038),
+        new THREE.Vector3(fx + 0.028, lPalmPos.y + 0.044, fz - 0.046),
+        0.0076 - f * 0.0004
+      );
+    }
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x + 0.014, lPalmPos.y + 0.008, lPalmPos.z + 0.004),
+      new THREE.Vector3(lPalmPos.x + 0.034, lPalmPos.y + 0.016, lPalmPos.z - 0.016), 0.0090, 0.0080, gloveMat, true);
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x + 0.034, lPalmPos.y + 0.016, lPalmPos.z - 0.016),
+      new THREE.Vector3(lPalmPos.x + 0.046, lPalmPos.y + 0.022, lPalmPos.z - 0.036), 0.0078, 0.0064, skinMat, true);
+  } else if (mode === 'grenade') {
+    // Pin-ready index finger & thumb poised at brass pull-ring while lower fingers curl naturally!
+    addThreePhalanxFinger(
+      lGroup,
+      new THREE.Vector3(lPalmPos.x + 0.006, lPalmPos.y + 0.022, lPalmPos.z - 0.010),
+      new THREE.Vector3(lPalmPos.x + 0.028, lPalmPos.y + 0.036, lPalmPos.z - 0.022),
+      new THREE.Vector3(lPalmPos.x + 0.048, lPalmPos.y + 0.038, lPalmPos.z - 0.016),
+      new THREE.Vector3(lPalmPos.x + 0.042, lPalmPos.y + 0.028, lPalmPos.z - 0.004),
+      0.0080
+    );
+    for (let f = 1; f < 4; f++) {
+      const fy = lPalmPos.y + 0.014 - f * 0.0145;
+      addThreePhalanxFinger(
+        lGroup,
+        new THREE.Vector3(lPalmPos.x + 0.002, fy, lPalmPos.z - 0.012),
+        new THREE.Vector3(lPalmPos.x + 0.018, fy - 0.004, lPalmPos.z - 0.022),
+        new THREE.Vector3(lPalmPos.x + 0.024, fy - 0.008, lPalmPos.z - 0.010),
+        new THREE.Vector3(lPalmPos.x + 0.014, fy - 0.008, lPalmPos.z + 0.002),
+        0.0076 - f * 0.0004
+      );
+    }
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x + 0.008, lPalmPos.y + 0.026, lPalmPos.z + 0.008),
+      new THREE.Vector3(lPalmPos.x + 0.028, lPalmPos.y + 0.042, lPalmPos.z - 0.002), 0.0092, 0.0082, gloveMat, true);
+    addOrientedLimb(lGroup, new THREE.Vector3(lPalmPos.x + 0.028, lPalmPos.y + 0.042, lPalmPos.z - 0.002),
+      new THREE.Vector3(lPalmPos.x + 0.044, lPalmPos.y + 0.040, lPalmPos.z - 0.014), 0.0080, 0.0066, skinMat, true);
+  } else if (mode === 'vfg') {
     // Wrap 4 sculpted 3-phalanx fingers horizontally around MP5K's signature vertical foregrip!
     for (let f = 0; f < 4; f++) {
       const fy = lPalmPos.y + 0.026 - f * 0.0165;
@@ -1235,9 +1325,10 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
       tex,
       true,
       new THREE.Vector3(0, -0.068, 0.044),
-      new THREE.Vector3(-0.012, -0.072, 0.026),
-      true,
-      operatorId
+      new THREE.Vector3(-0.010, -0.072, 0.032),
+      false,
+      operatorId,
+      'pistol'
     );
     g.add(builtHands.group);
 
@@ -1284,34 +1375,36 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const g10Mat = new THREE.MeshStandardMaterial({ color: 0x1b2128, map: tex.nylon || null, roughness: 0.62, metalness: 0.18 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xdcb252, metalness: 0.90, roughness: 0.20 });
 
+    // V5.1 Pivot centered cleanly at the brass index retention ring so CS2 whip-spins stay locked on the index finger!
     const knifePivot = new THREE.Group();
-    knifePivot.position.set(0, -0.015, -0.02);
-    // Ergonomic curved G10 grip handle + finger notches + 3 brass Torx screws + index retention ring
+    knifePivot.position.set(0.004, -0.020, 0.036);
+    const ringZ = 0.056;
+    // Ergonomic curved G10 grip handle + finger notches + 3 brass Torx screws + index retention ring at pivot origin (0,0,0)
     for (let i = 0; i < 4; i++) {
       const seg = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.032), g10Mat);
-      seg.position.set(0, -0.010 - i * 0.014, 0.028 - i * 0.024);
+      seg.position.set(0, -0.004 - i * 0.014, (0.028 - ringZ) - i * 0.024);
       seg.rotation.x = 0.26 - i * 0.14;
       knifePivot.add(seg);
     }
     for (let s = 0; s < 3; s++) {
       const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.016, 8), brassMat);
       screw.rotation.z = Math.PI / 2;
-      screw.position.set(0, -0.014 - s * 0.012, 0.018 - s * 0.022);
+      screw.position.set(0, -0.008 - s * 0.012, (0.018 - ringZ) - s * 0.022);
       knifePivot.add(screw);
     }
     const fingerRing = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0044, 8, 18), brassMat);
     fingerRing.rotation.y = Math.PI / 2;
-    fingerRing.position.set(0, -0.006, 0.056);
+    fingerRing.position.set(0, 0, 0);
     knifePivot.add(fingerRing);
 
     // Sculpted curved titanium hawkbill blade (6 tapered segments + razor inner bevel + fuller spine!)
     const bladeCurve = [
-      { y: -0.038, z: -0.054, len: 0.042, h: 0.028, rx: 0.10 },
-      { y: -0.034, z: -0.088, len: 0.042, h: 0.026, rx: 0.34 },
-      { y: -0.020, z: -0.118, len: 0.040, h: 0.023, rx: 0.62 },
-      { y: 0.004,  z: -0.142, len: 0.036, h: 0.019, rx: 0.92 },
-      { y: 0.032,  z: -0.156, len: 0.032, h: 0.014, rx: 1.24 },
-      { y: 0.058,  z: -0.160, len: 0.026, h: 0.008, rx: 1.52 },
+      { y: -0.032, z: -0.054 - ringZ, len: 0.042, h: 0.028, rx: 0.10 },
+      { y: -0.028, z: -0.088 - ringZ, len: 0.042, h: 0.026, rx: 0.34 },
+      { y: -0.014, z: -0.118 - ringZ, len: 0.040, h: 0.023, rx: 0.62 },
+      { y: 0.010,  z: -0.142 - ringZ, len: 0.036, h: 0.019, rx: 0.92 },
+      { y: 0.038,  z: -0.156 - ringZ, len: 0.032, h: 0.014, rx: 1.24 },
+      { y: 0.064,  z: -0.160 - ringZ, len: 0.026, h: 0.008, rx: 1.52 },
     ];
     for (const seg of bladeCurve) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.0042, seg.h, seg.len), bladeMat);
@@ -1335,16 +1428,18 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const builtHands = buildFirstPersonHands(
       tex,
       true,
-      new THREE.Vector3(0.004, -0.042, 0.024),
-      new THREE.Vector3(-0.24, -0.115, -0.04),
-      true,
-      operatorId
+      new THREE.Vector3(0.006, -0.044, 0.026),
+      new THREE.Vector3(-0.155, -0.088, -0.042),
+      false,
+      operatorId,
+      'karambit'
     );
     g.add(builtHands.group);
 
     g.userData = {
       muzzleZ: -0.16,
       knifePivot,
+      gripMode: 'karambit',
       leftHandGroup: builtHands.leftGroup,
       rightHandGroup: builtHands.rightGroup,
       gripSockets: WEAPON_GRIP_SOCKETS.karambit,
@@ -1370,16 +1465,20 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const builtHands = buildFirstPersonHands(
       tex,
       true,
-      new THREE.Vector3(0.012, -0.045, 0.004),
-      new THREE.Vector3(-0.075, 0.020, -0.016),
-      true,
-      operatorId
+      new THREE.Vector3(0.012, -0.042, -0.008),
+      new THREE.Vector3(-0.058, 0.024, -0.014),
+      false,
+      operatorId,
+      'grenade'
     );
     g.add(builtHands.group);
 
     g.userData = {
       muzzleZ: -0.08,
       nadeMesh,
+      nadeRestPos: nadeMesh.position.clone(),
+      nadeRestRot: nadeMesh.rotation.clone(),
+      gripMode: 'grenade',
       leftHandGroup: builtHands.leftGroup,
       rightHandGroup: builtHands.rightGroup,
       gripSockets: WEAPON_GRIP_SOCKETS.throwable,

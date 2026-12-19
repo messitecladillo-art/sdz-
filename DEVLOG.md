@@ -359,3 +359,38 @@
 - **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
   - 平视转动 **`134.6 FPS`**（`avg 7.43ms / max 16.7ms`）、穿树行走 **`125.2 FPS`**（`max 16.6ms`）、3D PiP 双倍镜开火 **`85.2 FPS`**（`max 20.9ms`）、180 帧综合 **`110.5 FPS`（`avg 9.05ms / p50 8.4ms / p95 16.7ms / max 20.9ms`）**；
   - `7/7` ADS 开镜射击全绿、`fboResizes = 0`、`errors = []`；逐张核验 `v50_laixiu_stairwell_fixed.png`（98 FPS，西楼梯间断头封板彻底清除）、`v50_laixiu_grand_stairs_fixed.png`（单层清爽南立面）、`v50_shuttle_1p_cockpit_clear.png`（110 FPS，天梭 SSTO 1P 全景无遮挡驾驶舱 + 3/4 乘员）、`v50_suv_1p_passenger_driveby.png`（132 FPS，副驾 1P 持枪开火 + AI 队友坐于主驾代驾驶出南门）、`v50_cs_buy_sheet.png`（5 栏非卡片羊皮纸武备单）全部通过；`restore_assets.py` 全绿、`check:git-size` 527 文件全部 `< 45 MB`、合规扫描 `0` 命中。
+
+---
+
+## V5.1 武装载具重机枪/六管加特林 × 舆图右键导航与 AI 代驾 × 握持/检视/投掷编舞与四类投掷物特效全面升级
+
+### 1. 五域载具 1P 重机枪 / 六管加特林武器站（`VehicleSystem.js`, `WeaponSystem.js`, `ProceduralAudio.js`, `main.js`）
+- 在 `VehicleSystem.js` 定义 `TURRET_SPECS` 并为 5 款主力载具装配分材质合批 3D 俯仰旋转武器站（同时保证 6 车 1 号主驾 `±18° × [-8°, +15°]` 依然 **0 处不透明自遮挡**）：
+  - `suv` Seat 3：`QJZ-89 · 12.7mm 车载重机枪`（车顶环轨架设，带低矮颊部防盾与 `sightLocal.y = 0.272` 畅通眼点）；
+  - `boat` Seat 3：`双联 12.7mm 艇首机枪`；
+  - `heli` Seats 2 & 3：左右舱门 `M134 · 7.62mm 六管加特林`（6 根真实旋管随射速/预热旋转加速，`1800 RPM`）；
+  - `vtol` Seat 1：`25mm 链式机炮`（4.8m 溅射冲击波）；
+  - `shuttle` Seat 3：`轨道脉冲炮塔`（8.5m 溅射冲击波）。
+- 在 `WeaponSystem.js` 新增 `TURRET_BALLISTICS` 与 `raycastVehicles()` 自车 OBB 过滤（`ignoreVehicleId`），彻底防止炮手与乘员子弹在 `tMin = 0` 处命中自身车体；`main.js` 集成炮塔 1P 独立眼点、`RMB` 光学稳镜/加特林预旋、热锁与泄压散热音效、`#inkFxCanvas` 零 `shadowBlur` 蚀刻黄铜准星 + 热量/转速弧度计，AI 队友自动操作空余炮塔压制敌群。
+
+### 2. `M` 舆图右键 3D 导航点 × 过门路径规划 × GTA5 风格 AI 代驾（`BotAndHordeDirector.js`, `public/index.html`, `MobileTouchHUD.js`, `main.js`）
+- `BotAndHordeDirector.js` 新增 `setNavWaypoint()` / `clearNavWaypoint()` / `getNavRoutePoints()`（依据校园边界自动插入南门/北门通道航路点），以及 `ensureChauffeurInVehicle()` 与 **7 射线前向避障/避水 AI 代驾控制器**（含 `0.58s` 卡阻倒车脱困与 `<8.5m` 抵达平滑刹停及回调通知）。
+- `#mapModal` 开放右键直接定标、左键 `点图: 设导航` 切换、`AI 代驾去终点`（陶土红重点按钮）、金色过门折线绘制与无裁切导航提示栏；同步新增 `Alt+P` / 顶栏 `代驾 Alt+P` / 手机 `AI代驾` 一键召唤/切入炮手席代驾；3D 世界金色导航柱与顶部罗盘 `✦` 实时联动。
+
+### 3. 1P/3P 人体工学握持动力学 × 四类 3.2s 分幕武器检视 × 三档拔销挥臂投掷编舞（`WeaponDefs.js`, `WeaponSystem.js`, `HumanoidBiomechanics.js`, `ProceduralAudio.js`）
+- **5 态 1P 握姿与物理惯性**：`buildFirstPersonHands` 拆分 `'rifle'`、`'mp5k'`、`'pistol'`（双手大拇指前指）、`'karambit'`（食指黄铜环同心枢轴 + 左手近战护格掌）与 `'grenade'`（托举握持 + 拔销左引手）；`WeaponSystem.updateViewModel` 加入有机呼吸微摆、鼠标角速度手腕滞后扭矩、横移滚转侧倾与冲刺战术携枪姿态；`HumanoidBiomechanics.js` 为 3P 44 骨角色补齐手枪/爪刀/投掷物差异化握点。
+- **四类 3.2s 电影级分幕检视 (`F`/`I`)**：步枪/微冲/霰弹/狙击三幕展示左侧 OLED+`16:40` 表+`013` 吊牌 → 右翻并**半拉枪机验膛** → 归位；`QSZ-92G` 半拉银色套筒验膛；**爪刀绕食指环 `4π` 高速甩转 + 亮面展刃 + 反手扣握**；投掷物拨环与掌心轻抛接住，全程配 `playInspectFoley()` 分幕机械声效。
+- **三档拉环蓄力与挥臂甩投**：`setThrowPrepare()` 在按住 `LMB`（远投）/ `LMB+RMB`（中抛）/ `RMB`（低抛）时实时拉脱 `pinRing` 并播放 `playGrenadePinPull()`，左手引手定位左侧清晰不遮视野，松手后挥臂甩出并**抛飞金属保险握片**，同时按 `G` 快捷投雷实现单手收枪瞬抛。
+
+### 4. 四类投掷物物理弹跳与 Pool 8 冲击波全效革新（`VFXPool.js`, `WeaponSystem.js`, `ProceduralAudio.js`, `main.js`）
+- `VFXPool.js` 新增预热 8 号 InstancedMesh 池 **`shockwaves`**（20 槽、闲置 0 DC）、`spawnFuseSpark()` 飞行引信火花、`spawnStunFlash()` 及升级版 `spawnExplosion()` / `spawnSmokeCloud()` / `spawnThermiteBurst()`；所有投掷物补全地面/墙面/载具反弹叮当声（`playGrenadeBounce`）。
+- **脉冲破片雷**：球形压力波穹顶 + 贴地马赫环 + 16 道径向破片弹道 + 38 枚碎屑 + 6 团不误挡 AI 视线的爆破硝烟（`isBlastSmoke: true`）+ 持久焦黑弹坑 + `<22m` 1P 震屏；
+- **青墨烟雾弹**：`2.4s` 主动嘶鸣喷烟罐（`playSmokeHiss`）分层鼓起 12 团立体青灰浓烟并真实阻断 AI 视线；
+- **闪光震爆弹**：高频蓝白镁光闪球 + 冲击波环 + **真 CS2 射线 LOS 与视场夹角白金视网膜致盲屏膜**（`player.stunFlashAlpha` 渲染于 `#inkFxCanvas`，替换旧红伤屏）；
+- **铝热燃烧弹**：触地瞬爆熔岩火环 + 地面焦痕 + 白炽熔渣喷泉。
+
+### 5. V5.1 全量实机验收数据
+- **无头 CLI QA (`npm run test:sim`)**：**29/29 PASS（`3.66s`）**（新增 Check 28 校验 5 车炮塔配置/瞄准/自车 OBB 防误击/射弹/过热散热 + `M` 舆图导航过门路径/AI 代驾抵达；Check 29 校验 5 态 1P 握持/四类 3.2s 分幕检视/三档拔销蓄力与握片抛飞/Pool 8 `shockwaves`/破片/烟雾罐/闪光 LOS 致盲/铝热特效）。
+- **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
+  - 平视转动 **`137.2 FPS`**（`avg 7.29ms`）、穿树行走 **`113.4 FPS`**（`avg 8.82ms`）、3D PiP 双倍镜开火 **`75.8 FPS`**（`avg 13.2ms`）、180 帧综合 **`102.4 FPS`（`avg 9.77ms / p50 8.4ms / p99 20.7ms / max 20.9ms`）**；
+  - `7/7` ADS 开镜射击全绿、`fboResizes = 0`、`errors = []`；逐张视觉复检 `v51_weapon_inspect_1p.png`（117 FPS）、`v51_grenade_pinpull_throw_vfx.png`、`v51_suv_roof_turret_1p.png`（136 FPS）、`v51_heli_door_gatling_1p.png`（194 FPS）、`v51_map_nav_autopilot.png` 及实时 `http://localhost:3000/` 实机浏览器 DOM/键鼠全链路验收集均零报错通过；`build_claude_fonts.py`（4,258 字形）、`restore_assets.py` 全绿、`check:git-size` 532 文件全部 `< 45 MB`、合规扫描 `0` 命中。

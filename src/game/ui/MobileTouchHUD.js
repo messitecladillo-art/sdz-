@@ -71,6 +71,7 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-ctx active" id="touchAutoFireBtn" data-tap="toggleAutoFire">自动火:开</button>
         <button type="button" class="tbtn tbtn-ctx" id="touchSeatOrSubBtn" data-tap="cycleSub">武备/切刀</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="quickRide">召车 P</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="autopilot">AI代驾</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="guide">流程图</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="voiceWheel">无线电 Z</button>
       </div>

@@ -16,7 +16,7 @@ import { CampusCollider, openTacticalPortals } from '../src/engine/physics/Campu
 import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
 import { WEAPON_DEFS, THROWABLE_DEFS } from '../src/game/weapons/WeaponDefs.js';
 import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
-import { VehicleSystem, VEHICLE_SPECS } from '../src/game/vehicles/VehicleSystem.js';
+import { VehicleSystem, VEHICLE_SPECS, TURRET_SPECS } from '../src/game/vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
 import { TacticalAvatar, OPERATOR_ORDER, stripZeroMorphTargets } from '../src/game/entities/TacticalAvatar.js';
 import { spatializeStaticMeshes } from '../src/engine/CampusWorld.js';
@@ -983,7 +983,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.0.0', `Expected server version 5.0.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.1.0', `Expected server version 5.1.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1114,8 +1114,202 @@ async function run() {
     assert.ok(disembarked >= 2, 'disembarkSquadmates must exit all AI passengers cleanly');
   });
 
+  // 14. V5.1 Mounted 1P Heavy Turret & M134 Gatling Weapon Stations + Self-Vehicle OBB Ignore + Gate-Aware Nav Waypoint & AI Chauffeur
+  check('V5.1 1P heavy turret/Gatling stations + self-vehicle OBB ignore + gate-routed nav waypoint & AI Chauffeur + AI turret gunner', () => {
+    assert.equal(Object.keys(TURRET_SPECS).length, 5, 'Must define all 5 heavy vehicle turret specs');
+    const sc51 = new THREE.Scene();
+    const cam51 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const vfx51 = new VFXPool(sc51);
+    const aud51 = new ProceduralAudio();
+    const w51 = new WeaponSystem(sc51, cam51, collider, vfx51, aud51, null);
+    const vs51 = new VehicleSystem(sc51, collider, null, vfx51);
+
+    // Verify turret seat assignments across all 5 armed vehicles
+    const suv = vs51.spawn('suv', siteToWorld(123.5, 362.0, 0.12), Math.PI);
+    const boat = vs51.spawn('boat', siteToWorld(112.5, 274.0, WATER_Y), 0);
+    const heli = vs51.spawn('heli', siteToWorld(192.0, 152.0, 12.0), 0);
+    const vtol = vs51.spawn('vtol', siteToWorld(192.0, 198.0, 18.0), 0);
+    const shuttle = vs51.spawn('shuttle', siteToWorld(192.0, 102.0, 24.0), 0);
+    assert.equal(vs51.getSeatTurret(suv, 3)?.spec?.id, 'hmg_127', 'SUV Seat 3 must mount 12.7mm HMG');
+    assert.equal(vs51.getSeatTurret(boat, 3)?.spec?.id, 'twin_hmg', 'Boat Seat 3 must mount Twin HMG');
+    assert.equal(vs51.getSeatTurret(heli, 2)?.spec?.id, 'm134_gatling', 'Heli Seat 2 must mount port M134 Gatling');
+    assert.equal(vs51.getSeatTurret(heli, 3)?.spec?.id, 'm134_gatling', 'Heli Seat 3 must mount starboard M134 Gatling');
+    assert.equal(vs51.getSeatTurret(vtol, 1)?.spec?.id, 'autocannon_25', 'VTOL Seat 1 must mount 25mm Autocannon');
+    assert.equal(vs51.getSeatTurret(shuttle, 3)?.spec?.id, 'orbital_cannon', 'Shuttle Seat 3 must mount 30mm Orbital Cannon');
+
+    // Aim & fire SUV roof 12.7mm HMG: verify projectile carries ignoreVehicleId and NEVER self-hits SUV OBB!
+    vs51.enterSeat(suv, 'local', 3);
+    vs51.aimTurretWorld(suv, 3, 0.35, 0.08, 0);
+    const suvStartHp = suv.hp;
+    const shot1 = vs51.fireTurret(suv, 3, w51, vfx51, aud51, 'local', 'alpha', { dt: 0.05 });
+    assert.ok(shot1 && shot1.turretId === 'hmg_127' && w51.projectiles.length >= 1, 'SUV HMG must spawn ballistic projectile');
+    assert.equal(w51.projectiles[w51.projectiles.length - 1].ignoreVehicleId, suv.id, 'Turret round must ignore shooter vehicle OBB');
+    w51.update(0.02, [], null, null, vs51, null);
+    assert.equal(suv.hp, suvStartHp, 'Firing mounted turret MUST NOT self-damage shooter vehicle');
+
+    // Verify M134 Gatling spin-up, overheat lock & cooling recovery!
+    const gat = vs51.getSeatTurret(heli, 2);
+    for (let s = 0; s < 15; s++) {
+      vs51.fireTurret(heli, 2, w51, vfx51, aud51, 'local', 'alpha', { dt: 0.03 });
+      vs51.updateTurrets(heli, 0.03);
+    }
+    assert.ok(gat.spin >= 0.82 && gat.shotsFired >= 1, `M134 Gatling must spool up and fire (spin=${gat.spin.toFixed(2)}, shots=${gat.shotsFired})`);
+    for (let s = 0; s < 110 && !gat.overheated; s++) {
+      gat.fireCd = 0;
+      vs51.fireTurret(heli, 2, w51, vfx51, aud51, 'local', 'alpha', { dt: 0.02 });
+    }
+    assert.equal(gat.overheated, true, 'Sustained Gatling fire must trigger thermal overheat lockout');
+    assert.ok(aud51.turretShotCount >= 10 && aud51.turretOverheatCount >= 1, 'Turret shot & overheat audio counters must increment');
+    assert.equal(vs51.fireTurret(heli, 2, w51, vfx51, aud51, 'local', 'alpha'), null, 'Overheated turret must reject fire until cooled');
+    for (let c = 0; c < 45; c++) vs51.updateTurrets(heli, 0.05);
+    assert.equal(gat.overheated, false, 'Turret overheat lock must recover cleanly after cooling');
+
+    // Gate-aware campus-to-outer-ring route + AI Chauffeur driving + arrival callback + AI turret gunner!
+    const dir51 = new BotAndHordeDirector(sc51, collider, w51, vfx51, aud51);
+    const campusPt = siteToWorld(123.5, 360.0, 0.12);
+    dir51.configureMode('hazard', 6, 'standard', campusPt);
+    const outerDest = new THREE.Vector3(-42, -0.4, 240); // Xinmin West Rd outside South Gate!
+    dir51.setNavWaypoint(outerDest, '新民西路商业街');
+    const routePts = dir51.getNavRoutePoints(campusPt, 'ground');
+    assert.equal(routePts.length, 4, `Campus-to-outer-ring route must insert 2 South Gate portal waypoints (got ${routePts.length})`);
+
+    // Short clear open-road chauffeur arrival test + AI turret gunner firing at hostile target
+    const testSuv = vs51.spawn('suv', new THREE.Vector3(-26, -0.4, 214), Math.PI * 0.5);
+    vs51.enterSeat(testSuv, 'local', 3);
+    const driverBot = dir51.ensureChauffeurInVehicle(testSuv, vs51, testSuv.pos);
+    assert.ok(driverBot && testSuv.seats[0] === driverBot.id, 'ensureChauffeurInVehicle must seat Alpha AI driver in Seat 0');
+    const nearDest = new THREE.Vector3(-48, -0.4, 214);
+    dir51.setNavWaypoint(nearDest, '新民西路近点');
+    let arrivedNav = null;
+    const localProxy51 = { id: 'local', team: 'alpha', pos: testSuv.pos.clone(), alive: true, crouch: false, downed: false, vehicle: testSuv };
+    const startDist = testSuv.pos.distanceTo(nearDest);
+    for (let step = 0; step < 90; step++) {
+      dir51.update(0.05, localProxy51, [], { onNavArrived: (n) => { arrivedNav = n; } }, null, vs51);
+      vs51.update(0.05, testSuv, null, localProxy51.pos, [localProxy51, ...dir51.bots], null, null);
+      if (arrivedNav) break;
+    }
+    assert.ok(arrivedNav && dir51.chauffeurArrivals >= 1, `AI Chauffeur must drive to navWaypoint and fire onNavArrived (startD=${startDist.toFixed(1)}, endD=${testSuv.pos.distanceTo(nearDest).toFixed(1)})`);
+
+    // AI Turret Gunner sitting in SUV Seat 3 tracks & fires at nearby Bravo bot
+    const gunnerSuv = vs51.spawn('suv', new THREE.Vector3(10, -0.4, 214), 0);
+    const alphaGunner = dir51.bots.find((b) => b.alive && b.team === 'alpha' && !b.vehicle);
+    const bravoTarget = dir51.bots.find((b) => b.alive && b.team === 'bravo');
+    if (alphaGunner && bravoTarget) {
+      vs51.enterSeat(gunnerSuv, alphaGunner.id, 3);
+      alphaGunner.vehicle = gunnerSuv;
+      alphaGunner.seatIdx = 3;
+      bravoTarget.pos.set(10, -0.4, 196);
+      const beforeShots = vs51.turretShotsFired;
+      for (let s = 0; s < 12; s++) {
+        dir51.update(0.05, { id: 'local', team: 'alpha', pos: gunnerSuv.pos.clone(), alive: true, vehicle: null }, [], {}, null, vs51);
+        vs51.updateTurrets(gunnerSuv, 0.05);
+      }
+      assert.ok(vs51.turretShotsFired > beforeShots, 'AI passenger in turret seat must aim and fire vehicle turret at visible enemies');
+    }
+  });
+
+  // 15. V5.1 Ergonomic 1P/3P Holding Dynamics + 4-Class Multi-Act Inspect + 3-Mode Pin-Pull Throw Choreography + 4-Throwable VFX
+  check('V5.1 1P/3P ergonomic holding + 4-class multi-act inspect + 3-mode pin-pull/throw choreography + 4-throwable shockwave/smoke/stun/thermite VFX', () => {
+    const sc52 = new THREE.Scene();
+    const cam52 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const vfx52 = new VFXPool(sc52);
+    const aud52 = new ProceduralAudio();
+    const w52 = new WeaponSystem(sc52, cam52, collider, vfx52, aud52, null);
+
+    // 15a. Organic 1P holding dynamics: idle breathing sway + sprint tactical cant + distinct grip modes
+    w52.equip('qbz191');
+    w52.drawTimer = 0;
+    w52.updateViewModel(0.05, true, false, false, 0, false, {});
+    const idleY1 = w52.viewModelPivot.position.y;
+    for (let i = 0; i < 12; i++) w52.updateViewModel(0.05, true, false, false, 0, false, {});
+    const idleY2 = w52.viewModelPivot.position.y;
+    assert.ok(Math.abs(idleY2 - idleY1) > 1e-4, 'Idle weapon holding must exhibit subtle organic respiratory micro-motion');
+
+    for (let i = 0; i < 14; i++) w52.updateViewModel(0.05, true, false, true, 6.2, false, { sprinting: true, strafeVel: 3.0 });
+    assert.ok(w52.sprintBlend > 0.5 && w52.viewModelPivot.rotation.y > 0.20, `Sprinting must smoothly cant rifle into tactical carry (sprintBlend=${w52.sprintBlend.toFixed(2)}, ry=${w52.viewModelPivot.rotation.y.toFixed(2)})`);
+
+    // 15b. 4-Class Choreographed Multi-Act Weapon Inspect
+    w52.startInspect();
+    assert.ok(aud52.inspectFoleyCount >= 1, 'Starting inspect must trigger cloth/spin foley');
+    w52.setInspectPreviewProgress(0.20);
+    w52.updateViewModel(0.016, true, false, false, 0, false, {});
+    const ryAct1 = w52.viewModelPivot.rotation.y;
+    w52.setInspectPreviewProgress(0.58);
+    w52.updateViewModel(0.016, true, false, false, 0, false, {});
+    const ryAct2 = w52.viewModelPivot.rotation.y;
+    assert.ok(ryAct1 > 0.35 && ryAct2 < -0.20, `Rifle 3-act inspect must sweep both sides (+ry Act1=${ryAct1.toFixed(2)} -> -ry Act2=${ryAct2.toFixed(2)})`);
+
+    // Pistol QSZ-92G chamber press-check inspect!
+    w52.equip('qsz92');
+    w52.drawTimer = 0;
+    w52.setInspectPreviewProgress(0.58);
+    w52.updateViewModel(0.016, true, false, false, 0, false, {});
+    assert.ok(w52.viewMesh.userData.bolt.position.z > 0.012, `QSZ-92G Act 2 inspect must retract silver slide for chamber press-check (z=${w52.viewMesh.userData.bolt.position.z.toFixed(4)})`);
+
+    // Karambit centered ring spin inspect!
+    w52.equip('karambit');
+    w52.drawTimer = 0;
+    assert.equal(w52.viewMesh.userData.gripMode, 'karambit', 'Karambit must use dedicated CQB parry/ring grip mode');
+    w52.setInspectPreviewProgress(0.22);
+    w52.updateViewModel(0.016, true, false, false, 0, false, {});
+    assert.ok(w52.viewMesh.userData.knifePivot.rotation.x > 4.0, 'Karambit Act 1 inspect must whip-spin around index retention ring');
+
+    // Throwable ordnance palm-toss inspect + articulated pinRing/spoon!
+    w52.equip('throwable');
+    w52.drawTimer = 0;
+    assert.equal(w52.viewMesh.userData.gripMode, 'grenade', 'Throwable must use dedicated ordnance pin-ready grip mode');
+    assert.ok(w52.viewMesh.userData.nadeMesh?.userData?.pinRing && w52.viewMesh.userData.nadeMesh?.userData?.spoon, '3D grenade must expose articulated pinRing & spoon');
+    const restNadeY = w52.viewMesh.userData.nadeRestPos.y;
+    w52.setInspectPreviewProgress(0.60);
+    w52.updateViewModel(0.016, true, false, false, 0, false, {});
+    assert.ok(w52.viewMesh.userData.nadeMesh.position.y > restNadeY + 0.04, 'Throwable inspect must perform mid-air palm toss');
+
+    // 15c. 3-Mode Grenade Pin-Pull Wind-Up & Whip-Release Animation
+    w52.setInspectPreviewProgress(-1);
+    w52.setThrowPrepare(true, 'high');
+    assert.ok(aud52.grenadePinCount >= 1, 'Holding grenade must play brass pin-pull audio');
+    for (let i = 0; i < 16; i++) w52.updateViewModel(0.03, true, false, false, 0, false, {});
+    const highY = w52.viewModelPivot.position.y;
+    const highRx = w52.viewModelPivot.rotation.x;
+    w52.setThrowPrepare(true, 'low');
+    for (let i = 0; i < 16; i++) w52.updateViewModel(0.03, true, false, false, 0, false, {});
+    const lowY = w52.viewModelPivot.position.y;
+    const lowRx = w52.viewModelPivot.rotation.x;
+    assert.ok(highY > lowY + 0.08 && highRx > lowRx + 0.35, `High overhand vs low underhand throw stance must differ distinctly (highY=${highY.toFixed(3)}, lowY=${lowY.toFixed(3)})`);
+
+    const gOrigin = siteToWorld(123.5, 362.0, 1.5);
+    const gThrown = w52.throwGrenade(gOrigin, new THREE.Vector3(0, -0.35, -1).normalize(), 'local', 'alpha', 1.0);
+    assert.ok(gThrown && w52.throwAnimTimer > 0.3, 'throwGrenade must trigger 1P whip-release follow-through animation');
+    assert.equal(gThrown.mesh.userData.pinRing.visible, false, 'Thrown world grenade must have safety pin removed');
+    assert.equal(gThrown.mesh.userData.spoon.visible, false, 'Thrown world grenade must have striker spoon ejected');
+    assert.ok(vfx52.shellItems.length >= 1, 'Throwing grenade must eject physical metallic striker spoon casing');
+
+    // 15d. Upgraded 4-Throwable Effects: Bounce Audio + Frag Shockwaves/Scorch/Shrapnel + Smoke Hiss/Venting + Stun Flash + Thermite Lava Ring
+    for (let s = 0; s < 55; s++) {
+      w52.update(0.05, [], null, null, null, null);
+      vfx52.update(0.05, collider, aud52);
+    }
+    assert.ok(aud52.grenadeBounceCount >= 1, 'Bouncing frag grenade off ground/wall must trigger metallic bounce audio');
+    assert.ok(vfx52.decalItems.length >= 1, 'Frag detonation must stamp persistent ground scorch crater decal');
+
+    // Direct VFX tests for all 4 throwable detonation bursts
+    vfx52.spawnExplosion(gOrigin, 8.0);
+    assert.ok(vfx52.shockwaveItems.length >= 2 && vfx52.tracerItems.length >= 16, 'Frag explosion must spawn spherical + ground shockwaves and 16 shrapnel tracers');
+    vfx52.spawnStunFlash(gOrigin, 11.5);
+    assert.ok(vfx52.shockwaveItems.length >= 4, 'Stun flashbang must spawn dazzling flash sphere & acoustic concussion ring');
+    w52.cycleThrowable(1); // smoke
+    const gSmoke = w52.throwGrenade(gOrigin, new THREE.Vector3(0, -0.2, -1).normalize(), 'local', 'alpha', 0.52);
+    gSmoke.fuse = 0.02;
+    w52.update(0.05, [], null, null, null, null);
+    assert.ok(aud52.smokeHissCount >= 1 && w52.smokeVents.length >= 1, 'Smoke detonation must trigger pressurized hiss audio & active 2.4s venting canister');
+    assert.equal(vfx52.isLineBlockedBySmoke(gOrigin.clone().add(new THREE.Vector3(-4, 1.2, 0)), gOrigin.clone().add(new THREE.Vector3(4, 1.2, 0))), true, 'Volumetric smoke plume must block AI sightline');
+
+    const mainSrc51 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(!/\.shadowBlur\s*=/.test(mainSrc51), 'main.js must remain 100% shadowBlur-free in V5.1');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.1 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

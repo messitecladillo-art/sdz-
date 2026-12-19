@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TACTICAL_STOPS, siteToWorld, WATER_Y } from '../../engine/CampusCoords.js';
+import { TACTICAL_STOPS, siteToWorld, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, isInWaterXZ, isInLianLakeXZ } from '../../engine/CampusCoords.js';
 import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
 
 const _toTarget = new THREE.Vector3();
@@ -79,6 +79,10 @@ export class BotAndHordeDirector {
 
     // Acoustic Sound-Wave Compass events [{ x, z, kind: 'fire'|'step'|'extract', life }]
     this.soundEvents = [];
+
+    // V5.1 Right-Click Tactical Map Waypoint & Gate-Aware GTA5 AI Chauffeur Autopilot
+    this.navWaypoint = null;
+    this.chauffeurArrivals = 0;
 
     // Sandbox
     this.wantedLevel = 0;
@@ -610,6 +614,121 @@ export class BotAndHordeDirector {
     return bot;
   }
 
+  setNavWaypoint(worldPos, label = '战术导航点') {
+    if (!worldPos) {
+      this.navWaypoint = null;
+      return null;
+    }
+    const p = worldPos.isVector3 ? worldPos.clone() : new THREE.Vector3(worldPos.x || 0, worldPos.y || 0, worldPos.z || 0);
+    this.navWaypoint = { pos: p, label: String(label || '战术导航点'), active: true };
+    return this.navWaypoint;
+  }
+
+  clearNavWaypoint() {
+    this.navWaypoint = null;
+  }
+
+  isInsideCampusWalls(wx, wz) {
+    return wx > -118 && wx < 152 && wz > -154 && wz < 158;
+  }
+
+  getNavRoutePoints(fromPos, domain = 'ground') {
+    if (!this.navWaypoint?.active || !fromPos) return [];
+    const start = fromPos.isVector3 ? fromPos.clone() : new THREE.Vector3(fromPos.x || 0, fromPos.y || 0, fromPos.z || 0);
+    const dest = this.navWaypoint.pos.clone();
+    if (domain !== 'ground') return [start, dest];
+
+    const startIn = this.isInsideCampusWalls(start.x, start.z);
+    const destIn = this.isInsideCampusWalls(dest.x, dest.z);
+    if (startIn === destIn) return [start, dest];
+
+    // Pick South Gate (Xinmin West Rd) or North Gate (North Ring Ave) portal for clean campus exit/entry!
+    const useSouth = destIn ? (start.z >= 0) : (dest.z >= 0);
+    const gateInner = useSouth ? siteToWorld(123.5, 360.0, 0.1) : siteToWorld(143.5, 68.0, 0.1);
+    const gateOuter = useSouth ? new THREE.Vector3(-26.5, -0.4, 212.0) : new THREE.Vector3(-6.5, -0.4, -248.0);
+    return startIn ? [start, gateInner, gateOuter, dest] : [start, gateOuter, gateInner, dest];
+  }
+
+  resolveChauffeurTarget(v) {
+    if (!this.navWaypoint?.active || !v) return null;
+    const dest = this.navWaypoint.pos;
+    if (v.domain === 'water') {
+      const b = isInLianLakeXZ(v.pos.x, v.pos.z) ? LIAN_LAKE_BOUNDS : POND_BOUNDS;
+      return new THREE.Vector3(
+        THREE.MathUtils.clamp(dest.x, b.minX + 8, b.maxX - 8),
+        WATER_Y,
+        THREE.MathUtils.clamp(dest.z, b.minZ + 8, b.maxZ - 8)
+      );
+    }
+    if (v.domain === 'air' || v.domain === 'space') {
+      const hd = Math.hypot(dest.x - v.pos.x, dest.z - v.pos.z);
+      const cruiseY = hd > 22 ? Math.max(38, (dest.y || 0) + 34) : Math.max(2.0, (dest.y || 0) + 2.2);
+      return new THREE.Vector3(dest.x, cruiseY, dest.z);
+    }
+    const pts = this.getNavRoutePoints(v.pos, 'ground');
+    if (pts.length <= 2) return dest.clone();
+    // pts = [v.pos, gateA, gateB, dest]
+    const gateA = pts[1];
+    const gateB = pts[2];
+    if (Math.hypot(gateA.x - v.pos.x, gateA.z - v.pos.z) > 13.5) {
+      // Only route to gateA if we haven't already passed closer to gateB than gateA is
+      if (Math.hypot(gateB.x - v.pos.x, gateB.z - v.pos.z) > Math.hypot(gateB.x - gateA.x, gateB.z - gateA.z) - 4) {
+        return gateA;
+      }
+    }
+    if (Math.hypot(gateB.x - v.pos.x, gateB.z - v.pos.z) > 15.5) {
+      return gateB;
+    }
+    return dest.clone();
+  }
+
+  ensureChauffeurInVehicle(vehicle, vehiclesSys, anchorPos = null) {
+    if (!vehicle || !vehiclesSys) return null;
+    if (vehicle.seats[0] && String(vehicle.seats[0]).startsWith('bot_')) {
+      return this.bots.find((b) => b.id === vehicle.seats[0] && b.alive) || null;
+    }
+    // Check if an AI squadmate is already riding in another seat and promote to Seat 0
+    for (let s = 1; s < vehicle.seats.length; s++) {
+      const occ = vehicle.seats[s];
+      if (occ && String(occ).startsWith('bot_')) {
+        const bot = this.bots.find((b) => b.id === occ && b.alive);
+        if (bot) {
+          if (!vehicle.seats[0]) {
+            vehiclesSys.switchSeat(vehicle, bot.id, 0);
+            bot.seatIdx = 0;
+          }
+          return bot;
+        }
+      }
+    }
+    // Board nearby Alpha teammates within 260m
+    const boarded = this.boardFriendlySquadmates(vehicle, vehiclesSys, anchorPos || vehicle.pos, 260);
+    if (boarded.length > 0) {
+      const bot = boarded[0];
+      if (!vehicle.seats[0]) {
+        vehiclesSys.switchSeat(vehicle, bot.id, 0);
+        bot.seatIdx = 0;
+      }
+      return bot;
+    }
+    // Solo fallback (e.g. optBots=0): deploy 1 dedicated Alpha tactical chauffeur so AI autopilot ALWAYS works!
+    const driverBot = this._spawnBot({
+      team: 'alpha',
+      role: 'operator',
+      operatorId: 'student',
+      name: 'Alpha-代驾员',
+      customPos: vehicle.pos.clone(),
+    });
+    const assigned = vehiclesSys.enterSeat(vehicle, driverBot.id, vehicle.seats[0] ? -1 : 0);
+    if (assigned >= 0) {
+      driverBot.vehicle = vehicle;
+      driverBot.seatIdx = assigned;
+      driverBot.crouch = false;
+      driverBot.grounded = false;
+    }
+    return driverBot;
+  }
+
   boardFriendlySquadmates(vehicle, vehiclesSys, anchorPos = null, maxDist = 48) {
     if (!vehicle || !vehiclesSys || this.mode === 'pubg') return [];
     const refPos = anchorPos || vehicle.pos;
@@ -1020,80 +1139,195 @@ export class BotAndHordeDirector {
             });
           }
 
-          // AI Chauffeur mode when this bot sits in Seat 0 while player rides shotgun!
+          // V5.1 Gate-Aware GTA5 AI Chauffeur Autopilot + 7-Ray Fan Obstacle Avoidance & Arrival Braking!
           if (liveSeat === 0) {
-            const wp = this.waypoints[b.targetWp % this.waypoints.length]?.pos;
-            let fwd = 0.58;
+            const hasNav = Boolean(this.navWaypoint?.active && (!localPlayer?.vehicle || v === localPlayer.vehicle));
+            const navTarget = hasNav ? this.resolveChauffeurTarget(v) : null;
+            const wp = navTarget || this.waypoints[b.targetWp % this.waypoints.length]?.pos;
+
+            let fwd = 0.62;
+            let back = 0;
             let steerL = 0;
             let steerR = 0;
-            if (wp) {
+            let handbrake = false;
+            let up = 0;
+            let down = 0;
+
+            if (hasNav && this.navWaypoint?.pos) {
+              const distDest = Math.hypot(this.navWaypoint.pos.x - v.pos.x, this.navWaypoint.pos.z - v.pos.z);
+              if (distDest < 8.5) {
+                const arrivedNav = this.navWaypoint;
+                this.navWaypoint = null;
+                this.chauffeurArrivals = (this.chauffeurArrivals || 0) + 1;
+                fwd = 0;
+                handbrake = true;
+                v.aiDriveInput = {
+                  forward: 0, backward: 0, left: 0, right: 0,
+                  up: 0, down: (v.domain === 'air' || v.domain === 'space') && v.pos.y > 2.4 ? 0.45 : 0,
+                  yawLeft: 0, yawRight: 0, strafeLeft: 0, strafeRight: 0, boost: false, handbrake: true,
+                };
+                callbacks?.onNavArrived?.(arrivedNav);
+                continue;
+              }
+            }
+
+            // Reverse-unstuck recovery pulse when ground vehicle stalls against a fence or curb
+            if (v._aiReverseTimer > 0) {
+              v._aiReverseTimer = Math.max(0, v._aiReverseTimer - dt);
+              fwd = 0;
+              back = 0.78;
+              steerL = v._aiReverseDir > 0 ? 0.85 : 0;
+              steerR = v._aiReverseDir <= 0 ? 0.85 : 0;
+            } else if (wp) {
               const dx = wp.x - v.pos.x;
               const dz = wp.z - v.pos.z;
-              if (Math.hypot(dx, dz) < 12) {
+              const distWp = Math.hypot(dx, dz);
+              if (!hasNav && distWp < 12) {
                 b.targetWp = (b.targetWp + 1) % this.waypoints.length;
               }
-              const desiredYaw = Math.atan2(-dx, -dz);
+              let desiredYaw = Math.atan2(-dx, -dz);
+
+              // 7-Ray Fan Obstacle & Water Avoidance for ground/water vehicles
+              if (this.collider && (v.domain === 'ground' || v.domain === 'water')) {
+                const fanAngles = [0, 0.36, -0.36, 0.78, -0.78, 1.24, -1.24];
+                const probeDist = 11.5;
+                let bestScore = -1e9;
+                let bestYaw = desiredYaw;
+                let centerClear = probeDist;
+                _muzzle.set(v.pos.x, v.pos.y + 0.95, v.pos.z);
+                for (let fi = 0; fi < fanAngles.length; fi++) {
+                  const testYaw = v.yaw + fanAngles[fi];
+                  const rfx = -Math.sin(testYaw), rfz = -Math.cos(testYaw);
+                  _aimTmp.set(rfx, 0, rfz);
+                  const hit = this.collider.raycastWorld(_muzzle, _aimTmp, probeDist, _losHit);
+                  let clear = hit ? hit.distance : probeDist;
+                  if (v.domain === 'ground') {
+                    if (isInWaterXZ(v.pos.x + rfx * 4.5, v.pos.z + rfz * 4.5)) clear = Math.min(clear, 3.2);
+                    else if (isInWaterXZ(v.pos.x + rfx * 9.0, v.pos.z + rfz * 9.0)) clear = Math.min(clear, 7.2);
+                  }
+                  if (fi === 0) centerClear = clear;
+                  let alignDiff = desiredYaw - testYaw;
+                  while (alignDiff > Math.PI) alignDiff -= Math.PI * 2;
+                  while (alignDiff < -Math.PI) alignDiff += Math.PI * 2;
+                  const score = (clear / probeDist) * 2.1 - Math.abs(alignDiff) * 0.85 - Math.abs(fanAngles[fi]) * 0.14;
+                  if (score > bestScore) {
+                    bestScore = score;
+                    bestYaw = testYaw;
+                  }
+                }
+                if (centerClear < 9.2) {
+                  desiredYaw = bestYaw;
+                }
+                if (centerClear < 3.6) {
+                  fwd = 0.18;
+                } else if (hasNav) {
+                  fwd = distWp < 18 ? THREE.MathUtils.clamp(distWp / 20, 0.34, 0.72) : 0.88;
+                }
+              } else if (hasNav) {
+                fwd = distWp < 20 ? THREE.MathUtils.clamp(distWp / 22, 0.32, 0.75) : 0.85;
+              }
+
               let diff = desiredYaw - v.yaw;
               while (diff > Math.PI) diff -= Math.PI * 2;
               while (diff < -Math.PI) diff += Math.PI * 2;
-              if (diff > 0.14) steerL = Math.min(1, diff * 1.4);
-              else if (diff < -0.14) steerR = Math.min(1, -diff * 1.4);
-              if (Math.abs(diff) > 1.2) fwd = 0.25;
-            }
-            // Obstacle avoidance raycast ahead for ground/water vehicles
-            if (this.collider && (v.domain === 'ground' || v.domain === 'water')) {
-              const vfx = -Math.sin(v.yaw), vfz = -Math.cos(v.yaw);
-              _muzzle.set(v.pos.x, v.pos.y + 1.0, v.pos.z);
-              _aimTmp.set(vfx, 0, vfz);
-              const ahead = this.collider.raycastWorld(_muzzle, _aimTmp, 9.0, _losHit);
-              if (ahead) {
-                fwd = ahead.distance < 4.5 ? 0 : 0.2;
-                steerL = 0.9;
-                steerR = 0;
+              if (diff > 0.10) steerL = Math.min(1, diff * 1.55);
+              else if (diff < -0.10) steerR = Math.min(1, -diff * 1.55);
+              if (Math.abs(diff) > 1.15) fwd = Math.min(fwd, 0.32);
+
+              // Track stall & trigger 0.58s reverse-unstuck if ground vehicle blocked
+              if (v.domain === 'ground' && fwd > 0.22) {
+                if (!v._aiAnchorPos) v._aiAnchorPos = v.pos.clone();
+                v._aiStuckAcc = (v._aiStuckAcc || 0) + dt;
+                if (v._aiStuckAcc >= 0.65) {
+                  if (v.pos.distanceTo(v._aiAnchorPos) < 0.35) {
+                    v._aiReverseTimer = 0.58;
+                    v._aiReverseDir = diff >= 0 ? -1 : 1;
+                  }
+                  v._aiStuckAcc = 0;
+                  v._aiAnchorPos.copy(v.pos);
+                }
+              }
+
+              if (v.domain === 'air' || v.domain === 'space') {
+                const targetY = hasNav ? (wp.y || 38) : 30;
+                if (v.pos.y < targetY - 2.5) up = 0.62;
+                else if (v.pos.y > targetY + 3.5) down = 0.42;
               }
             }
+
             v.aiDriveInput = {
               forward: fwd,
-              backward: 0,
+              backward: back,
               left: steerL,
               right: steerR,
-              up: (v.domain === 'air' || v.domain === 'space') && v.pos.y < 24 ? 0.55 : 0,
-              down: (v.domain === 'air' || v.domain === 'space') && v.pos.y > 42 ? 0.35 : 0,
+              up,
+              down,
               yawLeft: 0,
               yawRight: 0,
               strafeLeft: 0,
               strafeRight: 0,
-              boost: false,
-              handbrake: false,
+              boost: Boolean(hasNav && fwd > 0.75 && Math.abs(steerL - steerR) < 0.25),
+              handbrake,
             };
           } else {
-            // Passenger Drive-By Fire Support from moving vehicle!
-            b.fireCd -= dt;
-            if (b.fireCd <= 0 && b.stunTimer <= 0) {
-              let tgt = null;
-              let bestD = 66;
+            // Passenger Drive-By & V5.1 Mounted Heavy Turret / Gatling Fire Support!
+            const seatTurret = vehiclesSys.getSeatTurret?.(v, liveSeat) || null;
+            let tgt = null;
+            let bestD = seatTurret ? 95 : 66;
+            if (b.stunTimer <= 0) {
               for (let j = 0; j < allTargets.length; j++) {
                 const t = allTargets[j];
                 if (!t.alive || t.id === b.id || (b.team === t.team && b.team !== 'ffa')) continue;
                 const d = b.pos.distanceTo(t.pos);
                 if (d < bestD) { bestD = d; tgt = t; }
               }
+            }
+
+            if (seatTurret) {
               if (tgt) {
-                _muzzle.set(pose.eye.x, pose.eye.y - 0.12, pose.eye.z);
-                _aimTmp.set(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z).sub(_muzzle);
-                const d3 = _aimTmp.length();
-                _aimTmp.divideScalar(Math.max(0.01, d3));
-                const occl = this.collider.raycastWorld(_muzzle, _aimTmp, d3 - 0.6, _losHit);
+                const tPose = vehiclesSys.getTurretCameraPose(v, liveSeat, false);
+                const tOrig = tPose ? tPose.muzzle : pose.eye;
+                _aimTmp.set(tgt.pos.x, tgt.pos.y + 1.12, tgt.pos.z).sub(tOrig);
+                const d3 = Math.max(0.01, _aimTmp.length());
+                _aimTmp.divideScalar(d3);
+                const aimYaw = Math.atan2(-_aimTmp.x, -_aimTmp.z);
+                const aimPitch = Math.asin(THREE.MathUtils.clamp(_aimTmp.y, -0.95, 0.95));
+                vehiclesSys.aimTurretWorld(v, liveSeat, aimYaw, aimPitch, dt);
+                const occl = this.collider.raycastWorld(tOrig, _aimTmp, Math.max(0.5, d3 - 0.8), _losHit);
                 if (!occl) {
-                  _aimTmp.x += (Math.random() - 0.5) * cfg.acc * 1.15;
-                  _aimTmp.y += (Math.random() - 0.5) * cfg.acc * 1.15;
-                  _aimTmp.z += (Math.random() - 0.5) * cfg.acc * 1.15;
-                  this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, _aimTmp, localPlayer.pos);
-                  b.avatar?.triggerFireKick?.();
-                  this.emitSound(_muzzle, 'fire');
+                  const res = vehiclesSys.fireTurret(v, liveSeat, this.weaponSys, this.vfx, this.audio, b.id, b.team, {
+                    overrideDir: _aimTmp,
+                    listenerDist: Math.sqrt(d2v),
+                    dt,
+                  });
+                  if (res && !res.spooling) {
+                    b.avatar?.triggerFireKick?.();
+                    this.emitSound(res.origin, 'fire');
+                  }
                 }
+              } else {
+                vehiclesSys.aimTurretWorld(v, liveSeat, v.yaw + (seatTurret.rig.defaultYaw || 0), 0.02, dt);
               }
-              b.fireCd = cfg.react * (0.85 + Math.random() * 0.65);
+            } else {
+              b.fireCd -= dt;
+              if (b.fireCd <= 0 && b.stunTimer <= 0) {
+                if (tgt) {
+                  _muzzle.set(pose.eye.x, pose.eye.y - 0.12, pose.eye.z);
+                  _aimTmp.set(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z).sub(_muzzle);
+                  const d3 = _aimTmp.length();
+                  _aimTmp.divideScalar(Math.max(0.01, d3));
+                  const occl = this.collider.raycastWorld(_muzzle, _aimTmp, d3 - 0.6, _losHit);
+                  if (!occl) {
+                    _aimTmp.x += (Math.random() - 0.5) * cfg.acc * 1.15;
+                    _aimTmp.y += (Math.random() - 0.5) * cfg.acc * 1.15;
+                    _aimTmp.z += (Math.random() - 0.5) * cfg.acc * 1.15;
+                    this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, _aimTmp, localPlayer.pos, v.id);
+                    b.avatar?.triggerFireKick?.();
+                    this.emitSound(_muzzle, 'fire');
+                  }
+                }
+                b.fireCd = cfg.react * (0.85 + Math.random() * 0.65);
+              }
             }
           }
           continue;

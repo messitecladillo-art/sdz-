@@ -6,11 +6,119 @@ import {
 } from '../../engine/CampusCoords.js';
 
 /**
- * SDZGTA V5.0 陆、水、空、天 四域全图 1.4km 精雕镂空座舱 + 多座载人载具系统：
- * - 六大载具全量升级为 42~68 部件精雕 PBR 镂空真座舱（按材质合批保持低 Draw Call）
- * - 100% 保留载具实模 1P 渲染（v.group.visible = true），全车机鼻/舱盖严格避让 ±18°×[-8°,+15°] 视线零遮挡
- * - 支持 2~4 物理座位、AI 队友自动登车/乘员射击/代驾、玩家 F1-F4 / C 换座开火与多人联机同乘同步
+ * SDZGTA V5.1 陆、水、空、天 四域全图 1.4km 精雕镂空座舱 + 多座载人 + 车载 1P 重机枪/六管加特林武器站系统：
+ * - 六大载具全量精雕 PBR 镂空真座舱（按材质合批保持低 Draw Call）
+ * - 100% 保留载具实模 1P 渲染（v.group.visible = true），全车机鼻/舱盖与车载武器站严格避让 ±18°×[-8°,+15°] 主驾零遮挡
+ * - 5 类 1P 车载武器站：12.7mm 车顶重机枪 / 舰艉双联重机枪 / M134 六管加特林(1800 RPM) / 25mm 遥控链炮 / 30mm 轨道电磁炮
  */
+export const TURRET_SPECS = {
+  hmg_127: {
+    id: 'hmg_127',
+    weaponId: 'turret_hmg_127',
+    name: 'QJZ-89 · 12.7mm 车载重机枪',
+    caliber: '12.7×108mm 车顶重机枪',
+    rpm: 520,
+    damage: 46,
+    spread: 0.0055,
+    adsSpread: 0.0022,
+    muzzleVel: 890,
+    heatPerShot: 0.036,
+    coolRate: 0.28,
+    overheatCoolRate: 0.44,
+    spinUpSec: 0,
+    rotary: false,
+    twin: false,
+    splashRadius: 0,
+    splashDmg: 0,
+    pitchKick: 0.0085,
+    adsFov: 48,
+  },
+  twin_hmg: {
+    id: 'twin_hmg',
+    weaponId: 'turret_twin_hmg',
+    name: '舰艉双联 12.7mm 重机枪',
+    caliber: '双联 12.7mm 水上火力站',
+    rpm: 660,
+    damage: 40,
+    spread: 0.0065,
+    adsSpread: 0.0028,
+    muzzleVel: 870,
+    heatPerShot: 0.030,
+    coolRate: 0.30,
+    overheatCoolRate: 0.45,
+    spinUpSec: 0,
+    rotary: false,
+    twin: true,
+    splashRadius: 0,
+    splashDmg: 0,
+    pitchKick: 0.0075,
+    adsFov: 50,
+  },
+  m134_gatling: {
+    id: 'm134_gatling',
+    weaponId: 'turret_m134_gatling',
+    name: 'M134 · 7.62mm 六管加特林',
+    caliber: '7.62×51mm · 1800 RPM 旋管火神',
+    rpm: 1800,
+    damage: 24,
+    spread: 0.0095,
+    adsSpread: 0.0042,
+    muzzleVel: 860,
+    heatPerShot: 0.0125,
+    coolRate: 0.32,
+    overheatCoolRate: 0.48,
+    spinUpSec: 0.16,
+    rotary: true,
+    twin: false,
+    splashRadius: 0,
+    splashDmg: 0,
+    pitchKick: 0.0042,
+    adsFov: 52,
+  },
+  autocannon_25: {
+    id: 'autocannon_25',
+    weaponId: 'turret_autocannon_25',
+    name: '25mm 苍穹高爆遥控链炮',
+    caliber: '25×137mm 高爆微溅射链炮',
+    rpm: 400,
+    damage: 64,
+    spread: 0.0042,
+    adsSpread: 0.0018,
+    muzzleVel: 920,
+    heatPerShot: 0.048,
+    coolRate: 0.28,
+    overheatCoolRate: 0.42,
+    spinUpSec: 0,
+    rotary: false,
+    twin: false,
+    splashRadius: 2.3,
+    splashDmg: 28,
+    pitchKick: 0.010,
+    adsFov: 44,
+  },
+  orbital_cannon: {
+    id: 'orbital_cannon',
+    weaponId: 'turret_orbital_cannon',
+    name: '30mm 天梭轨道电磁脉冲炮',
+    caliber: '30mm 轨道高爆旋管炮',
+    rpm: 480,
+    damage: 78,
+    spread: 0.0036,
+    adsSpread: 0.0015,
+    muzzleVel: 980,
+    heatPerShot: 0.042,
+    coolRate: 0.32,
+    overheatCoolRate: 0.46,
+    spinUpSec: 0.10,
+    rotary: true,
+    twin: false,
+    splashRadius: 2.6,
+    splashDmg: 34,
+    pitchKick: 0.009,
+    adsFov: 42,
+  },
+};
+
 export const VEHICLE_SPECS = {
   suv: {
     domain: 'ground',
@@ -25,7 +133,7 @@ export const VEHICLE_SPECS = {
       { label: '主驾', role: 'driver', hip: [-0.46, 0.72, -0.06], eye: [-0.46, 1.54, -0.02], canShoot: false },
       { label: '副驾', role: 'passenger', hip: [0.46, 0.72, -0.06], eye: [0.46, 1.54, -0.02], canShoot: true },
       { label: '左后', role: 'passenger', hip: [-0.46, 0.74, 0.96], eye: [-0.46, 1.56, 1.00], canShoot: true },
-      { label: '右后', role: 'passenger', hip: [0.46, 0.74, 0.96], eye: [0.46, 1.56, 1.00], canShoot: true },
+      { label: '车顶重机枪', role: 'turret', turret: 'hmg_127', mount: [0.0, 2.08, 0.42], defaultYaw: 0, hip: [0.0, 1.38, 0.68], eye: [0.0, 2.34, 0.88], canShoot: true },
     ],
   },
   coupe: {
@@ -55,7 +163,7 @@ export const VEHICLE_SPECS = {
       { label: '舵手', role: 'driver', hip: [-0.30, 0.66, 0.28], eye: [-0.30, 1.54, 0.32], canShoot: false },
       { label: '副舵', role: 'passenger', hip: [0.34, 0.66, 0.28], eye: [0.34, 1.54, 0.32], canShoot: true },
       { label: '左舷', role: 'passenger', hip: [-0.48, 0.66, 1.42], eye: [-0.48, 1.50, 1.46], canShoot: true },
-      { label: '右舷', role: 'passenger', hip: [0.48, 0.66, 1.42], eye: [0.48, 1.50, 1.46], canShoot: true },
+      { label: '舰艉双联重机枪', role: 'turret', turret: 'twin_hmg', mount: [0.0, 1.50, 1.56], defaultYaw: 0, hip: [0.0, 0.82, 1.84], eye: [0.0, 1.78, 1.98], canShoot: true },
     ],
   },
   heli: {
@@ -70,8 +178,8 @@ export const VEHICLE_SPECS = {
     seats: [
       { label: '主飞', role: 'driver', hip: [-0.36, 0.90, -0.72], eye: [-0.36, 1.68, -0.78], canShoot: false },
       { label: '副飞', role: 'passenger', hip: [0.36, 0.90, -0.72], eye: [0.36, 1.68, -0.78], canShoot: true },
-      { label: '左舷射位', role: 'passenger', hip: [-1.14, 0.86, 0.12], eye: [-1.14, 1.64, 0.12], canShoot: true },
-      { label: '右舷射位', role: 'passenger', hip: [1.14, 0.86, 0.12], eye: [1.14, 1.64, 0.12], canShoot: true },
+      { label: '左舷六管加特林', role: 'turret', turret: 'm134_gatling', mount: [-1.22, 1.30, -0.14], defaultYaw: 0.82, hip: [-1.02, 0.86, 0.14], eye: [-1.18, 1.56, 0.24], canShoot: true },
+      { label: '右舷六管加特林', role: 'turret', turret: 'm134_gatling', mount: [1.22, 1.30, -0.14], defaultYaw: -0.82, hip: [1.02, 0.86, 0.14], eye: [1.18, 1.56, 0.24], canShoot: true },
     ],
   },
   vtol: {
@@ -85,7 +193,7 @@ export const VEHICLE_SPECS = {
     camHeight: 4.5,
     seats: [
       { label: '主飞', role: 'driver', hip: [0.0, 1.48, -2.55], eye: [0.0, 2.24, -2.62], canShoot: false },
-      { label: '武器官', role: 'passenger', hip: [0.0, 1.62, -1.25], eye: [0.0, 2.38, -1.32], canShoot: true },
+      { label: '25mm 遥控链炮', role: 'turret', turret: 'autocannon_25', mount: [0.0, 2.52, -1.35], defaultYaw: 0, hip: [0.0, 1.62, -1.25], eye: [0.0, 2.78, -0.92], canShoot: true },
     ],
   },
   shuttle: {
@@ -101,7 +209,7 @@ export const VEHICLE_SPECS = {
       { label: '指令长', role: 'driver', hip: [-0.52, 2.26, -3.55], eye: [-0.52, 3.04, -3.65], canShoot: false },
       { label: '副指令长', role: 'passenger', hip: [0.52, 2.26, -3.55], eye: [0.52, 3.04, -3.65], canShoot: true },
       { label: '左任务席', role: 'passenger', hip: [-0.58, 2.26, -2.25], eye: [-0.58, 3.04, -2.35], canShoot: true },
-      { label: '右任务席', role: 'passenger', hip: [0.58, 2.26, -2.25], eye: [0.58, 3.04, -2.35], canShoot: true },
+      { label: '30mm 轨道炮塔', role: 'turret', turret: 'orbital_cannon', mount: [0.0, 3.88, -1.96], defaultYaw: 0, hip: [0.0, 2.66, -1.65], eye: [0.0, 4.14, -1.50], canShoot: true },
     ],
   },
 };
@@ -139,7 +247,7 @@ function buildVehicleMesh(type) {
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.1 });
   const plumeMat = new THREE.MeshBasicMaterial({ color: 0x4ae8ff, transparent: true, opacity: 0.82 });
 
-  const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], hasHeadlight: false, headlightOffsetZ: 0 };
+  const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0 };
   const staticBuckets = new Map();
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -570,6 +678,162 @@ function buildVehicleMesh(type) {
     g.add(mesh);
   }
 
+  // V5.1 Articulated 1P Heavy Turret & 6-Barrel M134 Gatling Weapon Stations (3 merged sub-meshes per turret!)
+  const specDef = VEHICLE_SPECS[type];
+  if (specDef?.seats) {
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0xffd27a,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc99c4e, metalness: 0.82, roughness: 0.28 });
+    const buildMergedParts = (parts, mat) => {
+      const geos = [];
+      for (const [geo, pos, rot] of parts) {
+        const baked = geo.index ? geo.toNonIndexed() : geo;
+        _vPos.set(pos[0], pos[1], pos[2]);
+        _eul.set(rot ? rot[0] : 0, rot ? rot[1] : 0, rot ? rot[2] : 0, 'YXZ');
+        _q.setFromEuler(_eul);
+        _vScale.set(1, 1, 1);
+        _m.compose(_vPos, _q, _vScale);
+        baked.applyMatrix4(_m);
+        if (!baked.attributes.normal) baked.computeVertexNormals();
+        if (baked.attributes.uv) baked.deleteAttribute('uv');
+        geos.push(baked);
+        if (baked !== geo) geo.dispose();
+      }
+      const merged = mergeGeometries(geos, false);
+      for (const gg of geos) gg.dispose();
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+
+    specDef.seats.forEach((s, seatIdx) => {
+      if (!s.turret || !s.mount) return;
+      const tSpec = TURRET_SPECS[s.turret];
+      if (!tSpec) return;
+
+      const mountRoot = new THREE.Group();
+      mountRoot.position.set(s.mount[0], s.mount[1], s.mount[2]);
+      const yawPivot = new THREE.Group();
+      yawPivot.rotation.y = s.defaultYaw || 0;
+      const pitchPivot = new THREE.Group();
+      pitchPivot.position.set(0, 0.16, 0);
+      const recoilGroup = new THREE.Group();
+      const barrelGroup = new THREE.Group();
+
+      // 1. Turret Ring / Pintle Pedestal on yawPivot
+      const cradleParts = [
+        [new THREE.CylinderGeometry(0.30, 0.34, 0.08, 14), [0, -0.02, 0]],
+        [new THREE.CylinderGeometry(0.065, 0.075, 0.24, 10), [0, 0.09, 0]],
+        [new THREE.BoxGeometry(0.18, 0.06, 0.16), [0, 0.18, 0]],
+      ];
+      yawPivot.add(buildMergedParts(cradleParts, darkMat));
+
+      // 2. Receiver + Side Ammo Drum + Split Open-Sight Gun Shield + Rear Sight Cradle on recoilGroup
+      const bodyParts = [
+        // Heavy machined receiver & spade grip housing
+        [new THREE.BoxGeometry(0.17, 0.16, 0.56), [0, 0, 0.02]],
+        [new THREE.BoxGeometry(0.13, 0.12, 0.22), [0, -0.02, 0.34]], // Rear spade grip cradle
+        [new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8), [-0.095, -0.01, 0.42]], // Left spade grip
+        [new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8), [0.095, -0.01, 0.42]], // Right spade grip
+        // Side ammo drum / linked-belt feed box
+        [new THREE.BoxGeometry(0.15, 0.18, 0.24), [-0.18, -0.04, 0.06]],
+        [new THREE.BoxGeometry(0.09, 0.06, 0.16), [-0.11, 0.02, 0.06], [0, 0, -0.35]],
+        // Sleek low-profile armored cheek wings (panoramic battlefield peripheral view + crystal-clear 1P sightline!)
+        [new THREE.BoxGeometry(0.11, 0.17, 0.028), [-0.25, 0.02, -0.18], [0, 0.26, 0]],
+        [new THREE.BoxGeometry(0.11, 0.17, 0.028), [0.25, 0.02, -0.18], [0, -0.26, 0]],
+        // Compact anti-aircraft iron ring sight posts framing the barrel cleanly below the etched brass HUD reticle
+        [new THREE.BoxGeometry(0.014, 0.09, 0.014), [-0.068, 0.115, 0.08]],
+        [new THREE.BoxGeometry(0.014, 0.09, 0.014), [0.068, 0.115, 0.08]],
+        [new THREE.BoxGeometry(0.15, 0.014, 0.014), [0, 0.078, 0.08]],
+      ];
+      recoilGroup.add(buildMergedParts(bodyParts, darkMat));
+
+      // Brass ammo feed belt detail strip (visual craft in 1P!)
+      const beltMesh = buildMergedParts([
+        [new THREE.BoxGeometry(0.06, 0.024, 0.14), [-0.12, 0.055, 0.06], [0, 0, -0.22]],
+        [new THREE.BoxGeometry(0.14, 0.014, 0.014), [0, 0.158, 0.08]],
+      ], brassMat);
+      recoilGroup.add(beltMesh);
+
+      // 3. Articulated Barrel Cluster (6-Barrel Rotary Gatling / Twin HMG / Fluted Heavy Autocannon)
+      const barrelParts = [];
+      if (tSpec.rotary) {
+        const bLen = tSpec.id === 'orbital_cannon' ? 1.08 : 0.94;
+        const bRad = tSpec.id === 'orbital_cannon' ? 0.020 : 0.014;
+        const ringR = tSpec.id === 'orbital_cannon' ? 0.066 : 0.048;
+        for (let bi = 0; bi < 6; bi++) {
+          const ang = (bi / 6) * Math.PI * 2;
+          barrelParts.push([
+            new THREE.CylinderGeometry(bRad, bRad, bLen, 8),
+            [Math.cos(ang) * ringR, Math.sin(ang) * ringR, -0.24 - bLen * 0.5],
+            [Math.PI / 2, 0, 0],
+          ]);
+        }
+        // 3 rotary barrel clamp collars so barrel spin is unmistakably crisp in 1P!
+        for (const cz of [-0.42, -0.78, -0.22 - bLen * 0.92]) {
+          barrelParts.push([
+            new THREE.CylinderGeometry(ringR + bRad + 0.012, ringR + bRad + 0.012, 0.036, 12),
+            [0, 0, cz],
+            [Math.PI / 2, 0, 0],
+          ]);
+        }
+      } else if (tSpec.twin) {
+        for (const bx of [-0.072, 0.072]) {
+          barrelParts.push([new THREE.CylinderGeometry(0.024, 0.032, 0.98, 10), [bx, 0.01, -0.74], [Math.PI / 2, 0, 0]]);
+          barrelParts.push([new THREE.CylinderGeometry(0.038, 0.038, 0.28, 10), [bx, 0.01, -0.38], [Math.PI / 2, 0, 0]]);
+          barrelParts.push([new THREE.CylinderGeometry(0.036, 0.026, 0.12, 10), [bx, 0.01, -1.24], [Math.PI / 2, 0, 0]]);
+        }
+      } else {
+        const bLen = tSpec.id === 'autocannon_25' ? 1.08 : 1.02;
+        barrelParts.push([new THREE.CylinderGeometry(0.028, 0.038, bLen, 12), [0, 0.01, -0.24 - bLen * 0.5], [Math.PI / 2, 0, 0]]);
+        barrelParts.push([new THREE.CylinderGeometry(0.052, 0.052, 0.36, 12), [0, 0.01, -0.44], [Math.PI / 2, 0, 0]]);
+        barrelParts.push([new THREE.BoxGeometry(0.088, 0.068, 0.14), [0, 0.01, -0.24 - bLen], [0, 0, 0]]); // Slotted muzzle brake
+      }
+      barrelGroup.add(buildMergedParts(barrelParts, alloyMat));
+      recoilGroup.add(barrelGroup);
+
+      // Muzzle Star-Flame Mesh (scaled to 0 when idle -> 0 GPU cost when not firing)
+      const flameGroup = new THREE.Group();
+      const fCone1 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 6), flameMat);
+      fCone1.rotation.x = -Math.PI / 2;
+      fCone1.position.z = -0.18;
+      const fCross = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), flameMat);
+      fCross.rotation.z = Math.PI / 4;
+      flameGroup.add(fCone1, fCross);
+      flameGroup.position.set(0, 0.01, -1.28);
+      flameGroup.scale.setScalar(0);
+      recoilGroup.add(flameGroup);
+
+      pitchPivot.add(recoilGroup);
+      yawPivot.add(pitchPivot);
+      mountRoot.add(yawPivot);
+      g.add(mountRoot);
+
+      refs.turrets[seatIdx] = {
+        seatIdx,
+        turretId: s.turret,
+        mountRoot,
+        yawPivot,
+        pitchPivot,
+        recoilGroup,
+        barrelGroup,
+        flameGroup,
+        sightLocal: new THREE.Vector3(0, 0.272, 0.48),
+        sightAdsLocal: new THREE.Vector3(0, 0.232, 0.34),
+        muzzleLocal: new THREE.Vector3(0, 0.01, -1.30),
+        defaultYaw: s.defaultYaw || 0,
+      };
+    });
+  }
+
   return { group: g, refs };
 }
 
@@ -856,6 +1120,7 @@ export class VehicleSystem {
     this.airCollisionCount = 0;
     this.knockbackCount = 0;
     this.vehicleBulletHits = 0;
+    this.turretShotsFired = 0;
 
     // Single permanent shared headlight SpotLight (intensity=0 when off -> 0 shader recompiles, -80% SpotLight ALU!)
     this.sharedHeadlight = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.28, 0.55, 1.4);
@@ -1090,6 +1355,30 @@ export class VehicleSystem {
     group.rotation.y = yaw;
     this.scene.add(group);
 
+    const turrets = {};
+    if (refs.turrets) {
+      for (const [k, rig] of Object.entries(refs.turrets)) {
+        const sIdx = Number(k);
+        const tSpec = TURRET_SPECS[rig.turretId];
+        if (!tSpec) continue;
+        turrets[sIdx] = {
+          seatIdx: sIdx,
+          spec: tSpec,
+          rig,
+          yaw: rig.defaultYaw || 0,
+          pitch: 0,
+          heat: 0,
+          overheated: false,
+          spin: 0,
+          spooling: false,
+          fireCd: 0,
+          flashVis: 0,
+          recoilZ: 0,
+          shotsFired: 0,
+        };
+      }
+    }
+
     const v = {
       id: `veh_${this.nextId++}`,
       type,
@@ -1097,6 +1386,7 @@ export class VehicleSystem {
       spec,
       group,
       refs,
+      turrets,
       pos,
       vel: new THREE.Vector3(),
       yaw,
@@ -1125,6 +1415,174 @@ export class VehicleSystem {
     };
     this.vehicles.push(v);
     return v;
+  }
+
+  getSeatTurret(v, seatIdx) {
+    if (!v?.turrets || seatIdx < 0) return null;
+    return v.turrets[seatIdx] || null;
+  }
+
+  findFirstTurretSeat(v) {
+    if (!v?.spec?.seats) return -1;
+    return v.spec.seats.findIndex((s) => Boolean(s.turret));
+  }
+
+  aimTurretWorld(v, seatIdx, worldYaw, worldPitch, dt = 0.016) {
+    const st = this.getSeatTurret(v, seatIdx);
+    if (!st) return null;
+    const cp = Math.cos(worldPitch);
+    const wDir = _vRayDir.set(-Math.sin(worldYaw) * cp, Math.sin(worldPitch), -Math.cos(worldYaw) * cp).normalize();
+    const vehEul = new THREE.Euler(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
+    _vQuat.setFromEuler(vehEul);
+    _vInvQuat.copy(_vQuat).invert();
+    _vLocalDir.copy(wDir).applyQuaternion(_vInvQuat).normalize();
+
+    const targetYaw = Math.atan2(-_vLocalDir.x, -_vLocalDir.z);
+    const targetPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(_vLocalDir.y, -0.96, 0.96)), -0.68, 0.82);
+    const blend = dt > 0 ? Math.min(1, dt * 26) : 1;
+    let dy = targetYaw - st.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    st.yaw += dy * blend;
+    st.pitch = THREE.MathUtils.lerp(st.pitch, targetPitch, blend);
+    st.rig.yawPivot.rotation.y = st.yaw;
+    st.rig.pitchPivot.rotation.x = st.pitch;
+    v.group.position.copy(v.pos);
+    v.group.rotation.set(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
+    v.group.updateMatrixWorld(true);
+    return st;
+  }
+
+  getTurretCameraPose(v, seatIdx, isAds = false, out = null) {
+    const st = this.getSeatTurret(v, seatIdx);
+    if (!st) return null;
+    v.group.position.copy(v.pos);
+    v.group.rotation.set(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
+    v.group.updateMatrixWorld(true);
+    const res = out || { eye: new THREE.Vector3(), muzzle: new THREE.Vector3(), forward: new THREE.Vector3() };
+    res.eye.copy(isAds ? st.rig.sightAdsLocal : st.rig.sightLocal);
+    st.rig.pitchPivot.localToWorld(res.eye);
+    res.muzzle.copy(st.rig.muzzleLocal);
+    st.rig.recoilGroup.localToWorld(res.muzzle);
+    res.forward.set(0, 0, -1).applyQuaternion(st.rig.pitchPivot.getWorldQuaternion(_vQuat)).normalize();
+    return res;
+  }
+
+  fireTurret(v, seatIdx, weaponSys, vfx, audio, ownerId = 'local', team = 'alpha', opts = {}) {
+    const st = this.getSeatTurret(v, seatIdx);
+    if (!st || !weaponSys) return null;
+    const spec = st.spec;
+    st.spooling = true;
+    v._settledFrames = 0;
+
+    if (st.overheated) return null;
+    if (spec.spinUpSec > 0 && st.spin < 0.82) {
+      const stepDt = Math.max(0.016, opts.dt || 0.016);
+      st.spin = Math.min(1.0, st.spin + stepDt / spec.spinUpSec);
+      if (st.spin < 0.82) return { spooling: true, spin: st.spin, heat: st.heat };
+    }
+    if (st.fireCd > 0) return null;
+
+    v.group.position.copy(v.pos);
+    v.group.rotation.set(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
+    v.group.updateMatrixWorld(true);
+    const muzzle = st.rig.muzzleLocal.clone();
+    st.rig.recoilGroup.localToWorld(muzzle);
+
+    const aimDir = opts.overrideDir
+      ? opts.overrideDir.clone().normalize()
+      : new THREE.Vector3(0, 0, -1).applyQuaternion(st.rig.pitchPivot.getWorldQuaternion(_vQuat)).normalize();
+
+    const spr = opts.ads ? spec.adsSpread : spec.spread;
+    aimDir.x += (Math.random() - 0.5) * spr * 2;
+    aimDir.y += (Math.random() - 0.5) * spr * 2;
+    aimDir.z += (Math.random() - 0.5) * spr * 2;
+    aimDir.normalize();
+
+    weaponSys.projectiles.push({
+      ownerId,
+      team,
+      weaponId: spec.weaponId,
+      damage: spec.damage * (ownerId === 'local' ? 1.0 : team === 'alpha' ? 0.88 : 0.45),
+      headMult: 1.95,
+      gravity: 9.81 * 0.28,
+      pos: muzzle.clone(),
+      vel: aimDir.clone().multiplyScalar(spec.muzzleVel),
+      life: 2.3,
+      ignoreVehicleId: v.id,
+      splashRadius: spec.splashRadius || 0,
+      splashDmg: spec.splashDmg || 0,
+    });
+
+    st.fireCd = 60 / spec.rpm;
+    st.flashVis = 1.0;
+    st.recoilZ = spec.rotary ? 0.028 : 0.062;
+    st.shotsFired++;
+    this.turretShotsFired++;
+    st.heat = Math.min(1.0, st.heat + spec.heatPerShot);
+    if (st.heat >= 1.0) {
+      st.overheated = true;
+      audio?.playTurretOverheat?.();
+      vfx?.spawnImpact?.(muzzle, aimDir, 'concrete', 0.65);
+    }
+
+    vfx?.spawnMuzzleFlash?.(muzzle, aimDir);
+    if (!spec.rotary || (st.shotsFired % 2 === 0)) {
+      const right = new THREE.Vector3().crossVectors(aimDir, _vUp).normalize();
+      vfx?.spawnShellCasing?.(muzzle.clone().addScaledVector(aimDir, -0.82).addScaledVector(right, 0.18), right, 'akm', null, 'metal');
+    }
+    audio?.playTurretShot?.(spec.id, st.heat, opts.listenerDist || 0);
+
+    return {
+      weaponId: spec.weaponId,
+      turretId: spec.id,
+      origin: muzzle,
+      dir: aimDir,
+      pitchKick: spec.pitchKick,
+      heat: st.heat,
+      overheated: st.overheated,
+      shotsFired: st.shotsFired,
+    };
+  }
+
+  updateTurrets(v, dt) {
+    if (!v?.turrets) return false;
+    let anyActive = false;
+    for (const st of Object.values(v.turrets)) {
+      if (st.fireCd > 0) st.fireCd = Math.max(0, st.fireCd - dt);
+      if (st.spec.spinUpSec > 0) {
+        if (st.spooling) st.spin = Math.min(1.0, st.spin + dt / st.spec.spinUpSec);
+        else st.spin = Math.max(0, st.spin - dt * 1.45);
+        if (st.spin > 0.005) {
+          st.rig.barrelGroup.rotation.z += st.spin * 54 * dt;
+          anyActive = true;
+        }
+      }
+      if (st.heat > 0 && st.fireCd <= 0.02) {
+        const rate = st.overheated ? st.spec.overheatCoolRate : st.spec.coolRate;
+        st.heat = Math.max(0, st.heat - rate * dt);
+        if (st.overheated && st.heat <= 0.24) st.overheated = false;
+        anyActive = true;
+      }
+      if (st.flashVis > 0) {
+        st.flashVis = Math.max(0, st.flashVis - dt * 18);
+        const s = st.flashVis > 0.02 ? (0.72 + st.flashVis * 0.55) : 0;
+        st.rig.flameGroup.scale.setScalar(s);
+        st.rig.flameGroup.rotation.z = Math.random() * Math.PI * 2;
+        anyActive = true;
+      } else if (st.rig.flameGroup.scale.x > 0) {
+        st.rig.flameGroup.scale.setScalar(0);
+      }
+      if (st.recoilZ > 0.0005) {
+        st.recoilZ = THREE.MathUtils.lerp(st.recoilZ, 0, Math.min(1, dt * 22));
+        st.rig.recoilGroup.position.z = st.recoilZ;
+        anyActive = true;
+      } else if (st.rig.recoilGroup.position.z !== 0) {
+        st.rig.recoilGroup.position.z = 0;
+      }
+      st.spooling = false;
+    }
+    return anyActive;
   }
 
   findById(vehicleId) {
@@ -1302,6 +1760,7 @@ export class VehicleSystem {
         }
       }
       if (v.scrapeSparkCd > 0) v.scrapeSparkCd = Math.max(0, v.scrapeSparkCd - dt);
+      const turretsActive = this.updateTurrets(v, dt);
 
       if (isRemoteDriven) {
         v.remoteTarget.ttl = Math.max(0, v.remoteTarget.ttl - dt);
@@ -1346,7 +1805,7 @@ export class VehicleSystem {
         v._settledFrames = 0;
       }
 
-      if (v._settledFrames > 24) {
+      if (v._settledFrames > 24 && !turretsActive) {
         if (v.group.visible) {
           if (v.domain === 'water') {
             v.group.position.set(v.pos.x, WATER_Y + Math.sin(nowSec * 2.2 + v.pos.x * 0.25) * 0.065, v.pos.z);

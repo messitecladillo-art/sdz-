@@ -44,6 +44,7 @@ export class WeaponSystem {
     this.meleeCombo = 0;
     this.meleeHeavy = false;
     this.thermiteZones = [];
+    this.smokeVents = [];
 
     this.fireCooldown = 0;
     this.reloading = false;
@@ -71,15 +72,27 @@ export class WeaponSystem {
     this.sprayResetTimer = 0;
     this._qaReloadProgress = -1;
     this._qaBoltProgress = -1;
+    this._qaInspectProgress = -1;
 
-    // CS:GO 1P Viewmodel Rig + Dreamcore Features: Draw Animation, Look Sway, Jump Cushion, Laser (U), Inspect (F/I)
+    // CS:GO/CS2 1P Viewmodel Rig + Dreamcore Features: Draw Animation, Organic Idle Breath, Sprint Carry, Multi-Act Inspect (F/I), 3-Mode Pin-Pull Throw!
     this.laserEnabled = true;
     this.inspectTimer = 0;
     this.inspectDuration = 3.2;
+    this.inspectStage = 0;
     this.drawTimer = 0;
     this.drawDuration = 0.26;
     this.swayX = 0;
     this.swayY = 0;
+    this.idlePhase = 0;
+    this.sprintBlend = 0;
+    this.strafeRoll = 0;
+    this.throwCookActive = false;
+    this.throwCookMode = 'high';
+    this.throwCookBlend = 0;
+    this.throwPinPulled = false;
+    this.throwAnimTimer = 0;
+    this.throwAnimDuration = 0.38;
+    this.throwAnimMode = 'high';
     this.jumpOffset = 0;
     this.jumpVel = 0;
     this.walkPhase = 0;
@@ -127,7 +140,12 @@ export class WeaponSystem {
     this.reloadStage = 0;
     this.boltActionTimer = 0;
     this.inspectTimer = 0;
+    this.inspectStage = 0;
     this.meleeSwingTimer = 0;
+    this.throwCookActive = false;
+    this.throwCookBlend = 0;
+    this.throwPinPulled = false;
+    this.throwAnimTimer = 0;
     this.drawDuration = weaponId === 'qsz92' ? 0.15 : (weaponId === 'karambit' || weaponId === 'throwable') ? 0.18 : 0.26;
     this.drawTimer = this.drawDuration;
     this.sprayCount = 0;
@@ -226,7 +244,40 @@ export class WeaponSystem {
   startInspect() {
     if (this.reloading) return false;
     this.inspectTimer = this.inspectDuration;
+    this.inspectStage = 0;
+    this._qaInspectProgress = -1;
+    this.charmSwing = Math.min(0.70, this.charmSwing + 0.38);
+    this.audio?.playInspectFoley?.(this.activeId === 'karambit' ? 'spin' : 'cloth');
     return true;
+  }
+
+  setInspectPreviewProgress(prog = -1) {
+    this._qaInspectProgress = prog;
+    if (prog >= 0) {
+      this.inspectTimer = Math.max(0.05, this.inspectDuration * (1 - prog));
+      this.reloading = false;
+      this.boltActionTimer = 0;
+    } else {
+      this.inspectTimer = 0;
+    }
+  }
+
+  setThrowPrepare(active, mode = 'high') {
+    const on = Boolean(active);
+    if (on) {
+      if (!this.throwCookActive) {
+        this.inspectTimer = 0;
+        if (!this.throwPinPulled) {
+          this.throwPinPulled = true;
+          this.audio?.playGrenadePinPull?.();
+        }
+      }
+      this.throwCookActive = true;
+      this.throwCookMode = mode || 'high';
+    } else {
+      this.throwCookActive = false;
+      this.throwPinPulled = false;
+    }
   }
 
   equipSlot(slotNum) {
@@ -446,25 +497,40 @@ export class WeaponSystem {
     };
   }
 
-  spawnExternalShot(ownerId, team, weaponId, origin, dir, listenerPos) {
-    const def = WEAPON_DEFS[weaponId] || WEAPON_DEFS.qbz191;
+  spawnExternalShot(ownerId, team, weaponId, origin, dir, listenerPos, ignoreVehicleId = null) {
+    const TURRET_BALLISTICS = {
+      turret_hmg_127: { id: 'turret_hmg_127', damage: 46, headMult: 2.1, muzzleVel: 890, gravityScale: 0.35, splashRadius: 0, splashDmg: 0 },
+      turret_twin_hmg: { id: 'turret_twin_hmg', damage: 40, headMult: 2.0, muzzleVel: 870, gravityScale: 0.35, splashRadius: 0, splashDmg: 0 },
+      turret_m134_gatling: { id: 'turret_m134_gatling', damage: 24, headMult: 1.9, muzzleVel: 860, gravityScale: 0.32, splashRadius: 0, splashDmg: 0 },
+      turret_autocannon_25: { id: 'turret_autocannon_25', damage: 64, headMult: 1.8, muzzleVel: 920, gravityScale: 0.25, splashRadius: 2.3, splashDmg: 28 },
+      turret_orbital_cannon: { id: 'turret_orbital_cannon', damage: 78, headMult: 1.9, muzzleVel: 980, gravityScale: 0.12, splashRadius: 2.6, splashDmg: 34 },
+    };
+    const isTurret = Boolean(TURRET_BALLISTICS[weaponId]);
+    const def = TURRET_BALLISTICS[weaponId] || WEAPON_DEFS[weaponId] || WEAPON_DEFS.qbz191;
     const d = dir.clone().normalize();
     this.projectiles.push({
       ownerId,
       team,
       weaponId: def.id,
-      damage: def.damage * (team === 'alpha' ? 0.85 : 0.42),
+      damage: isTurret ? def.damage * (ownerId === 'local' ? 1.0 : team === 'alpha' ? 0.85 : 0.45) : def.damage * (team === 'alpha' ? 0.85 : 0.42),
       headMult: def.headMult,
       gravity: 9.81 * def.gravityScale,
       pos: origin.clone(),
-      vel: d.multiplyScalar(def.muzzleVel * 0.78),
-      life: 1.8,
+      vel: d.multiplyScalar(isTurret ? def.muzzleVel : def.muzzleVel * 0.78),
+      life: isTurret ? 2.2 : 1.8,
+      ignoreVehicleId: ignoreVehicleId || null,
+      splashRadius: def.splashRadius || 0,
+      splashDmg: def.splashDmg || 0,
     });
     this.vfx?.spawnMuzzleFlash(origin);
     if (listenerPos) {
       const dist = origin.distanceTo(listenerPos);
-      if (dist < 160) {
-        this.audio?.playGunshot(def.id, !!isInsideOpenZone(origin.x, origin.y, origin.z), dist);
+      if (dist < 185) {
+        if (isTurret) {
+          this.audio?.playTurretShot?.(weaponId.replace(/^turret_/, ''), 0, dist);
+        } else if (dist < 160) {
+          this.audio?.playGunshot(def.id, !!isInsideOpenZone(origin.x, origin.y, origin.z), dist);
+        }
       }
     }
   }
@@ -575,12 +641,36 @@ export class WeaponSystem {
     this.throwableCounts[def.id]--;
 
     const mesh = buildGrenade3DMesh(def, 1.15);
+    if (mesh.userData?.pinRing) mesh.userData.pinRing.visible = false;
+    if (mesh.userData?.spoon) mesh.userData.spoon.visible = false;
     mesh.position.copy(origin);
     this.scene.add(mesh);
 
+    // Trigger 3-mode 1P throwing whip animation + audio whoosh + flying metallic striker spoon!
+    this.throwAnimDuration = 0.38;
+    this.throwAnimTimer = this.throwAnimDuration;
+    this.throwAnimMode = speedScale < 0.64 ? 'low' : speedScale < 0.88 ? 'mid' : 'high';
+    this.throwCookActive = false;
+    this.throwCookBlend = 0;
+    this.throwPinPulled = false;
+    this.inspectTimer = 0;
+    this.audio?.playGrenadeThrowWhoosh?.(speedScale);
+    _right.crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    this.vfx?.spawnShellCasing?.(origin.clone().addScaledVector(_right, 0.14), _right, 'qsz92', null, 'metal');
+
     const vel = dir.clone().normalize().multiplyScalar(21.5 * speedScale);
     vel.y += 5.2 * (0.62 + 0.38 * speedScale);
-    const item = { def, ownerId, team, pos: origin.clone(), vel, fuse: def.fuse, mesh };
+    const item = {
+      def,
+      ownerId,
+      team,
+      pos: origin.clone(),
+      vel,
+      fuse: def.fuse,
+      mesh,
+      sparkAcc: 0,
+      spinRate: 7.5 + speedScale * 4.5,
+    };
     this.grenades.push(item);
     return item;
   }
@@ -674,6 +764,21 @@ export class WeaponSystem {
     }
     if (ud?.knifePivot) {
       ud.knifePivot.rotation.set(0, 0, 0);
+    }
+    if (ud?.nadeMesh) {
+      ud.nadeMesh.visible = true;
+      if (ud.nadeRestPos) ud.nadeMesh.position.copy(ud.nadeRestPos);
+      if (ud.nadeRestRot) ud.nadeMesh.rotation.copy(ud.nadeRestRot);
+      const nud = ud.nadeMesh.userData;
+      if (nud?.pinRing) {
+        nud.pinRing.visible = true;
+        if (nud.pinRestPos) nud.pinRing.position.copy(nud.pinRestPos);
+        if (nud.pinRestRot) nud.pinRing.rotation.copy(nud.pinRestRot);
+      }
+      if (nud?.spoon) {
+        nud.spoon.visible = true;
+        if (nud.spoonRestPos) nud.spoon.position.copy(nud.spoonRestPos);
+      }
     }
 
     if (ud?.charmPivot) {
@@ -796,6 +901,41 @@ export class WeaponSystem {
     let rx = THREE.MathUtils.lerp(0.012, 0.0, this.adsBlend) + this.kickZ * (isAds ? 1.05 : 2.1);
     let ry = THREE.MathUtils.lerp(0.055, 0.0, this.adsBlend);
     let rz = 0;
+
+    // V5.1 Organic 1P Weapon Holding Dynamics: Idle Respiratory Micro-Sway, Strafe Banking & Tactical Sprint Carry!
+    this.idlePhase += dt * 1.65;
+    const idleScale = (1 - this.adsBlend * 0.90) * (isMoving ? 0.40 : 1.0);
+    tx += Math.sin(this.idlePhase) * 0.0024 * idleScale;
+    ty += Math.cos(this.idlePhase * 2.0) * 0.0019 * idleScale;
+    rz += Math.sin(this.idlePhase) * 0.0045 * idleScale;
+
+    const wantSprint = Boolean(
+      opts.sprinting ?? (isMoving && speed > 4.2 && !isAds && !this.reloading && this.fireCooldown <= 0.02 && !this.throwCookActive && this.inspectTimer <= 0)
+    );
+    this.sprintBlend = THREE.MathUtils.lerp(this.sprintBlend, wantSprint ? 1 : 0, Math.min(1, dt * 9));
+    if (this.sprintBlend > 0.005) {
+      const sb = this.sprintBlend * (1 - this.adsBlend);
+      if (def.category === 'PISTOL' || def.category === 'MELEE' || def.category === 'THROWABLE') {
+        ty += 0.022 * sb;
+        rx += 0.20 * sb;
+        rz += 0.14 * sb;
+      } else {
+        tx -= 0.062 * sb;
+        ty -= 0.044 * sb;
+        tz += 0.032 * sb;
+        rx += 0.16 * sb;
+        ry += 0.42 * sb;
+        rz -= 0.24 * sb;
+      }
+    }
+
+    const strafeVel = opts.strafeVel || 0;
+    const targetRoll = THREE.MathUtils.clamp(-strafeVel * 0.014, -0.075, 0.075) + (opts.crouch && !isAds ? -0.042 : 0);
+    this.strafeRoll = THREE.MathUtils.lerp(this.strafeRoll, targetRoll, Math.min(1, dt * 10));
+    rz += this.strafeRoll * (1 - this.adsBlend * 0.85);
+
+    this.throwCookBlend = THREE.MathUtils.lerp(this.throwCookBlend, this.throwCookActive ? 1 : 0, Math.min(1, dt * 13));
+    if (this.throwAnimTimer > 0) this.throwAnimTimer = Math.max(0, this.throwAnimTimer - dt);
 
     // Subtle organic scoped breathing sway (calmed 85% while holding Shift breath!)
     if (isAds && !this.reloading && this.boltActionTimer <= 0) {
@@ -1040,31 +1180,201 @@ export class WeaponSystem {
         ry += dirSign * strike * 0.92;
         rz += dirSign * strike * 0.65;
       }
-    } else if (this.inspectTimer > 0 && !isAds) {
-      // 3.2s Cinematic Weapon Inspect (with iconic CS:GO Karambit finger-ring spin!)
-      this.inspectTimer = Math.max(0, this.inspectTimer - dt);
-      const p = 1 - this.inspectTimer / this.inspectDuration;
-      const env = Math.sin(p * Math.PI);
-      const twist = Math.sin(p * Math.PI * 2);
-      tx = THREE.MathUtils.lerp(tx, 0.035, env);
-      ty = THREE.MathUtils.lerp(ty, -0.095, env);
-      tz = THREE.MathUtils.lerp(tz, -0.37, env);
-      ry = env * 0.88 + twist * 0.14;
-      rz = env * -0.15 + twist * 0.12;
-      rx = env * 0.12;
-      if (ud?.knifePivot) {
-        ud.knifePivot.rotation.x = p * Math.PI * 6;
+    } else if (def.category === 'THROWABLE' && this.throwAnimTimer > 0) {
+      // V5.1 3-Mode 1P Whipping Throw Release & Fresh Grenade Belt Draw!
+      const p = 1 - this.throwAnimTimer / Math.max(0.05, this.throwAnimDuration);
+      const mode = this.throwAnimMode;
+      if (p < 0.42) {
+        const w = smooth(p / 0.42);
+        if (mode === 'low') {
+          tx = THREE.MathUtils.lerp(0.245, 0.095, w);
+          ty = THREE.MathUtils.lerp(-0.30, -0.085, w);
+          tz = THREE.MathUtils.lerp(-0.38, -0.57, w);
+          rx = THREE.MathUtils.lerp(-0.40, 0.48, w);
+          rz = THREE.MathUtils.lerp(0.30, 0.06, w);
+        } else if (mode === 'mid') {
+          tx = THREE.MathUtils.lerp(0.21, 0.075, w);
+          ty = THREE.MathUtils.lerp(-0.17, -0.19, w);
+          tz = THREE.MathUtils.lerp(-0.37, -0.58, w);
+          rx = THREE.MathUtils.lerp(0.18, -0.38, w);
+        } else {
+          tx = THREE.MathUtils.lerp(0.30, 0.045, w);
+          ty = THREE.MathUtils.lerp(-0.08, -0.25, w);
+          tz = THREE.MathUtils.lerp(-0.33, -0.60, w);
+          rx = THREE.MathUtils.lerp(0.44, -0.72, w);
+          ry = THREE.MathUtils.lerp(-0.26, 0.28, w);
+        }
+        if (ud?.nadeMesh && p > 0.14) ud.nadeMesh.visible = false;
+        if (ud?.leftHandGroup) ud.leftHandGroup.position.set(-0.05 * (1 - w), -0.04 * w, -0.08 * (1 - w));
+      } else if (p < 0.65) {
+        const k = smooth((p - 0.42) / 0.23);
+        tx = THREE.MathUtils.lerp(0.06, 0.22, k);
+        ty = THREE.MathUtils.lerp(-0.25, -0.36, k);
+        tz = THREE.MathUtils.lerp(-0.56, -0.44, k);
+        if (ud?.nadeMesh) ud.nadeMesh.visible = false;
+      } else {
+        const k = smooth((p - 0.65) / 0.35);
+        const hasMore = (this.throwableCounts[this.activeThrowable.id] || 0) > 0;
+        ty = THREE.MathUtils.lerp(-0.36, ty, k);
+        rx = THREE.MathUtils.lerp(-0.35, rx, k);
+        if (ud?.nadeMesh) ud.nadeMesh.visible = hasMore;
+      }
+    } else if (def.category === 'THROWABLE' && this.throwCookBlend > 0.01) {
+      // V5.1 3-Mode Pin-Pull + Left Sighting Lead Hand + High/Mid/Low Cocked Wind-Up!
+      const cb = smooth(this.throwCookBlend);
+      const mode = this.throwCookMode;
+      const nud = ud?.nadeMesh?.userData;
+      if (nud?.pinRing && nud.pinRestPos) {
+        nud.pinRing.position.set(nud.pinRestPos.x - cb * 0.095, nud.pinRestPos.y - cb * 0.024, nud.pinRestPos.z);
+        nud.pinRing.rotation.z = cb * 0.85;
+        nud.pinRing.visible = cb < 0.72;
+      }
+      if (ud?.leftHandGroup) {
+        const pullPhase = Math.sin(Math.min(1, cb * 1.45) * Math.PI);
+        ud.leftHandGroup.position.set(-0.055 * pullPhase - 0.145 * cb, -0.018 * cb, -0.055 * cb);
+        ud.leftHandGroup.rotation.set(-0.18 * cb, 0.14 * cb, 0.18 * cb);
+      }
+      if (mode === 'low') {
+        tx = THREE.MathUtils.lerp(tx, 0.245, cb);
+        ty = THREE.MathUtils.lerp(ty, -0.295, cb);
+        tz = THREE.MathUtils.lerp(tz, -0.385, cb);
+        rx -= 0.38 * cb;
+        rz += 0.30 * cb;
+      } else if (mode === 'mid') {
+        tx = THREE.MathUtils.lerp(tx, 0.210, cb);
+        ty = THREE.MathUtils.lerp(ty, -0.170, cb);
+        tz = THREE.MathUtils.lerp(tz, -0.375, cb);
+        rx += 0.16 * cb;
+        ry -= 0.12 * cb;
+      } else {
+        tx = THREE.MathUtils.lerp(tx, 0.300, cb);
+        ty = THREE.MathUtils.lerp(ty, -0.085, cb);
+        tz = THREE.MathUtils.lerp(tz, -0.335, cb);
+        rx += 0.42 * cb;
+        ry -= 0.26 * cb;
+      }
+    } else if (def.category !== 'THROWABLE' && (this.throwCookBlend > 0.01 || this.throwAnimTimer > 0)) {
+      // Quick-grenade (G) one-hand tactical rifle tuck down-left!
+      const tuckAmt = Math.max(this.throwCookBlend, this.throwAnimTimer > 0 ? Math.sin((1 - this.throwAnimTimer / this.throwAnimDuration) * Math.PI) : 0);
+      tx -= 0.14 * tuckAmt;
+      ty -= 0.16 * tuckAmt;
+      rz += 0.38 * tuckAmt;
+      rx -= 0.28 * tuckAmt;
+    } else if ((this.inspectTimer > 0 || this._qaInspectProgress >= 0) && !isAds) {
+      // V5.1 4-Class Choreographed Multi-Act Weapon Inspect (Rifle/SMG Bolt-Check & Watch, Pistol Press-Check, Karambit Ring-Spin, Grenade Palm Toss!)
+      if (this._qaInspectProgress < 0) this.inspectTimer = Math.max(0, this.inspectTimer - dt);
+      const p = this._qaInspectProgress >= 0
+        ? this._qaInspectProgress
+        : 1 - this.inspectTimer / Math.max(0.1, this.inspectDuration);
+      const inEnv = smooth(Math.min(1, p / 0.14)) * smooth(Math.min(1, (1 - p) / 0.14));
+
+      if (def.id === 'karambit') {
+        const spin1 = smooth(Math.min(1, p / 0.36));
+        const hold2 = smooth(Math.min(1, Math.max(0, (p - 0.32) / 0.16))) * smooth(Math.min(1, Math.max(0, (0.78 - p) / 0.14)));
+        const snap3 = smooth(Math.min(1, Math.max(0, (p - 0.74) / 0.26)));
+        tx = THREE.MathUtils.lerp(tx, 0.065, inEnv);
+        ty = THREE.MathUtils.lerp(ty, -0.115, inEnv);
+        tz = THREE.MathUtils.lerp(tz, -0.34, inEnv);
+        ry += hold2 * 0.92 + Math.sin(p * Math.PI * 2) * 0.14 * inEnv;
+        rz -= hold2 * 0.38;
+        rx += hold2 * 0.22;
+        if (ud?.knifePivot) {
+          ud.knifePivot.rotation.x = spin1 * Math.PI * 4 - snap3 * Math.PI * 2;
+        }
+        if (ud?.leftHandGroup) {
+          ud.leftHandGroup.position.set(0.03 * hold2, 0.04 * hold2, 0.02 * hold2);
+        }
+        if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.86) {
+          this.inspectStage = 1;
+          this.audio?.playInspectFoley?.('check');
+        }
+      } else if (def.id === 'throwable') {
+        const roll1 = smooth(Math.min(1, p / 0.36)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.38) / 0.12))));
+        const tossU = Math.min(1, Math.max(0, (p - 0.42) / 0.38));
+        const tossArc = tossU > 0 && tossU < 1 ? 4 * tossU * (1 - tossU) : 0;
+        const catchDip = Math.sin(Math.min(1, Math.max(0, (p - 0.78) / 0.14)) * Math.PI);
+        tx = THREE.MathUtils.lerp(tx, 0.09, inEnv);
+        ty = THREE.MathUtils.lerp(ty, -0.14, inEnv) - catchDip * 0.022;
+        tz = THREE.MathUtils.lerp(tz, -0.36, inEnv);
+        ry += roll1 * 0.62;
+        rz -= roll1 * 0.24;
+        if (ud?.nadeMesh && ud.nadeRestPos && ud.nadeRestRot) {
+          ud.nadeMesh.position.y = ud.nadeRestPos.y + tossArc * 0.078;
+          ud.nadeMesh.rotation.y = ud.nadeRestRot.y + tossU * Math.PI * 2;
+          const pr = ud.nadeMesh.userData?.pinRing;
+          if (pr) pr.rotation.z = Math.sin(p * Math.PI * 10) * 0.55 * roll1;
+        }
+        if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.42) {
+          this.inspectStage = 1;
+          this.audio?.playInspectFoley?.('spin');
+        } else if (this._qaInspectProgress < 0 && this.inspectStage < 2 && p >= 0.80) {
+          this.inspectStage = 2;
+          this.audio?.playInspectFoley?.('cloth');
+        }
+      } else if (def.id === 'qsz92') {
+        // Act 1 (left silver slide admire) -> Act 2 (chamber press-check!) -> Act 3 (snap settle)
+        const act1 = smooth(Math.min(1, p / 0.22)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.34) / 0.14))));
+        const act2 = smooth(Math.min(1, Math.max(0, (p - 0.36) / 0.14))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.74) / 0.14))));
+        const pressCheck = Math.sin(Math.min(1, Math.max(0, (p - 0.48) / 0.22)) * Math.PI);
+        tx = THREE.MathUtils.lerp(tx, 0.055 * act1 + 0.135 * act2 + tx * (1 - Math.min(1, act1 + act2)), inEnv);
+        ty = THREE.MathUtils.lerp(ty, -0.12, inEnv);
+        tz = THREE.MathUtils.lerp(tz, -0.34, inEnv);
+        ry += act1 * 0.82 - act2 * 0.52;
+        rz += -act1 * 0.34 + act2 * 0.38;
+        rx += inEnv * 0.14;
+        if (ud?.bolt && restBolt) {
+          ud.bolt.position.z = restBolt.z + pressCheck * 0.024;
+        }
+        if (ud?.leftHandGroup) {
+          ud.leftHandGroup.position.set(0.012 * act2, 0.082 * act2, -0.078 * act2 + pressCheck * 0.022);
+          ud.leftHandGroup.rotation.set(0.24 * act2, -0.18 * act2, 0.28 * act2);
+        }
+        if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.50) {
+          this.inspectStage = 1;
+          this.audio?.playInspectFoley?.('check');
+        }
+      } else {
+        // Rifles / SMG / Shotgun / Sniper: 3-Act CS2×Delta Force Inspect (Left OLED+Watch+013 Charm -> Right Ejection Port+Half-Bolt Check -> Tactile Re-Grip)
+        const act1 = smooth(Math.min(1, p / 0.18)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.34) / 0.14))));
+        const act2 = smooth(Math.min(1, Math.max(0, (p - 0.36) / 0.14))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.74) / 0.14))));
+        const boltCheck = Math.sin(Math.min(1, Math.max(0, (p - 0.50) / 0.20)) * Math.PI);
+        const settleTap = Math.sin(Math.min(1, Math.max(0, (p - 0.80) / 0.14)) * Math.PI);
+        const targetX = act1 * 0.045 + act2 * 0.165 + (1 - Math.min(1, act1 + act2)) * tx;
+        tx = THREE.MathUtils.lerp(tx, targetX, inEnv);
+        ty = THREE.MathUtils.lerp(ty, -0.105, inEnv) + settleTap * 0.012;
+        tz = THREE.MathUtils.lerp(tz, -0.365, inEnv);
+        ry += act1 * 0.76 - act2 * 0.58;
+        rz += -act1 * 0.30 + act2 * 0.44;
+        rx += inEnv * 0.17;
+        if (ud?.bolt && restBolt) {
+          ud.bolt.position.z = restBolt.z + boltCheck * 0.026;
+        }
+        if (ud?.leftHandGroup) {
+          ud.leftHandGroup.position.set(
+            -0.018 * act1 + 0.036 * boltCheck,
+            -0.020 * act1 + 0.064 * boltCheck,
+            0.032 * act1 + 0.115 * boltCheck
+          );
+          ud.leftHandGroup.rotation.set(0.18 * act1 + 0.22 * boltCheck, 0.22 * act1, -0.26 * act1);
+        }
+        if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.52) {
+          this.inspectStage = 1;
+          this.audio?.playInspectFoley?.('check');
+        } else if (this._qaInspectProgress < 0 && this.inspectStage < 2 && p >= 0.80) {
+          this.inspectStage = 2;
+          this.audio?.playInspectFoley?.('cloth');
+        }
       }
     }
 
-    // CS:GO Figure-8 Lissajous walk bob
+    // CS:GO Figure-8 Lissajous walk bob + crisp diagonal sprint carry cadence
     const speedFactor = isMoving ? Math.min(1, speed / 5.4) : 0;
-    if (speedFactor > 0.05) this.walkPhase += dt * (7.2 + speedFactor * 4.2);
-    const bobAmp = (isAds ? 0.0014 : 0.0085) * speedFactor;
+    if (speedFactor > 0.05) this.walkPhase += dt * (7.2 + speedFactor * 4.2 + this.sprintBlend * 2.4);
+    const bobAmp = (isAds ? 0.0014 : (0.0085 + this.sprintBlend * 0.0055)) * speedFactor;
     const bobX = Math.sin(this.walkPhase) * bobAmp;
     const bobY = -Math.abs(Math.cos(this.walkPhase)) * bobAmp * 0.72;
 
-    const lerpPos = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 ? 1.0 : Math.min(1, dt * 16);
+    const lerpPos = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 || this._qaInspectProgress >= 0 ? 1.0 : Math.min(1, dt * 16);
     this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX * (isAds ? 0.22 : 1), lerpPos);
     this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY * (isAds ? 0.22 : 1) + this.jumpOffset, lerpPos);
     this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 20));
@@ -1123,10 +1433,20 @@ export class WeaponSystem {
       const worldHit = this.collider.raycastWorld(_orig, _dir, stepDist, _hit);
       let maxT = worldHit ? worldHit.distance : stepDist;
 
-      // Bullet-to-Vehicle Hull Armor Raycast (blocks bullets passing through vehicles & sparks off metal!)
+      // Bullet-to-Vehicle Hull Armor Raycast (V5.1: ignores shooter's own occupied vehicle OBB!)
       let vehicleHit = null;
       if (vehicleSys?.raycastVehicles) {
-        vehicleHit = vehicleSys.raycastVehicles(_orig, _dir, maxT);
+        let ignoreVehId = p.ignoreVehicleId || null;
+        if (!ignoreVehId && vehicleSys.vehicles && p.ownerId) {
+          for (let vi = 0; vi < vehicleSys.vehicles.length; vi++) {
+            const vv = vehicleSys.vehicles[vi];
+            if (vv.seats && vv.seats.indexOf(p.ownerId) >= 0) {
+              ignoreVehId = vv.id;
+              break;
+            }
+          }
+        }
+        vehicleHit = vehicleSys.raycastVehicles(_orig, _dir, maxT, ignoreVehId);
         if (vehicleHit) maxT = vehicleHit.distance;
       }
 
@@ -1154,6 +1474,32 @@ export class WeaponSystem {
         }
       }
 
+      const applyAutocannonSplash = (impactPt, skipActorId = null) => {
+        if (!(p.splashRadius > 0)) return;
+        this.vfx?.spawnExplosion?.(impactPt, p.splashRadius * 0.72);
+        if (!actors || !onActorHit) return;
+        for (let sj = 0; sj < actors.length; sj++) {
+          const sa = actors[sj];
+          if (!sa || !sa.alive || sa.id === p.ownerId || sa.id === skipActorId) continue;
+          if (sa.team === p.team && p.team !== 'ffa') continue;
+          const sd = sa.pos.distanceTo(impactPt);
+          if (sd < p.splashRadius) {
+            const splashRaw = (p.splashDmg || 26) * (1 - sd / p.splashRadius);
+            onActorHit({
+              attackerId: p.ownerId,
+              attackerTeam: p.team,
+              target: sa,
+              weaponId: p.weaponId,
+              zone: 'torso',
+              bodyPart: 'chest',
+              dir: _dir.clone(),
+              rawDamage: splashRaw,
+              point: impactPt.clone(),
+            });
+          }
+        }
+      };
+
       if (hitActor) {
         const hitPt = hitPoint || _orig.clone().addScaledVector(_dir, hitDist);
         const dmgMult = hitZone === 'head' ? p.headMult : hitBodyPart === 'pelvis' ? 0.90 : hitZone === 'limb' ? 0.68 : 1.0;
@@ -1172,6 +1518,7 @@ export class WeaponSystem {
             point: hitPt,
           });
         }
+        applyAutocannonSplash(hitPt, hitActor.id);
         this.projectiles.splice(i, 1);
       } else if (vehicleHit) {
         const v = vehicleHit.vehicle;
@@ -1180,12 +1527,14 @@ export class WeaponSystem {
         this.vfx?.spawnTracer(_orig, vehicleHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         this.vfx?.spawnImpact(vehicleHit.point, vehicleHit.normal, 'metal', 1.15);
         if (onVehicleHit) onVehicleHit({ vehicle: v, attackerId: p.ownerId, point: vehicleHit.point, damage: p.damage * 0.75 });
+        applyAutocannonSplash(vehicleHit.point, null);
         this.projectiles.splice(i, 1);
       } else if (worldHit) {
         const decalScale = p.weaponId === 'awm' ? 1.45 : p.weaponId === 's12k' ? 0.72 : 1.0;
         this.vfx?.spawnTracer(_orig, worldHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         this.vfx?.spawnImpact(worldHit.point, worldHit.normal, worldHit.role, decalScale);
         if (worldHit.role === 'water') this.pond?.addRipple(worldHit.point.x, worldHit.point.z, 0.7);
+        applyAutocannonSplash(worldHit.point, null);
         this.projectiles.splice(i, 1);
       } else {
         p.pos.add(_step);
@@ -1216,22 +1565,44 @@ export class WeaponSystem {
       const step = g.vel.clone().multiplyScalar(dt);
       const len = step.length();
       if (len > 1e-4) {
-        const hit = this.collider.raycastWorld(g.pos, step.clone().divideScalar(len), len + 0.08, _hit);
+        const stepDir = step.clone().divideScalar(len);
+        const worldHitG = this.collider.raycastWorld(g.pos, stepDir, len + 0.08, _hit);
+        const vehHitG = vehicleSys?.raycastVehicles ? vehicleSys.raycastVehicles(g.pos, stepDir, worldHitG ? worldHitG.distance : len + 0.08) : null;
+        const hit = vehHitG
+          ? { point: vehHitG.point, normal: vehHitG.normal, role: 'metal' }
+          : worldHitG;
         if (hit) {
           g.pos.copy(hit.point).addScaledVector(hit.normal, 0.08);
           if (g.def.impactDetonate) {
             g.fuse = 0;
           } else {
             const vn = g.vel.dot(hit.normal);
+            if (Math.abs(vn) > 1.1) {
+              this.audio?.playGrenadeBounce?.(hit.role, Math.abs(vn));
+              this.vfx?.spawnFuseSpark?.(g.pos, hit.role === 'metal' ? 0xffd27a : 0xcbc2b4, 3, 0.65);
+            }
             g.vel.addScaledVector(hit.normal, -1.55 * vn);
             g.vel.multiplyScalar(0.68);
+            g.spinRate = (g.spinRate || 8) * 0.72;
           }
         } else {
           g.pos.add(step);
         }
       }
       g.mesh.position.copy(g.pos);
-      g.mesh.rotation.x += dt * 7;
+      g.mesh.rotation.x += dt * (g.spinRate || 8);
+      g.mesh.rotation.z += dt * (g.spinRate || 8) * 0.42;
+
+      // V5.1 Live in-flight fuse spark trail (amber / white smoke wisp / cyan strobe / molten thermite)
+      g.sparkAcc = (g.sparkAcc || 0) + dt;
+      if (g.sparkAcc >= 0.045) {
+        g.sparkAcc = 0;
+        const sparkCol =
+          g.def.id === 'stun' ? 0x66f0ff :
+          g.def.id === 'smoke' ? 0xd8e0e6 :
+          g.def.id === 'thermite' ? 0xff5a24 : 0xffb84d;
+        this.vfx?.spawnFuseSpark?.({ x: g.pos.x, y: g.pos.y + 0.07, z: g.pos.z }, sparkCol, 1, g.def.id === 'thermite' ? 0.92 : 0.65);
+      }
 
       if (g.fuse <= 0) {
         this.scene.remove(g.mesh);
@@ -1243,10 +1614,12 @@ export class WeaponSystem {
         });
         const distCam = this.camera ? g.pos.distanceTo(this.camera.position) : 10;
         if (g.def.id === 'smoke') {
-          this.vfx?.spawnSmokeCloud(g.pos, 14.5, 0xd8dfe3);
-          this.audio?.playBreathHold?.(false);
+          this.vfx?.spawnSmokeCloud(g.pos, 14.5, 0xdce3e8);
+          this.vfx?.spawnFuseSpark?.(g.pos, 0xffaa44, 6, 0.85);
+          this.audio?.playSmokeHiss?.(distCam);
+          this.smokeVents.push({ pos: g.pos.clone(), life: 2.4, acc: 0 });
         } else if (g.def.id === 'stun') {
-          this.vfx?.spawnExplosion(g.pos, 3.8);
+          this.vfx?.spawnStunFlash?.(g.pos, g.def.radius);
           this.audio?.playStunConcussion?.(Math.max(0.2, 1 - distCam / 22));
           if (onExplosion) onExplosion(g);
         } else if (g.def.id === 'thermite') {
@@ -1281,6 +1654,19 @@ export class WeaponSystem {
           if (onExplosion) onExplosion(g);
         }
         this.grenades.splice(i, 1);
+      }
+    }
+
+    // V5.1 Progressive Billowing Smoke Canister Vent Emitters (2.4s hiss + expanding dense volumetric plume!)
+    for (let i = this.smokeVents.length - 1; i >= 0; i--) {
+      const sv = this.smokeVents[i];
+      sv.life -= dt;
+      if (sv.life <= 0) { this.smokeVents.splice(i, 1); continue; }
+      sv.acc += dt;
+      if (sv.acc >= 0.42) {
+        sv.acc = 0;
+        this.vfx?.spawnSmokePuff?.(sv.pos, 2.5, 13.0, 0xdce3e8);
+        this.vfx?.spawnFuseSpark?.({ x: sv.pos.x, y: sv.pos.y + 0.08, z: sv.pos.z }, 0xdde5eb, 2, 0.65);
       }
     }
 

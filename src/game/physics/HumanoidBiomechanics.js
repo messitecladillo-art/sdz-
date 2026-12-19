@@ -314,15 +314,19 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
   }
   diag.wallTuck = THREE.MathUtils.lerp(diag.wallTuck, targetTuck, Math.min(1, dt * 14));
 
-  // Position weapon mount cleanly in right shoulder pocket (retract & raise barrel smoothly near walls!)
+  // Position weapon mount cleanly per weapon category (V5.1: dedicated Isosceles pistol, CQB knife guard & grenade cradle alongside exact rifle shoulder pocket!)
   const wm = avatar.skinnedWeaponMount;
   if (wm) {
     const tuck = diag.wallTuck;
     const isLong = weaponId === 'awm';
     const isCompact = weaponId === 'mp5k';
-    const baseZ = isLong ? 0.27 : isCompact ? 0.32 : 0.29;
-    const baseX = -0.095;
-    const baseY = 0.130;
+    const isPistol = weaponId === 'qsz92';
+    const isKnife = weaponId === 'karambit';
+    const isGrenade = weaponId === 'throwable';
+    const baseZ = isPistol ? 0.34 : isKnife ? 0.28 : isGrenade ? 0.26 : isLong ? 0.27 : isCompact ? 0.32 : 0.29;
+    const baseX = isPistol ? -0.030 : isKnife ? -0.110 : isGrenade ? -0.060 : -0.095;
+    const baseY = isPistol ? 0.145 : isKnife ? 0.090 : isGrenade ? 0.130 : 0.130;
+    const baseRotY = isPistol ? (Math.PI + 0.18) : isKnife ? (Math.PI + 0.32) : (Math.PI + 0.42);
     wm.position.set(
       baseX - fireKick * 0.012 + tuck * 0.035,
       baseY + tuck * 0.055,
@@ -330,7 +334,7 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     );
     wm.rotation.set(
       fireKick * 0.08 + tuck * 0.62,
-      Math.PI + 0.42 - tuck * 0.28,
+      baseRotY - tuck * 0.28,
       tuck * 0.22
     );
   }

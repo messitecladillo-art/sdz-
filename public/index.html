@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V5.0 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V5.1 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -1060,6 +1060,7 @@
       <div class="tape-tab-row-sub">
         <button type="button" class="hud-btn active" id="btnAssist" title="一键切换零门槛智能辅助 / 硬核 CS 手感 (`)">辅助:开</button>
         <button type="button" class="hud-btn" id="btnQuickRide" title="一键贴身召车并上车 (P / Shift+P 直升机)">召车 P</button>
+        <button type="button" class="hud-btn" id="btnAutopilot" title="AI 队友接管主驾自动巡航 · 你坐重机枪/加特林自由开火 (Alt+P)">代驾 Alt+P</button>
         <button type="button" class="hud-btn" id="btnGuide" title="展开交互式战术流程图 · 点节点直达 (N / F1)">流程图 N</button>
         <button type="button" class="hud-btn" id="btnUnstuck" title="卡角安全脱困定位 (Backspace)">脱困</button>
       </div>
@@ -1301,12 +1302,18 @@
   <div class="modal-backdrop" id="mapModal" hidden>
     <div class="modal-panel">
       <div class="modal-head">
-        <h2>省丹中全图 1.4 km 阈限测绘舆图（28 处部署点 / 练湖 / 撤离点）</h2>
-        <div style="display:flex;gap:8px;">
+        <h2>省丹中全图 1.4 km 阈限测绘舆图（左键空降 · 右键设 3D 导航点与 AI 代驾）</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="hud-btn active" id="btnMapZoomFull">全图 1.4km</button>
           <button type="button" class="hud-btn" id="btnMapZoomCampus">校园核心</button>
+          <button type="button" class="hud-btn" id="btnMapNavMode" title="开启后左键点击地图或站点直接设为 AI 代驾导航终点">点图：设导航</button>
+          <button type="button" class="hud-btn active" id="btnMapAutopilot" title="AI 队友接管主驾自动驶向导航点 · 你坐重机枪/加特林开火">AI 代驾去终点</button>
+          <button type="button" class="hud-btn" id="btnMapClearNav">清除导航</button>
           <button type="button" class="hud-btn" id="closeMapBtn">合上 M</button>
         </div>
+      </div>
+      <div id="mapNavHint" style="margin:-4px 0 8px;font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);">
+        提示：右键地图或任意站点即可设定 ✦ 导航终点并规划过门路线；点击「AI 代驾去终点」或按 Alt+P 立即坐上车载重机枪/六管加特林沿途倾泻火力！
       </div>
       <div class="map-layout">
         <div class="map-canvas-wrap">
@@ -1321,17 +1328,17 @@
   <div class="modal-backdrop" id="vehModal" hidden>
     <div class="modal-panel" style="max-width:860px;">
       <div class="modal-head">
-        <h2>陆 · 水 · 空 · 天 四域载具调度卷宗（精雕镂空 1P 座舱 · 支持 2-4 人同乘与车内开火）</h2>
+        <h2>陆 · 水 · 空 · 天 四域载具调度卷宗（精雕镂空座舱 · 1P 重机枪/六管加特林武器站 · AI 代驾）</h2>
         <button type="button" class="hud-btn" id="closeVehBtn">合上 J</button>
       </div>
       <div class="grid-3">
-        <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆 · 4 座] 猛士 CTV 4×4 突击车</strong><small>防滚架镂空座舱 · AI 队友自动上车同乘射击</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆 · 2 座] 猎影 GT 高速轿跑</strong><small>无框跑车全景风挡 · 150 km/h 环线双人狂飙</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="boat"><strong>[水 · 4 座] 蛟龙 RIB 砚池快艇</strong><small>开放甲板四座 · 碧波尾流 · 乘员自由开火</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水 · 4 座] 练湖高速战术快艇</strong><small>直达西侧 680m 练湖开阔水域与湿地码头</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空 · 4 座] 蜂鸟 MH-6 直升机</strong><small>气泡全景玻璃罩 + 舱门长凳双射位 · 零遮挡</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空 · 2 座] 苍穹 VTOL 倾转战机</strong><small>气泡泪滴座舱 · 双人高速巡航 1.4 km 空域</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="shuttle"><strong>[天 · 4 座] 天梭 SSTO 空天穿梭机</strong><small>阶梯全景驾驶舱零遮挡 · 4 人飞抵近地空间站</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆 · 4 座] 猛士 CTV 4×4 突击车</strong><small>F4 车顶 12.7mm 重机枪站 · AI 自动登车代驾</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆 · 2 座] 猎影 GT 高速轿跑</strong><small>无框跑车全景风挡 · 150 km/h 环线双人代驾狂飙</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat"><strong>[水 · 4 座] 蛟龙 RIB 砚池快艇</strong><small>F4 舰艉双联 12.7mm 重机枪 · 碧波尾流</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水 · 4 座] 练湖高速战术快艇</strong><small>直达 680m 练湖水域 · F4 舰艉双联重机枪</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空 · 4 座] 蜂鸟 MH-6 直升机</strong><small>F3/F4 左右舷 M134 六管加特林 · 1800 RPM</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空 · 2 座] 苍穹 VTOL 倾转战机</strong><small>F2 25mm 苍穹高爆遥控链炮 · 1.4 km 空域压制</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="shuttle"><strong>[天 · 4 座] 天梭 SSTO 空天穿梭机</strong><small>F4 30mm 轨道电磁脉冲炮塔 · 4 人飞抵空间站</small></button>
         <button type="button" class="card-btn" data-spawn-veh="orbit_insert"><strong>[太空] 直抵 SDZ-LEO 空间站</strong><small>一键入轨 y=2,100m 俯瞰地球大气弧线</small></button>
         <button type="button" class="card-btn" data-spawn-veh="halo_drop"><strong>[伞降] HALO 380m 高空跳伞</strong><small>全图上空开伞精准空降任意建筑屋顶</small></button>
       </div>
@@ -1342,7 +1349,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V5.0 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V5.1 演训总卷与终端配置</h2>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn" id="btnOpenGuideFromLobby">交互流程图 N</button>
           <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
@@ -1416,7 +1423,7 @@
   <div class="modal-backdrop" id="guideModal" hidden>
     <div class="modal-panel" style="max-width:980px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V5.0 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / 召车 / 脱困）</h2>
+        <h2>省丹中 · SDZGTA V5.1 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
         <button type="button" class="hud-btn" id="closeGuideBtn">合上 N</button>
       </div>
       <div class="flow-svg-wrap">
@@ -1584,11 +1591,12 @@
         </svg>
       </div>
       <div class="flow-legend">
-        <span><strong>V5.0 CS 键位与多座载具：</strong>1 主武 / 2 92G / 3 爪刀 / 4 投掷 / 5 插板 · B 武备库 · E 交互上下车 · F 检视 · 车内 F1-F4 / C 换座射击 · H 召队友上车</span>
+        <span><strong>V5.1 重机枪与 AI 代驾：</strong>M 舆图右键设 ✦ 导航终点 · Alt+P 启动 AI 代驾并坐上 F3/F4 重机枪或六管加特林 · 1-5 CS 武备 · B 选装 · E 交互上下车 · F 检视</span>
         <div style="display:flex;gap:8px;">
+          <button type="button" class="hud-btn active" data-flow-action="act:autopilot" style="padding:4px 10px;font-size:11px;">AI 代驾重机枪 Alt+P</button>
           <button type="button" class="hud-btn" data-flow-action="act:plate" style="padding:4px 10px;font-size:11px;">立即打甲 5</button>
           <button type="button" class="hud-btn" data-flow-action="act:unstuck" style="padding:4px 10px;font-size:11px;">安全脱困</button>
-          <button type="button" class="hud-btn active" data-flow-action="act:open_lobby" style="padding:4px 12px;font-size:11.5px;">打开全功能档案 Esc</button>
+          <button type="button" class="hud-btn" data-flow-action="act:open_lobby" style="padding:4px 12px;font-size:11.5px;">打开全功能档案 Esc</button>
         </div>
       </div>
     </div>
