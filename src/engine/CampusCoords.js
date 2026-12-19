@@ -60,22 +60,23 @@ export const OPEN_INTERIOR_ZONES = [
   // 2. 文昌楼：挑空西门厅 + 44级大台阶 + 青花瓶 + 圆洞连廊 + 302语文组
   { name: '文昌楼西厅', minX: 149.8 - ORIGIN_X, maxX: 170.5 - ORIGIN_X, minZ: 236.0 - ORIGIN_Y, maxZ: 260.5 - ORIGIN_Y, minY: -0.2, maxY: 16.0 },
   // 3. 北苑蓝檐学生食堂：室外双折返梯 + 二层彩色连排餐桌大厅
-  { name: '北苑学生食堂', minX: 37.0 - ORIGIN_X, maxX: 89.5 - ORIGIN_X, minZ: 106.0 - ORIGIN_Y, maxZ: 133.5 - ORIGIN_Y, minY: 3.5, maxY: 12.0 },
+  { name: '北苑学生食堂', minX: 37.0 - ORIGIN_X, maxX: 93.0 - ORIGIN_X, minZ: 105.0 - ORIGIN_Y, maxZ: 134.0 - ORIGIN_Y, minY: 0.0, maxY: 12.0 },
   // 4. 文昌苑一层售餐大厅（8窗口红屏）
-  { name: '文昌苑售餐厅', minX: 152.0 - ORIGIN_X, maxX: 205.0 - ORIGIN_X, minZ: 336.0 - ORIGIN_Y, maxZ: 372.0 - ORIGIN_Y, minY: -0.2, maxY: 6.5 },
+  { name: '文昌苑售餐厅', minX: 157.0 - ORIGIN_X, maxX: 205.0 - ORIGIN_X, minZ: 336.0 - ORIGIN_Y, maxZ: 383.0 - ORIGIN_Y, minY: -0.2, maxY: 7.9 },
   // 5. 东区体育馆主比赛场（二层 z=5.69m：枫木地板/毕业典礼木台/8排看台/悬臂篮架）+ 底层乒乓球活动室
   { name: '东区体育馆', minX: 257.5 - ORIGIN_X, maxX: 297.5 - ORIGIN_X, minZ: 136.5 - ORIGIN_Y, maxZ: 186.0 - ORIGIN_Y, minY: -0.2, maxY: 16.5 },
-  // 6. 来秀楼三层七间连排教室与南向开放外廊 (F = 7.925m)
-  { name: '来秀楼三层教室', minX: 80.0 - ORIGIN_X, maxX: 141.5 - ORIGIN_X, minZ: 207.5 - ORIGIN_Y, maxZ: 221.0 - ORIGIN_Y, minY: 7.4, maxY: 12.2 },
+  // 6. 来秀楼全楼南廊、西侧开敞楼梯间(1F-5F)、横向大阶、跨街连廊与三层七间连排教室
+  { name: '来秀楼', minX: 80.0 - ORIGIN_X, maxX: 151.5 - ORIGIN_X, minZ: 207.5 - ORIGIN_Y, maxZ: 226.8 - ORIGIN_Y, minY: -0.2, maxY: 20.5 },
   // 7. 大成楼西翼沿窗长廊与北翼十一柱回廊
   { name: '大成楼回廊', minX: 42.0 - ORIGIN_X, maxX: 102.0 - ORIGIN_X, minZ: 181.5 - ORIGIN_Y, maxZ: 208.5 - ORIGIN_Y, minY: -0.2, maxY: 19.5 },
   // 8. 音美教学翼与课程基地英文弧厅艺术展廊
   { name: '音美与英文弧厅', minX: 168.0 - ORIGIN_X, maxX: 236.0 - ORIGIN_X, minZ: 280.0 - ORIGIN_Y, maxZ: 325.0 - ORIGIN_Y, minY: -0.2, maxY: 18.0 },
   // 9. 图书馆南门厅与馆前广场
   { name: '图书馆门厅', minX: 108.0 - ORIGIN_X, maxX: 141.0 - ORIGIN_X, minZ: 166.0 - ORIGIN_Y, maxZ: 176.0 - ORIGIN_Y, minY: -0.2, maxY: 10.0 },
-  // 10. 校史陈列室与南门值班室
+  // 10. 校史陈列室、南门值班室与后勤地下非机动车库
   { name: '校史陈列室', minX: 48.0 - ORIGIN_X, maxX: 68.0 - ORIGIN_X, minZ: 148.0 - ORIGIN_Y, maxZ: 164.0 - ORIGIN_Y, minY: -0.2, maxY: 6.0 },
-  { name: '南门值班室', minX: 109.0 - ORIGIN_X, maxX: 135.0 - ORIGIN_X, minZ: 365.0 - ORIGIN_Y, maxZ: 378.0 - ORIGIN_Y, minY: -0.2, maxY: 5.0 },
+  { name: '南门值班室', minX: 109.0 - ORIGIN_X, maxX: 135.0 - ORIGIN_X, minZ: 365.0 - ORIGIN_Y, maxZ: 378.0 - ORIGIN_Y, minY: -0.2, maxY: 5.8 },
+  { name: '后勤地下车库', minX: 177.0 - ORIGIN_X, maxX: 224.5 - ORIGIN_X, minZ: 274.0 - ORIGIN_Y, maxZ: 303.0 - ORIGIN_Y, minY: -3.6, maxY: 1.8 },
 ];
 
 export function isInsideOpenZone(wx, wy, wz) {
@@ -151,8 +152,16 @@ export function campusAreaName(wx, wy, wz) {
   if (x >= 257 && x <= 298 && y >= 136 && y <= 186) {
     return wy > 4.2 ? '体育馆主场 · 毕业典礼与分色看台' : '体育馆1F · 乒乓球活动室';
   }
-  if (x >= 80 && x <= 141.5 && y >= 207 && y <= 221 && wy > 7.2) {
-    return '来秀楼3F · 教学样段与南廊';
+  if (x >= 80 && x <= 141.5 && y >= 207 && y <= 226.5) {
+    if (wy > 7.2 && wy < 11.4 && y <= 218.2) return '来秀楼3F · 教学样段与教室';
+    if (x <= 91.5 && y >= 217.5) return '来秀楼 · 开敞西楼梯间';
+    if (wy > 1.8) return '来秀楼 · 南向外廊与跨街连廊';
+  }
+  if (x >= 110.5 && x <= 120.0 && y >= 366.5 && y <= 373.0 && wy < 5.5) {
+    return '南门 · 西侧门卫值班室';
+  }
+  if (x >= 177 && x <= 224.5 && y >= 274 && y <= 303 && wy < -0.4) {
+    return '后勤区 · 地下非机动车库';
   }
   if (y > 366 && x < 154) return '新民西路 · 省丹中南门';
   if (x > 253 && y < 128) return '东区公寓';

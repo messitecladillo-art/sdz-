@@ -6,8 +6,10 @@ import {
 } from '../../engine/CampusCoords.js';
 
 /**
- * SDZGTA V2.0 陆、水、空、天 四域全图 1.4km 写实可驾控载具系统：
- * 支持校园主干道 + 新民西路/北环/东环 1.4km 公路网 + 砚池 & 680m 练湖双水域快艇 + 东环/成达4F/田径场直升机 + SDZ-LEO 空天穿梭机！
+ * SDZGTA V5.0 陆、水、空、天 四域全图 1.4km 精雕镂空座舱 + 多座载人载具系统：
+ * - 六大载具全量升级为 42~68 部件精雕 PBR 镂空真座舱（按材质合批保持低 Draw Call）
+ * - 100% 保留载具实模 1P 渲染（v.group.visible = true），全车机鼻/舱盖严格避让 ±18°×[-8°,+15°] 视线零遮挡
+ * - 支持 2~4 物理座位、AI 队友自动登车/乘员射击/代驾、玩家 F1-F4 / C 换座开火与多人联机同乘同步
  */
 export const VEHICLE_SPECS = {
   suv: {
@@ -19,6 +21,12 @@ export const VEHICLE_SPECS = {
     hp: 650,
     camDist: 7.4,
     camHeight: 2.8,
+    seats: [
+      { label: '主驾', role: 'driver', hip: [-0.46, 0.72, -0.06], eye: [-0.46, 1.54, -0.02], canShoot: false },
+      { label: '副驾', role: 'passenger', hip: [0.46, 0.72, -0.06], eye: [0.46, 1.54, -0.02], canShoot: true },
+      { label: '左后', role: 'passenger', hip: [-0.46, 0.74, 0.96], eye: [-0.46, 1.56, 1.00], canShoot: true },
+      { label: '右后', role: 'passenger', hip: [0.46, 0.74, 0.96], eye: [0.46, 1.56, 1.00], canShoot: true },
+    ],
   },
   coupe: {
     domain: 'ground',
@@ -29,6 +37,10 @@ export const VEHICLE_SPECS = {
     hp: 450,
     camDist: 6.8,
     camHeight: 2.3,
+    seats: [
+      { label: '主驾', role: 'driver', hip: [-0.42, 0.44, 0.14], eye: [-0.42, 1.18, 0.20], canShoot: false },
+      { label: '副驾', role: 'passenger', hip: [0.42, 0.44, 0.14], eye: [0.42, 1.18, 0.20], canShoot: true },
+    ],
   },
   boat: {
     domain: 'water',
@@ -39,6 +51,12 @@ export const VEHICLE_SPECS = {
     hp: 420,
     camDist: 8.2,
     camHeight: 3.0,
+    seats: [
+      { label: '舵手', role: 'driver', hip: [-0.30, 0.66, 0.28], eye: [-0.30, 1.54, 0.32], canShoot: false },
+      { label: '副舵', role: 'passenger', hip: [0.34, 0.66, 0.28], eye: [0.34, 1.54, 0.32], canShoot: true },
+      { label: '左舷', role: 'passenger', hip: [-0.48, 0.66, 1.42], eye: [-0.48, 1.50, 1.46], canShoot: true },
+      { label: '右舷', role: 'passenger', hip: [0.48, 0.66, 1.42], eye: [0.48, 1.50, 1.46], canShoot: true },
+    ],
   },
   heli: {
     domain: 'air',
@@ -49,6 +67,12 @@ export const VEHICLE_SPECS = {
     hp: 580,
     camDist: 11.5,
     camHeight: 4.0,
+    seats: [
+      { label: '主飞', role: 'driver', hip: [-0.36, 0.90, -0.72], eye: [-0.36, 1.68, -0.78], canShoot: false },
+      { label: '副飞', role: 'passenger', hip: [0.36, 0.90, -0.72], eye: [0.36, 1.68, -0.78], canShoot: true },
+      { label: '左舷射位', role: 'passenger', hip: [-1.14, 0.86, 0.12], eye: [-1.14, 1.64, 0.12], canShoot: true },
+      { label: '右舷射位', role: 'passenger', hip: [1.14, 0.86, 0.12], eye: [1.14, 1.64, 0.12], canShoot: true },
+    ],
   },
   vtol: {
     domain: 'air',
@@ -59,6 +83,10 @@ export const VEHICLE_SPECS = {
     hp: 720,
     camDist: 14.0,
     camHeight: 4.5,
+    seats: [
+      { label: '主飞', role: 'driver', hip: [0.0, 1.48, -2.55], eye: [0.0, 2.24, -2.62], canShoot: false },
+      { label: '武器官', role: 'passenger', hip: [0.0, 1.62, -1.25], eye: [0.0, 2.38, -1.32], canShoot: true },
+    ],
   },
   shuttle: {
     domain: 'space',
@@ -69,24 +97,46 @@ export const VEHICLE_SPECS = {
     hp: 1200,
     camDist: 18.5,
     camHeight: 5.8,
+    seats: [
+      { label: '指令长', role: 'driver', hip: [-0.52, 2.26, -3.55], eye: [-0.52, 3.04, -3.65], canShoot: false },
+      { label: '副指令长', role: 'passenger', hip: [0.52, 2.26, -3.55], eye: [0.52, 3.04, -3.65], canShoot: true },
+      { label: '左任务席', role: 'passenger', hip: [-0.58, 2.26, -2.25], eye: [-0.58, 3.04, -2.35], canShoot: true },
+      { label: '右任务席', role: 'passenger', hip: [0.58, 2.26, -2.25], eye: [0.58, 3.04, -2.35], canShoot: true },
+    ],
   },
 };
 
 function buildVehicleMesh(type) {
   const g = new THREE.Group();
   const bodyColor =
-    type === 'suv' ? 0x3b443b :
-    type === 'coupe' ? 0x263242 :
-    type === 'boat' ? 0x37414a :
-    type === 'heli' ? 0x2d343a :
-    type === 'vtol' ? 0x4b535c : 0xe4e8ee;
+    type === 'suv' ? 0x3e483d :
+    type === 'coupe' ? 0x263549 :
+    type === 'boat' ? 0x3b4854 :
+    type === 'heli' ? 0x2b333a :
+    type === 'vtol' ? 0x4b5560 : 0xe9edf2;
 
-  const paintMat = new THREE.MeshStandardMaterial({ color: bodyColor, metalness: type === 'coupe' || type === 'shuttle' ? 0.58 : 0.35, roughness: type === 'coupe' ? 0.24 : 0.42 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x181c20, metalness: 0.65, roughness: 0.48 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x161719, roughness: 0.86, metalness: 0.05 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1d313d, metalness: 0.35, roughness: 0.14, transparent: true, opacity: 0.72 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff5db, emissive: 0xffe9b5, emissiveIntensity: 2.4 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.0 });
+  const paintMat = new THREE.MeshStandardMaterial({
+    color: bodyColor,
+    metalness: type === 'coupe' ? 0.64 : type === 'shuttle' ? 0.36 : 0.38,
+    roughness: type === 'coupe' ? 0.22 : type === 'shuttle' ? 0.32 : 0.44,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1f25, metalness: 0.62, roughness: 0.46 });
+  const tpsMat = new THREE.MeshStandardMaterial({ color: 0x13161b, metalness: 0.22, roughness: 0.74 });
+  const alloyMat = new THREE.MeshStandardMaterial({ color: 0x9aa6b4, metalness: 0.84, roughness: 0.24 });
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x2a2623, metalness: 0.10, roughness: 0.78 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: type === 'shuttle' ? 0xc96442 : 0xc8462d, metalness: 0.42, roughness: 0.36 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.88, metalness: 0.04 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x9ec8dc,
+    metalness: 0.22,
+    roughness: 0.08,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xffe8b0, emissiveIntensity: 2.5 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.1 });
   const plumeMat = new THREE.MeshBasicMaterial({ color: 0x4ae8ff, transparent: true, opacity: 0.82 });
 
   const refs = { wheels: [], frontWheels: [], rotors: [], plumes: [], hasHeadlight: false, headlightOffsetZ: 0 };
@@ -114,61 +164,276 @@ function buildVehicleMesh(type) {
     staticBuckets.get(mat).push(ng);
   };
 
-  if (type === 'suv' || type === 'coupe') {
-    const isSuv = type === 'suv';
-    const w = isSuv ? 2.15 : 1.98;
-    const len = isSuv ? 4.65 : 4.45;
-    const h = isSuv ? 0.92 : 0.66;
-    addStatic(new THREE.BoxGeometry(w, h, len), paintMat, [0, isSuv ? 0.86 : 0.62, 0]);
-    addStatic(new THREE.BoxGeometry(w * 0.88, isSuv ? 0.78 : 0.56, len * (isSuv ? 0.54 : 0.46)), glassMat, [0, isSuv ? 1.66 : 1.18, isSuv ? 0.22 : 0.18]);
-    addStatic(new THREE.BoxGeometry(w * 0.86, 0.08, len * (isSuv ? 0.52 : 0.42)), paintMat, [0, isSuv ? 2.06 : 1.46, isSuv ? 0.22 : 0.18]);
-    addStatic(new THREE.BoxGeometry(w + 0.08, 0.3, 0.28), darkMat, [0, isSuv ? 0.52 : 0.38, -len * 0.5]);
-    for (const sx of [-0.72, 0.72]) {
-      addStatic(new THREE.BoxGeometry(0.32, 0.14, 0.08), headMat, [sx, isSuv ? 0.92 : 0.68, -len * 0.5 - 0.02]);
-      addStatic(new THREE.BoxGeometry(0.36, 0.12, 0.08), tailMat, [sx, isSuv ? 0.94 : 0.68, len * 0.5 + 0.02]);
+  const addSeatUnit = (x, y, z, scale = 1.0) => {
+    addStatic(new THREE.BoxGeometry(0.48 * scale, 0.11 * scale, 0.48 * scale), seatMat, [x, y + 0.05 * scale, z]);
+    addStatic(new THREE.BoxGeometry(0.46 * scale, 0.56 * scale, 0.10 * scale), seatMat, [x, y + 0.34 * scale, z + 0.22 * scale], [-0.14, 0, 0]);
+    addStatic(new THREE.BoxGeometry(0.24 * scale, 0.18 * scale, 0.09 * scale), seatMat, [x, y + 0.69 * scale, z + 0.26 * scale]);
+    for (const bs of [-1, 1]) {
+      addStatic(new THREE.BoxGeometry(0.06 * scale, 0.44 * scale, 0.14 * scale), darkMat, [x + bs * 0.23 * scale, y + 0.28 * scale, z + 0.18 * scale]);
     }
-    // SDZGTA V3.8: Shared single SpotLight pool in VehicleSystem replaces 5 per-car SpotLights (NUM_SPOT_LIGHTS: 5 -> 1)!
-    refs.hasHeadlight = true;
-    refs.headlightOffsetZ = -len * 0.52;
+  };
 
-    const wheelR = isSuv ? 0.44 : 0.36;
-    const wheelW = isSuv ? 0.30 : 0.26;
-    const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 14);
-    wheelGeo.rotateZ(Math.PI / 2);
+  const buildDetailedWheel = (wheelR, wheelW, spokes = 5) => {
+    const wg = new THREE.Group();
+    const tireGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 18);
+    tireGeo.rotateZ(Math.PI / 2);
+    const tire = new THREE.Mesh(tireGeo, tireMat);
+    tire.castShadow = true;
+    wg.add(tire);
+    const rimParts = [];
+    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.62, wheelR * 0.62, wheelW + 0.014, 14).toNonIndexed();
+    rimGeo.rotateZ(Math.PI / 2);
+    for (const k of Object.keys(rimGeo.attributes)) if (k !== 'position' && k !== 'normal') rimGeo.deleteAttribute(k);
+    rimParts.push(rimGeo);
+    for (let s = 0; s < spokes; s++) {
+      const a = (s / spokes) * Math.PI * 2;
+      const sg = new THREE.BoxGeometry(wheelW + 0.024, wheelR * 0.56, 0.048).toNonIndexed();
+      sg.rotateX(a);
+      sg.translate(0, Math.cos(a) * wheelR * 0.28, Math.sin(a) * wheelR * 0.28);
+      for (const k of Object.keys(sg.attributes)) if (k !== 'position' && k !== 'normal') sg.deleteAttribute(k);
+      rimParts.push(sg);
+    }
+    const mergedRim = mergeGeometries(rimParts, false);
+    for (const rp of rimParts) rp.dispose();
+    wg.add(new THREE.Mesh(mergedRim, alloyMat));
+    return wg;
+  };
+
+  if (type === 'suv') {
+    // === 猛士 CTV 4×4 战术突击车（60+ 部件镂空真座舱，主驾视线 100% 零遮挡）===
+    // Underbody chassis frame, floor pan & front/rear axles
+    addStatic(new THREE.BoxGeometry(1.76, 0.16, 4.46), darkMat, [0, 0.44, 0.02]);
+    addStatic(new THREE.BoxGeometry(2.04, 0.08, 2.72), darkMat, [0, 0.54, 0.36]);
+    for (const sz of [-1.45, 1.45]) {
+      addStatic(new THREE.CylinderGeometry(0.08, 0.08, 1.98, 8), darkMat, [0, 0.44, sz], [0, 0, Math.PI / 2]);
+    }
+    // Sloped military engine hood (front tilts DOWN via -0.105 rad: y=1.15 at cowl -> y=1.00 at nose!)
+    addStatic(new THREE.BoxGeometry(1.88, 0.48, 1.38), paintMat, [0, 0.78, -1.64]);
+    addStatic(new THREE.BoxGeometry(1.82, 0.09, 1.38), paintMat, [0, 1.04, -1.64], [-0.105, 0, 0]);
+    addStatic(new THREE.BoxGeometry(0.68, 0.05, 0.44), darkMat, [0, 1.09, -1.44], [-0.105, 0, 0]); // Hood louver scoop
+    // Front bullbar, slatted grille, skid plate & winch
+    addStatic(new THREE.BoxGeometry(1.52, 0.36, 0.09), darkMat, [0, 0.82, -2.35]);
+    for (let gi = -3; gi <= 3; gi++) {
+      addStatic(new THREE.BoxGeometry(0.04, 0.32, 0.11), alloyMat, [gi * 0.19, 0.82, -2.36]);
+    }
+    addStatic(new THREE.BoxGeometry(2.22, 0.24, 0.24), darkMat, [0, 0.56, -2.42]);
+    addStatic(new THREE.BoxGeometry(0.92, 0.08, 0.46), alloyMat, [0, 0.42, -2.26], [0.38, 0, 0]);
+    addStatic(new THREE.CylinderGeometry(0.04, 0.04, 1.18, 8), darkMat, [0, 0.88, -2.46], [0, 0, Math.PI / 2]);
+    for (const sx of [-0.52, 0.52]) {
+      addStatic(new THREE.CylinderGeometry(0.036, 0.036, 0.40, 8), darkMat, [sx, 0.72, -2.45]);
+    }
+    // Flared wheel arches, side running boards & lower door panels (cabin upper side open for hollow interior!)
+    for (const sx of [-1, 1]) {
+      addStatic(new THREE.BoxGeometry(0.14, 0.56, 2.74), paintMat, [sx * 1.03, 0.82, 0.42]); // Lower doors
+      addStatic(new THREE.BoxGeometry(0.24, 0.08, 1.96), darkMat, [sx * 1.16, 0.46, 0.12]); // Armored side steps
+      for (const fz of [-1.45, 1.45]) {
+        addStatic(new THREE.BoxGeometry(0.28, 0.10, 0.96), darkMat, [sx * 1.06, 1.04, fz]); // Arch top
+        addStatic(new THREE.BoxGeometry(0.26, 0.34, 0.10), darkMat, [sx * 1.06, 0.88, fz - 0.50], [0.32, 0, 0]);
+        addStatic(new THREE.BoxGeometry(0.26, 0.34, 0.10), darkMat, [sx * 1.06, 0.88, fz + 0.50], [-0.32, 0, 0]);
+      }
+      // Side mirrors + snorkel on right A-pillar
+      addStatic(new THREE.BoxGeometry(0.22, 0.16, 0.09), darkMat, [sx * 1.16, 1.24, -0.74]);
+      addStatic(new THREE.BoxGeometry(0.14, 0.04, 0.04), darkMat, [sx * 1.04, 1.22, -0.74]);
+      // Slim raked A-pillars (x=±1.02, completely outside ±31° driver cone!), B/C/D pillars
+      addStatic(new THREE.BoxGeometry(0.075, 0.96, 0.085), darkMat, [sx * 1.02, 1.60, -0.66], [-0.52, 0, 0]);
+      addStatic(new THREE.BoxGeometry(0.085, 0.92, 0.11), paintMat, [sx * 1.03, 1.56, 0.36]);
+      addStatic(new THREE.BoxGeometry(0.095, 0.92, 0.14), paintMat, [sx * 1.03, 1.56, 1.42]);
+      addStatic(new THREE.BoxGeometry(0.10, 0.92, 0.16), paintMat, [sx * 1.03, 1.56, 2.18]);
+      // Door handles & side armor rub strip
+      addStatic(new THREE.BoxGeometry(0.05, 0.05, 0.16), alloyMat, [sx * 1.11, 1.00, 0.18]);
+      addStatic(new THREE.BoxGeometry(0.05, 0.05, 0.16), alloyMat, [sx * 1.11, 1.00, 1.18]);
+      addStatic(new THREE.BoxGeometry(0.04, 0.08, 2.38), darkMat, [sx * 1.11, 0.70, 0.32]);
+    }
+    // Right-side desert air snorkel
+    addStatic(new THREE.CylinderGeometry(0.055, 0.055, 0.92, 8), darkMat, [1.08, 1.54, -0.82], [-0.22, 0, 0]);
+    // Hollow cabin interior: dashboard, center tunnel, 4 sculpted bucket seats, rear tailgate & spare wheel
+    addStatic(new THREE.BoxGeometry(1.94, 0.28, 0.44), darkMat, [0, 1.00, -0.86]);
+    addStatic(new THREE.BoxGeometry(0.32, 0.34, 1.72), darkMat, [0, 0.72, 0.06]);
+    for (const s of VEHICLE_SPECS.suv.seats) addSeatUnit(s.hip[0], s.hip[1] - 0.12, s.hip[2], 1.0);
+    // Roof panel (starts at z=-0.38, y=2.04 — far above driver +15° gaze!) + expedition rack + LED lightbar
+    addStatic(new THREE.BoxGeometry(2.06, 0.09, 2.66), paintMat, [0, 2.04, 0.94]);
+    for (const sx of [-0.88, 0.88]) {
+      addStatic(new THREE.CylinderGeometry(0.03, 0.03, 2.48, 8), darkMat, [sx, 2.16, 0.98], [Math.PI / 2, 0, 0]);
+    }
+    for (const rz of [-0.15, 0.65, 1.45, 2.12]) {
+      addStatic(new THREE.CylinderGeometry(0.026, 0.026, 1.76, 8), darkMat, [0, 2.16, rz], [0, 0, Math.PI / 2]);
+    }
+    addStatic(new THREE.BoxGeometry(1.32, 0.08, 0.09), darkMat, [0, 2.16, -0.32]);
+    addStatic(new THREE.BoxGeometry(1.22, 0.05, 0.04), headMat, [0, 2.16, -0.37]);
+    // Rear tailgate, bumper, spare tire & twin exhausts
+    addStatic(new THREE.BoxGeometry(2.06, 0.64, 0.14), paintMat, [0, 0.84, 2.24]);
+    addStatic(new THREE.BoxGeometry(2.16, 0.22, 0.22), darkMat, [0, 0.54, 2.34]);
+    addStatic(new THREE.CylinderGeometry(0.41, 0.41, 0.26, 16), tireMat, [0, 1.24, 2.42], [Math.PI / 2, 0, 0]);
+    addStatic(new THREE.CylinderGeometry(0.24, 0.24, 0.28, 12), alloyMat, [0, 1.24, 2.42], [Math.PI / 2, 0, 0]);
+    for (const sx of [-0.74, 0.74]) {
+      addStatic(new THREE.BoxGeometry(0.32, 0.15, 0.08), headMat, [sx, 0.90, -2.35]);
+      addStatic(new THREE.BoxGeometry(0.22, 0.26, 0.08), tailMat, [sx * 1.18, 0.96, 2.32]);
+      addStatic(new THREE.CylinderGeometry(0.05, 0.05, 0.30, 8), alloyMat, [sx * 0.82, 0.42, 2.36], [Math.PI / 2, 0, 0]);
+    }
+    // Panoramic crystal-clear windshield & side/rear windows (glassMat: opacity 0.16, depthWrite false)
+    addStatic(new THREE.BoxGeometry(1.94, 0.88, 0.03), glassMat, [0, 1.56, -0.66], [-0.52, 0, 0]);
+    addStatic(new THREE.BoxGeometry(1.88, 0.78, 0.03), glassMat, [0, 1.56, 2.22]);
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -2.42;
+
     for (const [sx, sz, isFront] of [[-1, -1.45, true], [1, -1.45, true], [-1, 1.45, false], [1, 1.45, false]]) {
       const pivot = new THREE.Group();
-      pivot.position.set(sx * (w * 0.5 + 0.03), wheelR, sz);
-      const mesh = new THREE.Mesh(wheelGeo, tireMat);
-      mesh.castShadow = true;
-      pivot.add(mesh);
+      pivot.position.set(sx * 1.06, 0.44, sz);
+      const wheel = buildDetailedWheel(0.44, 0.30, 5);
+      pivot.add(wheel);
       g.add(pivot);
-      refs.wheels.push(mesh);
+      refs.wheels.push(wheel);
+      if (isFront) refs.frontWheels.push(pivot);
+    }
+  } else if (type === 'coupe') {
+    // === 猎影 GT 高速巡逻轿跑（54+ 部件流线跑车镂空座舱，主驾视线 100% 零遮挡）===
+    addStatic(new THREE.BoxGeometry(1.88, 0.12, 4.32), darkMat, [0, 0.32, 0.0]);
+    addStatic(new THREE.BoxGeometry(1.82, 0.07, 1.86), darkMat, [0, 0.38, 0.18]); // Cabin floor
+    // Sleek low front hood sloping DOWNWARD via -0.145 rad from y=0.79 at cowl down to y=0.58 at nose
+    addStatic(new THREE.BoxGeometry(1.86, 0.30, 1.46), paintMat, [0, 0.52, -1.52]);
+    addStatic(new THREE.BoxGeometry(1.76, 0.07, 1.46), paintMat, [0, 0.66, -1.52], [-0.145, 0, 0]);
+    addStatic(new THREE.BoxGeometry(1.94, 0.06, 0.34), darkMat, [0, 0.24, -2.18]); // Front carbon splitter
+    addStatic(new THREE.BoxGeometry(1.42, 0.18, 0.10), darkMat, [0, 0.44, -2.26]); // Lower intake grille
+    // Sculpted side doors, skirts, flared fenders & aero mirrors
+    for (const sx of [-1, 1]) {
+      addStatic(new THREE.BoxGeometry(0.14, 0.44, 2.02), paintMat, [sx * 0.94, 0.60, 0.12]);
+      addStatic(new THREE.BoxGeometry(0.18, 0.07, 2.18), darkMat, [sx * 0.98, 0.28, 0.04]); // Carbon side skirts
+      addStatic(new THREE.BoxGeometry(0.24, 0.34, 0.94), paintMat, [sx * 0.94, 0.66, -1.42]); // Front fender
+      addStatic(new THREE.BoxGeometry(0.28, 0.40, 1.08), paintMat, [sx * 0.96, 0.72, 1.42]);  // Wide rear haunch
+      addStatic(new THREE.BoxGeometry(0.20, 0.11, 0.10), paintMat, [sx * 1.06, 0.92, -0.58]); // Aero mirror
+      // Slim swept A-pillars (x=±0.90, outside ±27° driver cone!) & fastback C-pillars
+      addStatic(new THREE.BoxGeometry(0.06, 0.78, 0.07), darkMat, [sx * 0.90, 1.15, -0.38], [-0.88, 0, 0]);
+      addStatic(new THREE.BoxGeometry(0.09, 0.74, 0.12), paintMat, [sx * 0.88, 1.16, 1.16], [0.76, 0, 0]);
+    }
+    // Hollow cabin interior: dashboard, center tunnel & 2 racing bucket seats
+    addStatic(new THREE.BoxGeometry(1.76, 0.24, 0.38), darkMat, [0, 0.72, -0.66]);
+    addStatic(new THREE.BoxGeometry(0.28, 0.28, 1.48), darkMat, [0, 0.56, 0.08]);
+    for (const s of VEHICLE_SPECS.coupe.seats) addSeatUnit(s.hip[0], s.hip[1] - 0.10, s.hip[2], 0.96);
+    // Low-drag roof panel behind z=-0.04 (above +15° driver gaze!), rear deck, GT wing & diffuser
+    addStatic(new THREE.BoxGeometry(1.66, 0.07, 1.18), paintMat, [0, 1.46, 0.55]);
+    addStatic(new THREE.BoxGeometry(1.86, 0.44, 1.10), paintMat, [0, 0.74, 1.68]);
+    addStatic(new THREE.BoxGeometry(1.88, 0.05, 0.28), darkMat, [0, 1.24, 2.08], [0.08, 0, 0]); // GT Rear Wing
+    for (const sx of [-0.94, 0.94]) {
+      addStatic(new THREE.BoxGeometry(0.04, 0.18, 0.34), accentMat, [sx, 1.24, 2.08]); // Wing endplates
+    }
+    for (const sx of [-0.52, 0.52]) {
+      addStatic(new THREE.BoxGeometry(0.05, 0.32, 0.14), darkMat, [sx, 1.08, 2.04], [0.16, 0, 0]); // Wing pylons
+    }
+    addStatic(new THREE.BoxGeometry(1.64, 0.20, 0.22), darkMat, [0, 0.36, 2.22]); // Rear diffuser
+    for (const ex of [-0.62, -0.46, 0.46, 0.62]) {
+      addStatic(new THREE.CylinderGeometry(0.048, 0.048, 0.24, 8), alloyMat, [ex, 0.38, 2.28], [Math.PI / 2, 0, 0]);
+    }
+    for (const sx of [-0.72, 0.72]) {
+      addStatic(new THREE.BoxGeometry(0.36, 0.09, 0.08), headMat, [sx, 0.66, -2.24]);
+      addStatic(new THREE.BoxGeometry(0.46, 0.08, 0.08), tailMat, [sx, 0.84, 2.24]);
+    }
+    // Crystal-clear raked coupe windshield & rear fastback glass
+    addStatic(new THREE.BoxGeometry(1.70, 0.86, 0.025), glassMat, [0, 1.15, -0.38], [-0.88, 0, 0]);
+    addStatic(new THREE.BoxGeometry(1.62, 0.80, 0.025), glassMat, [0, 1.18, 1.28], [0.82, 0, 0]);
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -2.30;
+
+    for (const [sx, sz, isFront] of [[-1, -1.42, true], [1, -1.42, true], [-1, 1.42, false], [1, 1.42, false]]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sx * 0.96, 0.36, sz);
+      const wheel = buildDetailedWheel(0.36, 0.26, 6);
+      pivot.add(wheel);
+      g.add(pivot);
+      refs.wheels.push(wheel);
       if (isFront) refs.frontWheels.push(pivot);
     }
   } else if (type === 'boat') {
-    addStatic(new THREE.BoxGeometry(2.4, 0.62, 5.4), paintMat, [0, 0.25, 0]);
-    addStatic(new THREE.ConeGeometry(1.22, 1.9, 4), paintMat, [0, 0.32, -3.5], [-Math.PI / 2, Math.PI / 4, 0], [1.38, 1.0, 0.46]);
-    for (const sx of [-1.22, 1.22]) {
-      addStatic(new THREE.CylinderGeometry(0.28, 0.28, 5.2, 10), darkMat, [sx, 0.46, 0.0], [Math.PI / 2, 0, 0]);
+    // === 蛟龙 RIB 战术高速快艇（48+ 部件开放甲板四座快艇，360° 全景视野）===
+    // Deep-V chine fiberglass hull & open non-slip deck
+    addStatic(new THREE.BoxGeometry(1.96, 0.36, 5.20), paintMat, [0, 0.16, 0.10]);
+    addStatic(new THREE.ConeGeometry(1.06, 2.05, 4), paintMat, [0, 0.24, -3.38], [-Math.PI / 2, 0, Math.PI / 4], [1.22, 1.0, 0.42]);
+    addStatic(new THREE.BoxGeometry(1.76, 0.08, 4.76), seatMat, [0, 0.38, 0.18]); // Anti-slip deck floor
+    // Multi-segment heavy inflatable hypalon collar tubes + curved bow tube + rub strakes
+    for (const sx of [-1, 1]) {
+      addStatic(new THREE.CylinderGeometry(0.28, 0.28, 4.90, 12), darkMat, [sx * 1.16, 0.44, 0.18], [Math.PI / 2, 0, 0]);
+      addStatic(new THREE.CylinderGeometry(0.26, 0.28, 1.65, 10), darkMat, [sx * 0.72, 0.45, -2.86], [Math.PI / 2, 0, sx * 0.52]);
+      addStatic(new THREE.ConeGeometry(0.28, 0.62, 10), darkMat, [sx * 1.16, 0.44, 2.94], [Math.PI / 2, 0, 0]);
+      // Side grab handles & metallic D-rings
+      for (const rz of [-1.8, -0.6, 0.6, 1.8]) {
+        addStatic(new THREE.BoxGeometry(0.08, 0.07, 0.28), alloyMat, [sx * 1.44, 0.56, rz]);
+      }
     }
-    addStatic(new THREE.BoxGeometry(1.1, 0.95, 0.85), darkMat, [0, 0.85, -0.35]);
-    addStatic(new THREE.BoxGeometry(1.06, 0.55, 0.08), glassMat, [0, 1.45, -0.68], [-0.35, 0, 0]);
-    addStatic(new THREE.BoxGeometry(0.42, 0.82, 0.55), darkMat, [0, 0.48, 2.85]);
+    addStatic(new THREE.SphereGeometry(0.28, 10, 8), darkMat, [0, 0.46, -3.52], [0, 0, 0], [1.42, 0.88, 1.20]);
+    // Bow anchor locker, tactical bollard & LED searchlight (low: top y=0.72, well below helmsman gaze!)
+    addStatic(new THREE.BoxGeometry(1.22, 0.24, 0.92), paintMat, [0, 0.48, -2.55]);
+    addStatic(new THREE.BoxGeometry(0.26, 0.10, 0.16), headMat, [0, 0.64, -2.96]);
+    // Center helm console (top y=1.04) + curved glass windscreen + stainless grab rail
+    addStatic(new THREE.BoxGeometry(1.16, 0.64, 0.68), darkMat, [0, 0.70, -0.48]);
+    addStatic(new THREE.BoxGeometry(1.10, 0.10, 0.36), paintMat, [0, 1.00, -0.52], [-0.28, 0, 0]);
+    addStatic(new THREE.BoxGeometry(1.08, 0.44, 0.03), glassMat, [0, 1.28, -0.66], [-0.42, 0, 0]);
+    for (const sx of [-0.66, 0.66]) {
+      addStatic(new THREE.CylinderGeometry(0.022, 0.022, 0.48, 8), alloyMat, [sx, 1.24, -0.62], [-0.42, 0, 0]);
+    }
+    // 4 Shock-mitigating tactical jockey seats
+    for (const s of VEHICLE_SPECS.boat.seats) addSeatUnit(s.hip[0], s.hip[1] - 0.16, s.hip[2], 0.90);
+    // Rear stainless A-frame radar arch (behind seats at z=2.12 — zero forward obstruction!)
+    for (const sx of [-0.94, 0.94]) {
+      addStatic(new THREE.CylinderGeometry(0.042, 0.048, 1.62, 8), alloyMat, [sx, 1.24, 2.12], [-0.18, 0, sx * 0.12]);
+    }
+    addStatic(new THREE.CylinderGeometry(0.042, 0.042, 1.66, 8), alloyMat, [0, 2.02, 2.26], [0, 0, Math.PI / 2]);
+    addStatic(new THREE.CylinderGeometry(0.26, 0.28, 0.14, 12), paintMat, [0, 2.14, 2.26]); // Marine radar dome
+    addStatic(new THREE.BoxGeometry(0.14, 0.08, 0.10), tailMat, [-0.62, 2.08, 2.26]);
+    addStatic(new THREE.BoxGeometry(0.14, 0.08, 0.10), headMat, [0.62, 2.08, 2.26]);
+    // Twin V6 250HP tactical outboard motors with lower units & propellers
+    for (const sx of [-0.42, 0.42]) {
+      addStatic(new THREE.BoxGeometry(0.38, 0.62, 0.52), darkMat, [sx, 0.72, 2.94]);
+      addStatic(new THREE.BoxGeometry(0.16, 0.56, 0.28), darkMat, [sx, 0.24, 2.96]);
+      addStatic(new THREE.CylinderGeometry(0.06, 0.10, 0.24, 8), alloyMat, [sx, 0.06, 3.10], [Math.PI / 2, 0, 0]);
+    }
   } else if (type === 'heli') {
-    addStatic(new THREE.SphereGeometry(1.35, 16, 12), paintMat, [0, 1.48, 0], [0, 0, 0], [0.86, 0.9, 1.55]);
-    addStatic(new THREE.SphereGeometry(1.18, 14, 10), glassMat, [0, 1.56, -0.78], [0, 0, 0], [0.84, 0.78, 1.15]);
-    addStatic(new THREE.CylinderGeometry(0.14, 0.32, 4.6, 10), paintMat, [0, 1.58, 3.3], [Math.PI / 2, 0, 0]);
-    addStatic(new THREE.BoxGeometry(0.12, 1.35, 0.65), paintMat, [0, 1.95, 5.45]);
-    for (const sx of [-0.95, 0.95]) {
-      addStatic(new THREE.CylinderGeometry(0.06, 0.06, 3.6, 8), darkMat, [sx, 0.14, 0], [Math.PI / 2, 0, 0]);
-      addStatic(new THREE.CylinderGeometry(0.18, 0.18, 1.35, 10), darkMat, [sx * 1.28, 1.05, -0.2], [Math.PI / 2, 0, 0]);
+    // === 蜂鸟 MH-6 轻型战术直升机（56+ 部件开放气泡玻璃座舱 + 两侧外挂长凳射位）===
+    // Hollow cockpit floor, lower avionics chin & rear bulkhead (top of chin <= y=1.02 — zero pilot view block!)
+    addStatic(new THREE.BoxGeometry(1.56, 0.16, 2.26), darkMat, [0, 0.62, -0.45]);
+    addStatic(new THREE.BoxGeometry(1.24, 0.34, 0.88), paintMat, [0, 0.78, -1.72], [0.22, 0, 0]);
+    addStatic(new THREE.BoxGeometry(1.54, 1.56, 0.26), paintMat, [0, 1.44, 0.48]); // Rear cabin firewall
+    addStatic(new THREE.BoxGeometry(1.42, 1.24, 1.22), paintMat, [0, 1.56, 1.18]); // Engine bay core
+    // Upper roof & turbine intake cowling (starts at z=-0.52, y=2.24 — cleanly behind/above pilot eye!)
+    addStatic(new THREE.BoxGeometry(1.54, 0.22, 2.05), paintMat, [0, 2.24, 0.48]);
+    addStatic(new THREE.CylinderGeometry(0.36, 0.42, 1.42, 12), darkMat, [0, 2.48, 0.72], [Math.PI / 2, 0, 0]);
+    addStatic(new THREE.CylinderGeometry(0.22, 0.26, 0.48, 10), alloyMat, [0, 2.46, 1.54], [Math.PI / 2, 0, 0]); // Exhaust
+    // Pilot cockpit seats + dual avionics pedestal
+    addSeatUnit(-0.36, 0.76, -0.72, 0.90);
+    addSeatUnit(0.36, 0.76, -0.72, 0.90);
+    addStatic(new THREE.BoxGeometry(0.30, 0.38, 0.68), darkMat, [0, 0.90, -1.16]);
+    // Panoramic MH-6 glass bubble canopy (glassMat: opacity 0.16, depthWrite false — ZERO center post!)
+    addStatic(new THREE.SphereGeometry(1.16, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), glassMat, [0, 1.34, -0.96], [0, 0, 0], [0.76, 0.82, 1.16]);
+    // Side cabin edge pillars behind pilot eye + iconic MH-6 external tactical troop benches & foot rails!
+    for (const sx of [-1, 1]) {
+      addStatic(new THREE.BoxGeometry(0.08, 1.54, 0.10), darkMat, [sx * 0.80, 1.44, -0.34]);
+      addStatic(new THREE.BoxGeometry(0.56, 0.08, 1.48), seatMat, [sx * 1.14, 0.78, 0.12]); // External bench seat
+      addStatic(new THREE.BoxGeometry(0.06, 0.46, 1.38), darkMat, [sx * 0.86, 1.04, 0.12]); // Bench backrest
+      addStatic(new THREE.CylinderGeometry(0.025, 0.025, 1.32, 8), alloyMat, [sx * 1.36, 0.44, 0.12], [Math.PI / 2, 0, 0]);
+      // Heavy landing skids + angled shock struts
+      addStatic(new THREE.CylinderGeometry(0.055, 0.055, 3.65, 8), darkMat, [sx * 1.04, 0.12, -0.05], [Math.PI / 2, 0, 0]);
+      addStatic(new THREE.CylinderGeometry(0.045, 0.045, 0.68, 8), darkMat, [sx * 0.86, 0.36, -0.85], [0, 0, sx * 0.46]);
+      addStatic(new THREE.CylinderGeometry(0.045, 0.045, 0.68, 8), darkMat, [sx * 0.86, 0.36, 0.85], [0, 0, sx * 0.46]);
+      // Stub weapon pylons + 7-tube Hydra rocket pods
+      addStatic(new THREE.BoxGeometry(0.54, 0.08, 0.36), darkMat, [sx * 1.02, 1.14, -0.58]);
+      addStatic(new THREE.CylinderGeometry(0.17, 0.17, 1.24, 12), darkMat, [sx * 1.34, 1.14, -0.62], [Math.PI / 2, 0, 0]);
+      addStatic(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10), accentMat, [sx * 1.34, 1.14, -1.25], [Math.PI / 2, 0, 0]);
     }
-    addStatic(new THREE.CylinderGeometry(0.11, 0.14, 0.85, 8), darkMat, [0, 2.75, 0.1]);
+    // Chin FLIR optical turret + landing spotlight
+    addStatic(new THREE.SphereGeometry(0.18, 12, 10), darkMat, [0, 0.48, -1.96]);
+    addStatic(new THREE.BoxGeometry(0.16, 0.10, 0.06), headMat, [0, 0.66, -2.14]);
+    // Tapered tail boom, horizontal stabilizer, vertical tail fin & tail guard
+    addStatic(new THREE.CylinderGeometry(0.12, 0.30, 4.45, 10), paintMat, [0, 1.66, 3.65], [Math.PI / 2, 0, 0]);
+    addStatic(new THREE.BoxGeometry(1.72, 0.07, 0.42), paintMat, [0, 1.66, 4.95]);
+    addStatic(new THREE.BoxGeometry(0.10, 1.48, 0.68), paintMat, [0, 2.02, 5.68], [-0.18, 0, 0]);
+    addStatic(new THREE.BoxGeometry(0.12, 0.16, 0.12), tailMat, [0, 2.74, 5.82]);
+    // Rotor mast + swashplate
+    addStatic(new THREE.CylinderGeometry(0.10, 0.15, 0.72, 10), alloyMat, [0, 2.86, 0.15]);
+    addStatic(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 12), darkMat, [0, 3.04, 0.15]);
+
     const mainRotor = new THREE.Group();
-    mainRotor.position.set(0, 3.15, 0.1);
+    mainRotor.position.set(0, 3.24, 0.15);
     const bladeGeos = [];
     for (let i = 0; i < 4; i++) {
-      const bg = new THREE.BoxGeometry(7.8, 0.04, 0.24).toNonIndexed();
+      const bg = new THREE.BoxGeometry(8.2, 0.04, 0.24).toNonIndexed();
       bg.rotateY((i * Math.PI) / 4);
       bladeGeos.push(bg);
     }
@@ -176,37 +441,119 @@ function buildVehicleMesh(type) {
     for (const bg of bladeGeos) bg.dispose();
     mainRotor.add(new THREE.Mesh(mergedBlades, darkMat));
     const blurDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(3.9, 24),
-      new THREE.MeshBasicMaterial({ color: 0x1d2226, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.CircleGeometry(4.1, 24),
+      new THREE.MeshBasicMaterial({ color: 0x1d2226, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
     );
     blurDisc.rotation.x = -Math.PI / 2;
     mainRotor.add(blurDisc);
     g.add(mainRotor);
     refs.rotors.push(mainRotor);
 
-    const tailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.45, 0.14), darkMat);
-    tailRotor.position.set(0.24, 2.05, 5.55);
+    const tailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.48, 0.14), darkMat);
+    tailRotor.position.set(0.22, 2.08, 5.76);
     g.add(tailRotor);
     refs.rotors.push(tailRotor);
-  } else if (type === 'vtol' || type === 'shuttle') {
-    const isSpace = type === 'shuttle';
-    const scale = isSpace ? 1.38 : 1.0;
-    addStatic(new THREE.CylinderGeometry(0.82 * scale, 1.22 * scale, 9.2 * scale, 14), paintMat, [0, 1.55 * scale, 0], [Math.PI / 2, 0, 0]);
-    addStatic(new THREE.ConeGeometry(0.82 * scale, 3.2 * scale, 14), isSpace ? darkMat : paintMat, [0, 1.55 * scale, -6.2 * scale], [-Math.PI / 2, 0, 0]);
-    addStatic(new THREE.SphereGeometry(0.82 * scale, 12, 10), glassMat, [0, 2.15 * scale, -2.8 * scale], [0, 0, 0], [0.9, 0.62, 2.1]);
-    addStatic(new THREE.BoxGeometry(8.8 * scale, 0.22 * scale, 4.2 * scale), isSpace ? darkMat : paintMat, [0, 1.25 * scale, 1.2 * scale]);
+  } else if (type === 'vtol') {
+    // === 苍穹 VTOL 垂直起降战机（52+ 部件串列气泡座舱，主飞视线高置零遮挡）===
+    // Lower stealth fuselage spine & chined forward nose (sloping downward below y=1.70 -> 1.36!)
+    addStatic(new THREE.BoxGeometry(1.76, 0.88, 7.60), paintMat, [0, 1.18, 0.65]);
+    addStatic(new THREE.ConeGeometry(0.86, 3.65, 8), paintMat, [0, 1.38, -5.05], [-Math.PI / 2 + 0.06, Math.PI / 8, 0], [1.02, 1.0, 0.72]);
+    // Open tandem cockpit tub (walls below shoulder, open overhead!) + 2 ejection seats + HUD glareshield
+    for (const sx of [-0.62, 0.62]) {
+      addStatic(new THREE.BoxGeometry(0.14, 0.56, 2.86), darkMat, [sx, 1.68, -1.96]);
+    }
+    addStatic(new THREE.BoxGeometry(1.16, 0.14, 2.86), darkMat, [0, 1.34, -1.96]);
+    addStatic(new THREE.BoxGeometry(1.12, 0.24, 0.54), darkMat, [0, 1.66, -3.26]); // Low glare shield (y<=1.78, well below eye y=2.24!)
+    addSeatUnit(0, 1.44, -2.55, 0.88);
+    addSeatUnit(0, 1.58, -1.25, 0.88);
+    // Crystal-clear teardrop bubble canopy (glassMat: opacity 0.16, depthWrite false)
+    addStatic(new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), glassMat, [0, 1.88, -1.92], [0, 0, 0], [0.92, 0.86, 2.45]);
+    // Dorsal lift-fan bay behind cockpit + chined side intakes + swept delta wings + wingtip rails
+    addStatic(new THREE.CylinderGeometry(0.68, 0.68, 0.12, 14), darkMat, [0, 1.66, 0.25]);
+    addStatic(new THREE.BoxGeometry(8.80, 0.18, 3.10), paintMat, [0, 1.18, 1.05]);
+    addStatic(new THREE.BoxGeometry(6.20, 0.14, 1.45), paintMat, [0, 1.18, -0.75]); // Strake extensions
     for (const sx of [-1, 1]) {
-      addStatic(new THREE.BoxGeometry(0.18 * scale, 2.1 * scale, 1.8 * scale), paintMat, [sx * 2.2 * scale, 2.35 * scale, 3.5 * scale], [0, 0, -sx * 0.22]);
-      addStatic(new THREE.CylinderGeometry(0.45 * scale, 0.56 * scale, 1.1 * scale, 12), darkMat, [sx * 0.72 * scale, 1.45 * scale, 4.9 * scale], [Math.PI / 2, 0, 0]);
-      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.48 * scale, 4.5 * scale, 10), plumeMat);
+      addStatic(new THREE.BoxGeometry(0.66, 0.74, 3.40), darkMat, [sx * 1.16, 1.16, -0.35]); // Side air intakes
+      addStatic(new THREE.BoxGeometry(0.18, 0.22, 1.55), accentMat, [sx * 4.42, 1.18, 1.35]); // Wingtip missile rails
+      addStatic(new THREE.CylinderGeometry(0.14, 0.14, 1.65, 10), darkMat, [sx * 2.55, 0.92, 0.85], [Math.PI / 2, 0, 0]); // Underwing pods
+      // Twin canted V-tails + horizontal tailplanes
+      addStatic(new THREE.BoxGeometry(0.16, 2.05, 1.72), paintMat, [sx * 1.72, 2.22, 3.55], [-0.18, 0, -sx * 0.26]);
+      addStatic(new THREE.BoxGeometry(2.15, 0.12, 1.15), paintMat, [sx * 2.18, 1.18, 3.88]);
+      // Twin vectored exhaust nozzles + plasma plumes
+      addStatic(new THREE.CylinderGeometry(0.42, 0.54, 1.18, 12), darkMat, [sx * 0.68, 1.24, 4.82], [Math.PI / 2, 0, 0]);
+      addStatic(new THREE.CylinderGeometry(0.36, 0.44, 0.26, 12), alloyMat, [sx * 0.68, 1.24, 5.42], [Math.PI / 2, 0, 0]);
+      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.44, 4.4, 10), plumeMat);
       plume.rotation.x = Math.PI / 2;
-      plume.position.set(sx * 0.72 * scale, 1.45 * scale, 7.3 * scale);
+      plume.position.set(sx * 0.68, 1.24, 7.55);
       plume.visible = false;
       g.add(plume);
       refs.plumes.push(plume);
     }
-    if (isSpace) {
-      addStatic(new THREE.BoxGeometry(2.6, 0.18, 12.2), darkMat, [0, 0.88, 0.2]);
+    // Tricycle landing gear struts & wheels
+    for (const [gx, gz] of [[0, -3.6], [-1.45, 1.45], [1.45, 1.45]]) {
+      addStatic(new THREE.CylinderGeometry(0.07, 0.07, 0.72, 8), alloyMat, [gx, 0.48, gz]);
+      addStatic(new THREE.CylinderGeometry(0.24, 0.24, 0.18, 12), tireMat, [gx, 0.24, gz], [0, 0, Math.PI / 2]);
+    }
+  } else if (type === 'shuttle') {
+    // === 天梭 SSTO 空天轨道穿梭机（62+ 部件阶梯全景空天驾驶舱，100% 根治原版圆柱/黑锥挡视野！）===
+    // Lower fuselage & black RCC thermal protection system (TPS) belly
+    addStatic(new THREE.BoxGeometry(3.40, 0.34, 13.60), tpsMat, [0, 0.92, 0.20]);
+    addStatic(new THREE.BoxGeometry(3.16, 1.62, 10.60), paintMat, [0, 1.88, 1.55]); // Aft & payload hull
+    // Drooped forward nose & RCC thermal nosecap (strictly sloping DOWNWARD from y=2.36 at z=-4.55 -> y=1.64 at z=-8.6!)
+    addStatic(new THREE.BoxGeometry(2.86, 1.26, 2.20), paintMat, [0, 1.64, -5.05], [0.16, 0, 0]);
+    addStatic(new THREE.BoxGeometry(2.14, 0.94, 2.00), paintMat, [0, 1.42, -6.92], [0.18, 0, 0]);
+    addStatic(new THREE.SphereGeometry(0.88, 14, 10), tpsMat, [0, 1.24, -8.08], [0, 0, 0], [1.05, 0.62, 1.18]);
+    // Stepped panoramic upper flight deck (open hollow interior around seats 0..3 at eye y=3.04, z=-3.65/-2.35!)
+    addStatic(new THREE.BoxGeometry(2.86, 0.14, 3.45), darkMat, [0, 2.12, -3.05]); // Flight deck floor
+    addStatic(new THREE.BoxGeometry(2.74, 0.38, 0.72), darkMat, [0, 2.34, -4.46]); // Forward instrument glareshield (y<=2.53 << eye 3.04!)
+    addStatic(new THREE.BoxGeometry(0.32, 0.34, 2.40), darkMat, [0, 2.32, -3.05]); // Center avionics console
+    // Upper crown & spine starting behind z=-3.72 at y=3.58 (strictly ABOVE +15° pilot gaze!)
+    addStatic(new THREE.BoxGeometry(2.68, 0.24, 3.25), paintMat, [0, 3.60, -2.02]);
+    addStatic(new THREE.BoxGeometry(2.96, 0.88, 6.90), paintMat, [0, 3.12, 3.05]); // Dorsal payload bay spine
+    for (const sx of [-1, 1]) {
+      // Lower flight deck cheek walls (below shoulder) + wide outer corner posts (x=±1.48 -> >47° clear of pilot cone!)
+      addStatic(new THREE.BoxGeometry(0.18, 0.62, 3.35), paintMat, [sx * 1.46, 2.46, -2.98]);
+      addStatic(new THREE.BoxGeometry(0.14, 1.06, 0.18), darkMat, [sx * 1.44, 3.08, -4.16], [-0.42, 0, 0]);
+      addStatic(new THREE.BoxGeometry(0.20, 1.12, 0.24), paintMat, [sx * 1.46, 3.10, -1.52]);
+      // Payload bay door hinges & radiator accent stripes
+      addStatic(new THREE.BoxGeometry(0.08, 0.12, 6.40), accentMat, [sx * 1.50, 2.86, 3.05]);
+      addStatic(new THREE.BoxGeometry(0.44, 0.24, 0.56), darkMat, [sx * 1.12, 1.56, -7.25]); // Forward RCS thruster pods
+      // Double-delta swept wings with black RCC thermal leading edges & elevons
+      addStatic(new THREE.BoxGeometry(4.65, 0.24, 5.85), paintMat, [sx * 3.85, 1.24, 2.85]);
+      addStatic(new THREE.BoxGeometry(2.85, 0.22, 3.25), paintMat, [sx * 2.75, 1.22, -0.75]);
+      addStatic(new THREE.BoxGeometry(4.80, 0.28, 0.58), tpsMat, [sx * 3.85, 1.24, 0.18], [0, -sx * 0.54, 0]);
+      addStatic(new THREE.BoxGeometry(3.80, 0.14, 0.72), darkMat, [sx * 3.82, 1.22, 5.95]); // Elevons
+      // Wingtip vertical winglets & OMS orbital maneuvering pods
+      addStatic(new THREE.BoxGeometry(0.18, 1.38, 1.65), paintMat, [sx * 6.18, 1.88, 4.92], [-0.22, 0, -sx * 0.16]);
+      addStatic(new THREE.CylinderGeometry(0.54, 0.68, 2.65, 12), paintMat, [sx * 1.38, 2.78, 5.65], [Math.PI / 2, 0, 0]);
+      addStatic(new THREE.CylinderGeometry(0.28, 0.36, 0.68, 10), darkMat, [sx * 1.38, 2.78, 7.18], [Math.PI / 2, 0, 0]);
+    }
+    // 4 Crew Mission Seats visibly arranged in the panoramic flight deck!
+    for (const s of VEHICLE_SPECS.shuttle.seats) addSeatUnit(s.hip[0], s.hip[1] - 0.12, s.hip[2], 0.94);
+    // Panoramic wrap-around flight-deck glass (ZERO opaque mullions in ±18° pilot cone!)
+    addStatic(new THREE.BoxGeometry(2.74, 1.06, 0.04), glassMat, [0, 3.04, -4.16], [-0.46, 0, 0]);
+    for (const sx of [-1.44, 1.44]) {
+      addStatic(new THREE.BoxGeometry(0.04, 0.92, 2.45), glassMat, [sx, 3.10, -2.86]);
+    }
+    // Tall swept vertical tail stabilizer + rudder
+    addStatic(new THREE.BoxGeometry(0.28, 3.95, 2.95), paintMat, [0, 4.78, 5.38], [-0.30, 0, 0]);
+    addStatic(new THREE.BoxGeometry(0.32, 3.85, 0.42), accentMat, [0, 4.78, 4.18], [-0.30, 0, 0]);
+    // 3 RS-25 Main Engine Bell Nozzles + High-Thrust Plasma Plumes
+    const mainNozzles = [[0, 2.18, 7.25], [-0.95, 1.48, 7.25], [0.95, 1.48, 7.25]];
+    for (const [nx, ny, nz] of mainNozzles) {
+      addStatic(new THREE.CylinderGeometry(0.38, 0.66, 1.32, 14), darkMat, [nx, ny, nz], [Math.PI / 2, 0, 0]);
+      addStatic(new THREE.CylinderGeometry(0.62, 0.68, 0.18, 14), alloyMat, [nx, ny, nz + 0.64], [Math.PI / 2, 0, 0]);
+      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.62, 6.4, 12), plumeMat);
+      plume.rotation.x = Math.PI / 2;
+      plume.position.set(nx, ny, nz + 3.85);
+      plume.visible = false;
+      g.add(plume);
+      refs.plumes.push(plume);
+    }
+    // Heavy spaceplane tricycle landing gear bogies
+    for (const [gx, gz] of [[0, -5.6], [-2.4, 2.8], [2.4, 2.8]]) {
+      addStatic(new THREE.CylinderGeometry(0.11, 0.11, 0.78, 8), alloyMat, [gx, 0.56, gz]);
+      addStatic(new THREE.CylinderGeometry(0.32, 0.32, 0.34, 12), tireMat, [gx, 0.32, gz], [0, 0, Math.PI / 2]);
     }
   }
 
@@ -219,6 +566,7 @@ function buildVehicleMesh(type) {
     const mesh = new THREE.Mesh(merged, mat);
     mesh.castShadow = !mat.transparent;
     mesh.receiveShadow = true;
+    mesh.userData.isGlass = Boolean(mat.transparent);
     g.add(mesh);
   }
 
@@ -326,42 +674,27 @@ function createCockpitRig() {
   };
 
   // =========================================================================
-  // 1. Ground / Water 1P Cockpit (Clean Low Hood + 16:40 CRT Speedo + Animated Wheel + IK Forearms!)
+  // 1. Ground / Water 1P Cockpit (Sculpted Open-Cabin Interior + 16:40 CRT Speedo + Animated Wheel + IK Forearms!)
   // =========================================================================
   const groundRig = new THREE.Group();
-  // Subtle sloped military vehicle front hood outside windshield (leaves >72% panoramic view clear!)
-  const extHood = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.09, 0.88), hoodPaintMat);
-  extHood.position.set(0, -0.34, -1.06);
-  extHood.rotation.x = 0.05;
-  groundRig.add(extHood);
-
-  const dashBody = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.24), dashMat);
-  dashBody.position.set(0, -0.355, -0.58);
+  const dashBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.11, 0.20), dashMat);
+  dashBody.position.set(0, -0.355, -0.56);
   dashBody.rotation.x = 0.10;
   groundRig.add(dashBody);
 
-  const dashTrim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.008, 0.012), trimMat);
-  dashTrim.position.set(0, -0.282, -0.465);
+  const dashTrim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.007, 0.012), trimMat);
+  dashTrim.position.set(0, -0.296, -0.462);
   groundRig.add(dashTrim);
 
   // Clean raised CRT gauge binnacle right above steering hub so KM/H & RPM are 100% readable!
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.092, 0.10), dashMat);
-  hood.position.set(0, -0.215, -0.545);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.088, 0.095), dashMat);
+  hood.position.set(0, -0.228, -0.540);
   groundRig.add(hood);
 
-  const crtScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.255, 0.082), crtMat);
-  crtScreen.position.set(0, -0.215, -0.492);
+  const crtScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.240, 0.078), crtMat);
+  crtScreen.position.set(0, -0.228, -0.490);
   crtScreen.rotation.x = -0.10;
   groundRig.add(crtScreen);
-
-  // Slim side A-pillars at far windshield edges
-  for (const sx of [-0.66, 0.66]) {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.72, 0.05), dashMat);
-    pillar.position.set(sx, 0.04, -0.56);
-    pillar.rotation.z = sx > 0 ? 0.15 : -0.15;
-    pillar.rotation.x = 0.24;
-    groundRig.add(pillar);
-  }
 
   // Steering Column + Animated 3-Spoke Wheel + Hands at 9:30 & 2:30
   const wheelCol = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.15, 10), metalMat);
@@ -778,6 +1111,9 @@ export class VehicleSystem {
       hp: spec.hp,
       maxHp: spec.hp,
       driverId: null,
+      seats: new Array(spec.seats.length).fill(null),
+      aiDriveInput: null,
+      remoteTarget: null,
       headlightsOn: false,
       wakeTimer: 0,
       scrapeSparkCd: 0,
@@ -788,6 +1124,131 @@ export class VehicleSystem {
       _lastPz: pos.z,
     };
     this.vehicles.push(v);
+    return v;
+  }
+
+  findById(vehicleId) {
+    return this.vehicles.find((v) => v.id === vehicleId) || null;
+  }
+
+  enterSeat(v, occupantId, preferredIdx = -1) {
+    if (!v || !occupantId || !Array.isArray(v.seats)) return -1;
+    const existing = v.seats.indexOf(occupantId);
+    if (existing >= 0) {
+      if (preferredIdx >= 0 && preferredIdx < v.seats.length && preferredIdx !== existing) {
+        return this.switchSeat(v, occupantId, preferredIdx);
+      }
+      return existing;
+    }
+    let idx = -1;
+    if (preferredIdx >= 0 && preferredIdx < v.seats.length && !v.seats[preferredIdx]) {
+      idx = preferredIdx;
+    } else if (preferredIdx >= 0 && preferredIdx < v.seats.length && occupantId === 'local' && String(v.seats[preferredIdx]).startsWith('bot_')) {
+      // Local player takes priority over AI bot in a seat, sliding AI to another free seat
+      const aiId = v.seats[preferredIdx];
+      const freeAlt = v.seats.findIndex((s, si) => !s && si !== preferredIdx);
+      if (freeAlt >= 0) v.seats[freeAlt] = aiId;
+      idx = preferredIdx;
+    } else {
+      idx = v.seats.findIndex((s) => !s);
+    }
+    if (idx < 0) return -1;
+    v.seats[idx] = occupantId;
+    v.driverId = v.seats[0] || null;
+    v._settledFrames = 0;
+    return idx;
+  }
+
+  leaveSeat(v, occupantId) {
+    if (!v || !occupantId || !Array.isArray(v.seats)) return false;
+    let changed = false;
+    for (let i = 0; i < v.seats.length; i++) {
+      if (v.seats[i] === occupantId) {
+        v.seats[i] = null;
+        changed = true;
+      }
+    }
+    v.driverId = v.seats[0] || null;
+    if (!v.driverId) v.aiDriveInput = null;
+    return changed;
+  }
+
+  switchSeat(v, occupantId, targetIdx) {
+    if (!v || !occupantId || !Array.isArray(v.seats)) return -1;
+    const cur = v.seats.indexOf(occupantId);
+    if (cur < 0) return this.enterSeat(v, occupantId, targetIdx);
+    const len = v.seats.length;
+    const idx = ((targetIdx % len) + len) % len;
+    if (idx === cur) return cur;
+    const other = v.seats[idx];
+    if (!other) {
+      v.seats[cur] = null;
+      v.seats[idx] = occupantId;
+      v.driverId = v.seats[0] || null;
+      return idx;
+    }
+    // Allow seamless swap with AI squadmate (e.g. player switches to passenger -> AI slides into Seat 0 to drive!)
+    if (String(other).startsWith('bot_')) {
+      v.seats[cur] = other;
+      v.seats[idx] = occupantId;
+      v.driverId = v.seats[0] || null;
+      return idx;
+    }
+    return cur;
+  }
+
+  getOccupantSeat(v, occupantId) {
+    if (!v || !occupantId || !Array.isArray(v.seats)) return -1;
+    return v.seats.indexOf(occupantId);
+  }
+
+  countOccupants(v) {
+    if (!v || !Array.isArray(v.seats)) return 0;
+    let n = 0;
+    for (let i = 0; i < v.seats.length; i++) if (v.seats[i]) n++;
+    return n;
+  }
+
+  getSeatWorldPose(v, seatIdx = 0, out = null) {
+    const seatsSpec = v?.spec?.seats || VEHICLE_SPECS.suv.seats;
+    const idx = Math.max(0, Math.min(seatsSpec.length - 1, seatIdx || 0));
+    const s = seatsSpec[idx];
+    const res = out || {
+      hip: new THREE.Vector3(),
+      eye: new THREE.Vector3(),
+      quat: new THREE.Quaternion(),
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      spec: s,
+    };
+    const eul = new THREE.Euler(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
+    res.quat.setFromEuler(eul);
+    res.hip.set(s.hip[0], s.hip[1], s.hip[2]).applyQuaternion(res.quat).add(v.pos);
+    res.eye.set(s.eye[0], s.eye[1], s.eye[2]).applyQuaternion(res.quat).add(v.pos);
+    res.yaw = v.yaw || 0;
+    res.pitch = v.pitch || 0;
+    res.roll = v.roll || 0;
+    res.spec = s;
+    return res;
+  }
+
+  applyRemoteVehiclePose(vehicleId, poseArr) {
+    if (!vehicleId || !Array.isArray(poseArr) || poseArr.length < 4) return null;
+    const v = this.findById(vehicleId);
+    if (!v) return null;
+    if (!v.remoteTarget) {
+      v.remoteTarget = { x: poseArr[0], y: poseArr[1], z: poseArr[2], yaw: poseArr[3], pitch: poseArr[4] || 0, roll: poseArr[5] || 0, ttl: 0.45 };
+    } else {
+      v.remoteTarget.x = poseArr[0];
+      v.remoteTarget.y = poseArr[1];
+      v.remoteTarget.z = poseArr[2];
+      v.remoteTarget.yaw = poseArr[3];
+      v.remoteTarget.pitch = poseArr[4] || 0;
+      v.remoteTarget.roll = poseArr[5] || 0;
+      v.remoteTarget.ttl = 0.45;
+    }
+    v._settledFrames = 0;
     return v;
   }
 
@@ -820,13 +1281,13 @@ export class VehicleSystem {
     }
 
     for (const v of this.vehicles) {
-      const isControlled = v === activeVehicle && input;
+      const localInput = v === activeVehicle && input ? input : null;
+      const effectiveInput = localInput || (v.driverId && String(v.driverId).startsWith('bot_') ? v.aiDriveInput : null);
+      const isControlled = Boolean(effectiveInput);
+      const isRemoteDriven = Boolean(!localInput && v.remoteTarget && v.remoteTarget.ttl > 0);
       if (viewerPos) {
-        // Hide driven ground/water vehicle's external boxy shell in 1P cockpit so our sculpted 1P interior never clips with external roof/hood!
-        const hideForCockpit = v === activeVehicle && (v.domain === 'ground' || v.domain === 'water');
-        if (hideForCockpit) {
-          v.group.visible = false;
-        } else if (v === activeVehicle) {
+        // V5.0: ALL 6 vehicles stay visible in 1P (true hollow open cabins + seated passengers visible!)
+        if (v === activeVehicle) {
           v.group.visible = true;
         } else {
           const distSq = v.pos.distanceToSquared(viewerPos);
@@ -841,6 +1302,31 @@ export class VehicleSystem {
         }
       }
       if (v.scrapeSparkCd > 0) v.scrapeSparkCd = Math.max(0, v.scrapeSparkCd - dt);
+
+      if (isRemoteDriven) {
+        v.remoteTarget.ttl = Math.max(0, v.remoteTarget.ttl - dt);
+        const blend = Math.min(1, dt * 14);
+        const prevX = v.pos.x, prevZ = v.pos.z;
+        v.pos.x = THREE.MathUtils.lerp(v.pos.x, v.remoteTarget.x, blend);
+        v.pos.y = THREE.MathUtils.lerp(v.pos.y, v.remoteTarget.y, blend);
+        v.pos.z = THREE.MathUtils.lerp(v.pos.z, v.remoteTarget.z, blend);
+        let dyaw = v.remoteTarget.yaw - v.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        v.yaw += dyaw * blend;
+        v.pitch = THREE.MathUtils.lerp(v.pitch, v.remoteTarget.pitch, blend);
+        v.roll = THREE.MathUtils.lerp(v.roll, v.remoteTarget.roll, blend);
+        v.speed = Math.hypot(v.pos.x - prevX, v.pos.z - prevZ) / Math.max(0.008, dt);
+        for (const w of v.refs.wheels) w.rotation.x -= (v.speed * dt) / 0.4;
+        for (let r = 0; r < v.refs.rotors.length; r++) {
+          if (r === 0) v.refs.rotors[r].rotation.y += 22 * dt;
+          else v.refs.rotors[r].rotation.x += 28 * dt;
+        }
+        v._lastPx = v.pos.x; v._lastPy = v.pos.y; v._lastPz = v.pos.z;
+        v.group.position.copy(v.pos);
+        v.group.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ');
+        continue;
+      }
 
       // Wake up sleeping parked vehicle immediately if controlled, moving, or externally repositioned
       const posMovedExternally =
@@ -874,16 +1360,16 @@ export class VehicleSystem {
         continue;
       }
 
-      const throttle = isControlled ? (input.forward - input.backward) : 0;
-      const steer = isControlled ? (input.left - input.right) : 0;
-      const ascend = isControlled ? (input.up - input.down) : 0;
-      const boost = isControlled && input.boost ? 1.45 : 1.0;
+      const throttle = isControlled ? ((effectiveInput.forward || 0) - (effectiveInput.backward || 0)) : 0;
+      const steer = isControlled ? ((effectiveInput.left || 0) - (effectiveInput.right || 0)) : 0;
+      const ascend = isControlled ? ((effectiveInput.up || 0) - (effectiveInput.down || 0)) : 0;
+      const boost = isControlled && effectiveInput.boost ? 1.45 : 1.0;
 
       if (v.domain === 'ground') {
         v.steerAngle = THREE.MathUtils.lerp(v.steerAngle || 0, steer, Math.min(1, dt * 10));
         const accel = throttle * v.spec.accel * boost;
         v.speed += accel * dt;
-        const drag = isControlled && input.handbrake ? 5.5 : throttle === 0 ? 2.6 : 0.7;
+        const drag = isControlled && effectiveInput.handbrake ? 5.5 : throttle === 0 ? 2.6 : 0.7;
         v.speed *= Math.max(0, 1 - drag * dt);
         v.speed = THREE.MathUtils.clamp(v.speed, -v.spec.maxSpeed * 0.4, v.spec.maxSpeed * boost);
 
@@ -989,14 +1475,14 @@ export class VehicleSystem {
       } else if (v.domain === 'air' || v.domain === 'space') {
         const isSpace = v.domain === 'space';
         const inZeroG = isSpace && v.pos.y > SPACE_START_Y;
-        const yawRate = isControlled ? ((input.yawLeft - input.yawRight) + steer * 0.65) : 0;
+        const yawRate = isControlled ? (((effectiveInput.yawLeft || 0) - (effectiveInput.yawRight || 0)) + steer * 0.65) : 0;
         v.yaw += yawRate * v.spec.turnRate * dt;
 
         const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
         const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
 
         const fwdAcc = throttle * v.spec.accel * boost;
-        const strafeAcc = isControlled ? (input.strafeRight - input.strafeLeft) * v.spec.accel * 0.55 : 0;
+        const strafeAcc = isControlled ? ((effectiveInput.strafeRight || 0) - (effectiveInput.strafeLeft || 0)) * v.spec.accel * 0.55 : 0;
         const vertAcc = isControlled
           ? ascend * (isSpace ? (boost > 1 ? 140 : 75) : 24) * (v.type === 'vtol' ? 1.4 : 1.0)
           : 0;

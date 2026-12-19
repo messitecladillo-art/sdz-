@@ -1,9 +1,9 @@
 {
   "version": "2.0.0",
-  "passed": 26,
+  "passed": 27,
   "checks": [
     {
-      "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=20333, faces=2375840, floors=213992, outerBldgs=101)",
+      "name": "Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=77501, faces=2302702, floors=204048, outerBldgs=101)",
       "ok": true
     },
     {
@@ -105,7 +105,11 @@
     {
       "name": "V4.0 anti-stuck depenetration + QSZ-92G sidearm + Karambit melee/backstab + 4 throwables/smoke LOS/thermite + tiered armor plates",
       "ok": true
+    },
+    {
+      "name": "V5.0 map stairwell/portal fixes + DOOR shader + CS keybinds/buy sheet + 6 hollow zero-occlusion multi-seat vehicles + WS seat sync",
+      "ok": true
     }
   ],
-  "elapsedSec": 2.91
+  "elapsedSec": 2.87
 }

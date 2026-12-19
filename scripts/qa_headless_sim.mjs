@@ -16,7 +16,7 @@ import { CampusCollider, openTacticalPortals } from '../src/engine/physics/Campu
 import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
 import { WEAPON_DEFS, THROWABLE_DEFS } from '../src/game/weapons/WeaponDefs.js';
 import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
-import { VehicleSystem } from '../src/game/vehicles/VehicleSystem.js';
+import { VehicleSystem, VEHICLE_SPECS } from '../src/game/vehicles/VehicleSystem.js';
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
 import { TacticalAvatar, OPERATOR_ORDER, stripZeroMorphTargets } from '../src/game/entities/TacticalAvatar.js';
 import { spatializeStaticMeshes } from '../src/engine/CampusWorld.js';
@@ -977,8 +977,145 @@ async function run() {
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc4), 'main.js must remain 100% shadowBlur-free in V4.0');
   });
 
+  // 13. V5.0 Map Surgical Fixes (Stairwells, Duty Room, Wenchangyuan 1F, DOOR Shader), CS Keybinds & Buy Sheet,
+  //     6 Hollow Open-Cabin Zero-Occlusion Vehicles, Multi-Seat AI Boarding/Chauffeur & 2-Client WS Seat/Pose Sync
+  const v5Srv = createSdzgtaServer({ port: 0 });
+  const { port: v5Port } = await v5Srv.listen();
+  try {
+    const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
+    assert.equal(v5Health.version, '5.0.0', `Expected server version 5.0.0, got ${v5Health.version}`);
+
+    const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
+    const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
+    const inboxB = [];
+    await Promise.all([
+      new Promise((res, rej) => { wsA.once('open', res); wsA.once('error', rej); }),
+      new Promise((res, rej) => { wsB.once('open', res); wsB.once('error', rej); }),
+    ]);
+    wsB.on('message', (d) => inboxB.push(JSON.parse(d.toString())));
+    wsA.send(JSON.stringify({ t: 's', p: [12, 0.2, 34, 1.1, 0, 14.5], f: 4, w: 'qbz191', o: 'student', v: 'veh_1', vs: 0, vp: [12, 0.2, 34, 1.1, 0.02, -0.01] }));
+    await new Promise((r) => setTimeout(r, 140));
+    const seatSync = inboxB.find((m) => (m.t === 'ps' || m.t === 'b') && (m.t === 'ps' ? m.v === 'veh_1' : m.list?.some((x) => x.v === 'veh_1')));
+    const psItem = seatSync?.t === 'b' ? seatSync.list.find((x) => x.v === 'veh_1') : seatSync;
+    assert.ok(psItem && psItem.v === 'veh_1' && psItem.vs === 0 && Array.isArray(psItem.vp) && psItem.vp.length === 6,
+      `WS multi-seat sync must relay v, vs, and 6-DOF vp pose (got ${JSON.stringify(psItem)})`);
+    wsA.close();
+    wsB.close();
+  } finally {
+    await v5Srv.close();
+  }
+
+  check('V5.0 map stairwell/portal fixes + DOOR shader + CS keybinds/buy sheet + 6 hollow zero-occlusion multi-seat vehicles + WS seat sync', () => {
+    // 13a. Surgical map fixes: Laixiu 2F-5F open stairwell, GrandStair, Chengda NorthStair 2F-4F, SouthGate DutyRoom, Wenchangyuan 1F
+    const checkClear = (label, sx, sy, sz, minHead = 2.6) => {
+      const w = siteToWorld(sx, sy, sz);
+      const fl = collider.floorAt(w.x, w.z, sz + 0.8, sz - 3.5);
+      assert.ok(fl !== null, `${label} must have valid walkable floor`);
+      const ceil = collider.ceilingAt(w.x, w.z, fl, 8.0);
+      if (ceil !== null) {
+        assert.ok(ceil - fl >= minHead, `${label} headroom must be >=${minHead}m (got ${(ceil - fl).toFixed(2)}m)`);
+      }
+      assert.equal(collider.blocked(w.x, fl, w.z, 1.72, 0.30), false, `${label} must NOT be blocked`);
+    };
+    checkClear('Laixiu 2F stairwell landing', 89.2, 219.1, 4.3, 3.2);
+    checkClear('Laixiu 3F stairwell landing', 89.2, 219.1, 8.1, 3.2);
+    checkClear('Laixiu 4F stairwell landing', 89.2, 219.1, 11.9, 3.2);
+    checkClear('Laixiu 5F stairwell landing', 89.2, 219.1, 15.8, 3.2);
+    checkClear('Laixiu exterior grand stairs', 125.0, 224.2, 3.0, 2.6);
+    checkClear('Chengda NorthStair 2F', 131.8, 94.0, 4.4, 3.0);
+    checkClear('Chengda NorthStair 3F', 133.7, 94.0, 8.2, 3.0);
+    checkClear('Chengda NorthStair 4F', 131.8, 94.0, 12.0, 3.0);
+    checkClear('SouthGate DutyRoom doorway', 119.1, 370.8, 0.2, 2.2);
+    checkClear('SouthGate DutyRoom interior', 115.0, 369.8, 0.8, 2.8);
+    checkClear('Wenchangyuan 1F hall', 176.0, 368.0, 1.2, 2.6);
+
+    const surfSrc5 = fs.readFileSync(path.join(ROOT, 'src/engine/render/CampusSurfaces.js'), 'utf8');
+    assert.ok(surfSrc5.includes("DOOR = 14") && surfSrc5.includes("paints(DOOR, '414D53')"), 'CampusSurfaces must shade #414D53 doors as role DOOR=14');
+
+    // 13b. CS:GO / CS2 equipCsSlot(1..5) + 3-mode chorded grenade throw (0.52 / 0.76 / 1.0) + #buyModal editorial DOM
+    const cam5 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+    const w5 = new WeaponSystem(new THREE.Scene(), cam5, collider, new VFXPool(new THREE.Scene()), new ProceduralAudio(), null);
+    w5.equip('awm');
+    assert.equal(w5.primaryId, 'awm', 'Equipping primary must remember primaryId');
+    w5.equipCsSlot(2);
+    assert.equal(w5.activeId, 'qsz92', 'CS Slot 2 must equip QSZ-92G pistol');
+    w5.equipCsSlot(3);
+    assert.equal(w5.activeId, 'karambit', 'CS Slot 3 must equip Karambit knife');
+    w5.equipCsSlot(4);
+    assert.equal(w5.activeId, 'throwable', 'CS Slot 4 must equip active throwable');
+    assert.equal(w5.equipCsSlot(5), 'plate', 'CS Slot 5 must request ceramic armor plate');
+    w5.equipCsSlot(1);
+    assert.equal(w5.activeId, 'awm', 'CS Slot 1 must return directly to remembered primaryId (awm)');
+    const pLow = w5.predictGrenadeTrajectory(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0.2, -1).normalize(), 24, 0.05, 0.52).landingPoint.length();
+    const pMid = w5.predictGrenadeTrajectory(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0.2, -1).normalize(), 24, 0.05, 0.76).landingPoint.length();
+    const pHigh = w5.predictGrenadeTrajectory(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0.2, -1).normalize(), 24, 0.05, 1.0).landingPoint.length();
+    assert.ok(pLow < pMid && pMid < pHigh, `CS chorded 0.76 medium throw must land strictly between low and high (${pLow.toFixed(1)} < ${pMid.toFixed(1)} < ${pHigh.toFixed(1)})`);
+
+    const html5 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const mainSrc5 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(html5.includes('id="buyModal"') && html5.includes('data-cs-slot="1"') && html5.includes('按 E 交互'), 'index.html must expose CS #buyModal, data-cs-slot=1..5 and E interact prompt');
+    assert.ok(mainSrc5.includes("e.code === 'KeyB'") && mainSrc5.includes("e.code === 'KeyF'") && mainSrc5.includes("switchLocalVehicleSeat"), 'main.js must wire CS B/E/F/Z/Y keybinds & vehicle seat switching');
+
+    // 13c. All 6 sculpted hollow open-cabin vehicles: >=450 verts, >=2 seats & ZERO opaque forward windshield occlusion in ±18° x [-8°,+15°]!
+    const vehScene5 = new THREE.Scene();
+    const vs5 = new VehicleSystem(vehScene5, collider, null, null);
+    const ray5 = new THREE.Raycaster();
+    for (const vType of Object.keys(VEHICLE_SPECS)) {
+      const v = vs5.spawn(vType, new THREE.Vector3(0, 0, 0), 0);
+      v.group.updateMatrixWorld(true);
+      let verts = 0;
+      const opaque = [];
+      v.group.traverse((o) => {
+        if (o.isMesh) {
+          verts += o.geometry.attributes.position.count;
+          if (!o.userData.isGlass && !o.material?.transparent) opaque.push(o);
+        }
+      });
+      assert.ok(v.seats.length >= 2, `${vType} must have >=2 seats`);
+      assert.ok(verts >= 450, `${vType} must have >=450 sculpted vertices (got ${verts})`);
+      const pose = vs5.getSeatWorldPose(v, 0);
+      let hits = 0;
+      for (let yawDeg = -18; yawDeg <= 18; yawDeg += 6) {
+        for (let pitchDeg = -8; pitchDeg <= 15; pitchDeg += 5) {
+          const yR = (yawDeg * Math.PI) / 180;
+          const pR = (pitchDeg * Math.PI) / 180;
+          const d = new THREE.Vector3(-Math.sin(yR) * Math.cos(pR), Math.sin(pR), -Math.cos(yR) * Math.cos(pR)).normalize();
+          ray5.set(pose.eye, d);
+          ray5.near = 0.08;
+          ray5.far = 20;
+          if (ray5.intersectObjects(opaque, false).length > 0) hits++;
+        }
+      }
+      assert.equal(hits, 0, `${vType} 1P cockpit forward cone (±18°×[-8°,+15°]) must have ZERO opaque self-occlusion (got ${hits} hits)`);
+    }
+
+    // 13d. Multi-seat AI squadmate boarding, passenger seat switch & AI Chauffeur driving!
+    const dir5 = new BotAndHordeDirector(vehScene5, collider, w5, new VFXPool(vehScene5), new ProceduralAudio());
+    const startP = siteToWorld(123.5, 362.0, 0.12);
+    dir5.configureMode('hazard', 6, 'standard', startP);
+    const suv5 = vs5.spawn('suv', startP.clone(), Math.PI);
+    assert.equal(vs5.enterSeat(suv5, 'local', 0), 0, 'Player must board SUV Seat 0');
+    const boarded = dir5.boardFriendlySquadmates(suv5, vs5, startP, 48);
+    assert.ok(boarded.length >= 2, `Expected >=2 friendly Alpha squadmates to board SUV (got ${boarded.length})`);
+    assert.ok(vs5.countOccupants(suv5) >= 3, `SUV must carry player + >=2 AI teammates (got ${vs5.countOccupants(suv5)})`);
+    // Player switches from Seat 0 -> Seat 1 -> AI teammate slides into Seat 0 as AI Chauffeur and drives SUV!
+    const newSeat = vs5.switchSeat(suv5, 'local', 1);
+    assert.equal(newSeat, 1, 'Player must switch cleanly to passenger Seat 1');
+    assert.ok(String(suv5.seats[0]).startsWith('bot_'), 'AI squadmate must swap into Seat 0 as AI Chauffeur');
+    const localProxy = { id: 'local', team: 'alpha', pos: startP.clone(), alive: true, crouch: false, downed: false, vehicle: suv5 };
+    const startSuvPos = suv5.pos.clone();
+    for (let step = 0; step < 18; step++) {
+      dir5.update(0.05, localProxy, [], {}, null, vs5);
+      vs5.update(0.05, suv5, null, localProxy.pos, [localProxy, ...dir5.bots], null, null);
+    }
+    assert.ok(suv5.pos.distanceTo(startSuvPos) > 1.0, `AI Chauffeur must physically drive SUV forward (moved ${suv5.pos.distanceTo(startSuvPos).toFixed(2)}m)`);
+    assert.equal(suv5.group.visible, true, 'Driven/ridden vehicle external sculpted mesh MUST remain visible in 1P');
+    const disembarked = dir5.disembarkSquadmates(suv5, vs5, collider);
+    assert.ok(disembarked >= 2, 'disembarkSquadmates must exit all AI passengers cleanly');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V4.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

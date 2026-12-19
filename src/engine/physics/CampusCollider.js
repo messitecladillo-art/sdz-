@@ -33,16 +33,17 @@ const _upDir = new THREE.Vector3(0, 1, 0);
 const _upHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 /**
- * 门洞与改造区外壳裁剪表（精确世界坐标，同步对应 archviz v3/v4 实拍室内入口）
+ * 门洞与改造区外壳裁剪表（精确世界坐标，同步对应 archviz v2/v3/v4 全部实拍室内外改造）
  */
+const SERVICE_RAMP_RAD = (8.5 * Math.PI) / 180;
 const PORTAL_CUTS = [
-  // 1. 环青桥北端冲突铁栏（沿用源仓库 openEastLanding）
+  // 1. 环青桥北端冲突铁栏（兼容补底，连同整体旧环青桥移除双重保障）
   {
     matchName: /环青桥/,
     matchMat: /^#(?:A19F90|C2C0B1|BEBCAC|C4C0B1|D1CAB9)$/i,
     minX: -53.58, maxX: -51.12, minZ: 27.35, maxZ: 29.15, minY: -2, maxY: 5,
   },
-  // 2. 成达楼旧内庭连桥、东门厅门洞、四层南露台门洞（含旧窗框彻底清理）
+  // 2. 成达楼旧内庭连桥、东门厅门洞、四层南露台全宽门洞（教室 + 北梯口 + 高三集备室）与北翼梯井楼板开洞
   {
     matchName: /内庭与北楼/,
     minX: 105.5 - ORIGIN_X, maxX: 140.5 - ORIGIN_X,
@@ -51,23 +52,43 @@ const PORTAL_CUTS = [
   },
   {
     matchName: /内庭与北楼/,
-    minX: 114.6 - ORIGIN_X, maxX: 131.4 - ORIGIN_X,
+    minX: 114.6 - ORIGIN_X, maxX: 138.2 - ORIGIN_X,
     minZ: 99.4 - ORIGIN_Y, maxZ: 100.9 - ORIGIN_Y,
     minY: 11.0, maxY: 14.5,
   },
-  // 3. 文昌楼西门挑空厅（严格对齐 archviz/wenchang_v4.py limit）
+  {
+    matchName: /内庭与北楼/,
+    minY: 3.40, maxY: 15.05,
+    horizontalSlabOverlap: {
+      minX: 130.86 - ORIGIN_X, maxX: 134.60 - ORIGIN_X,
+      minZ: 90.25 - ORIGIN_Y, maxZ: 96.12 - ORIGIN_Y,
+    },
+  },
+  // 3. 文昌楼西门挑空厅（严格对齐 archviz/wenchang_v4.py limit）+ 旧跨路过街廊剥离（siteX <= 150.72，完整保留文昌楼西墙）
   {
     matchName: /过街廊与文体楼/,
     minX: 150.2 - ORIGIN_X, maxX: 169.9 - ORIGIN_X,
     minZ: 236.4 - ORIGIN_Y, maxZ: 259.65 - ORIGIN_Y,
     minY: -0.1, maxY: 11.05,
   },
-  // 4. 北苑学生食堂二层折返梯入口与旧实心二层箱体
+  {
+    matchName: /过街廊与文体楼/,
+    minX: 139.5 - ORIGIN_X, maxX: 150.72 - ORIGIN_X,
+    minZ: 210.5 - ORIGIN_Y, maxZ: 226.5 - ORIGIN_Y,
+    minY: -0.2, maxY: 20.5,
+  },
+  // 4. 北苑学生食堂二层折返梯入口到底裁剪与旧实心二层箱体
   {
     matchName: /学生食堂/,
     minX: 38.0 - ORIGIN_X, maxX: 88.2 - ORIGIN_X,
     minZ: 107.2 - ORIGIN_Y, maxZ: 132.2 - ORIGIN_Y,
     minY: 4.42, maxY: 9.8,
+  },
+  {
+    matchName: /学生食堂/,
+    minX: 87.2 - ORIGIN_X, maxX: 88.5 - ORIGIN_X,
+    minZ: 107.2 - ORIGIN_Y, maxZ: 132.2 - ORIGIN_Y,
+    minY: 3.82, maxY: 9.8,
   },
   // 5. 学思桥南岸旧步道段防 Z-fighting
   {
@@ -83,19 +104,82 @@ const PORTAL_CUTS = [
     minZ: 137.0 - ORIGIN_Y, maxZ: 185.5 - ORIGIN_Y,
     minY: 0.28, maxY: 15.6,
   },
-  // 7. 来秀楼三层七间教室旧南窗与封板裁剪（对应 rooms_v3 精细教室）
+  // 7. 来秀楼：彻底剥离 V1 旧南向外廊、西楼梯间未开洞封板(#B1B8B9)、旧正门大阶、旧高女儿墙与三层七教室隔墙
+  {
+    matchName: /来秀楼/,
+    minX: 80.5 - ORIGIN_X, maxX: 141.5 - ORIGIN_X,
+    minZ: 218.08 - ORIGIN_Y, maxZ: 226.5 - ORIGIN_Y,
+    minY: -0.2, maxY: 19.18,
+  },
+  {
+    matchName: /来秀楼/,
+    minX: 80.5 - ORIGIN_X, maxX: 141.5 - ORIGIN_X,
+    minZ: 220.08 - ORIGIN_Y, maxZ: 226.5 - ORIGIN_Y,
+    minY: 19.15, maxY: 22.2,
+  },
   {
     matchName: /来秀楼/,
     minX: 80.5 - ORIGIN_X, maxX: 141.0 - ORIGIN_X,
     minZ: 208.2 - ORIGIN_Y, maxZ: 218.8 - ORIGIN_Y,
     minY: 7.75, maxY: 11.45,
   },
-  // 8. 省丹中南门伸缩门与北门道闸全开（minY=0.24 只裁栏杆门体，100% 保留脚下沥青路面！）
+  // 来秀楼附属旧构件剥离（旧网架、旧推测圆盘、旧外廊扶手、旧悬空排水管、阶前冲突花箱）
+  {
+    matchName: /通廊网架与外墙分缝/,
+    minX: 110.0 - ORIGIN_X, maxX: 151.4 - ORIGIN_X,
+    minZ: 211.3 - ORIGIN_Y, maxZ: 222.5 - ORIGIN_Y,
+    minY: -0.2, maxY: 16.5,
+  },
+  {
+    matchName: /通廊网架与外墙分缝|西端楼翼/,
+    minX: 68.0 - ORIGIN_X, maxX: 78.0 - ORIGIN_X,
+    minZ: 226.5 - ORIGIN_Y, maxZ: 228.2 - ORIGIN_Y,
+    minY: 11.5, maxY: 20.5,
+  },
+  {
+    matchName: /外廊扶手与排窗细部/,
+    minX: 80.5 - ORIGIN_X, maxX: 141.2 - ORIGIN_X,
+    minZ: 219.88 - ORIGIN_Y, maxZ: 220.28 - ORIGIN_Y,
+    minY: 4.5, maxY: 17.0,
+  },
+  {
+    matchName: /屋顶天窗、散热百叶与排水管/,
+    minX: 80.5 - ORIGIN_X, maxX: 141.2 - ORIGIN_X,
+    minZ: 220.05 - ORIGIN_Y, maxZ: 220.65 - ORIGIN_Y,
+    minY: -0.1, maxY: 19.35,
+  },
+  {
+    matchName: /宣传橱窗、花箱与立柱/,
+    minX: 120.5 - ORIGIN_X, maxX: 138.5 - ORIGIN_X,
+    minZ: 221.5 - ORIGIN_Y, maxZ: 226.5 - ORIGIN_Y,
+    minY: -0.1, maxY: 3.5,
+  },
+  // 8. 省丹中南门伸缩门、西侧值班室东侧盲窗封板（完整保留南侧题字石墙）、消防通道旧像素字与北门道闸全开
   {
     matchName: /南门/,
     minX: 116.5 - ORIGIN_X, maxX: 130.5 - ORIGIN_X,
     minZ: 368.0 - ORIGIN_Y, maxZ: 386.0 - ORIGIN_Y,
     minY: 0.24, maxY: 3.1,
+  },
+  {
+    matchName: /西侧铭墙与值守窗/,
+    minX: 118.65 - ORIGIN_X, maxX: 119.50 - ORIGIN_X,
+    minZ: 368.25 - ORIGIN_Y, maxZ: 372.35 - ORIGIN_Y,
+    minY: 0.12, maxY: 3.72,
+  },
+  {
+    matchName: /西侧铭墙与值守窗/,
+    matchMat: /^#A39E8E$/i,
+    minX: 110.50 - ORIGIN_X, maxX: 119.55 - ORIGIN_X,
+    minZ: 366.80 - ORIGIN_Y, maxZ: 372.65 - ORIGIN_Y,
+    minY: 0.10, maxY: 5.55,
+  },
+  {
+    matchName: /消防车道与禁停黄格/,
+    matchMat: /^#E0B957$/i,
+    minX: 112.0 - ORIGIN_X, maxX: 132.0 - ORIGIN_X,
+    minZ: 371.0 - ORIGIN_Y, maxZ: 395.0 - ORIGIN_Y,
+    minY: -0.2, maxY: 0.5,
   },
   {
     matchName: /北门|北苑/,
@@ -110,6 +194,59 @@ const PORTAL_CUTS = [
     minZ: 169.0 - ORIGIN_Y, maxZ: 172.0 - ORIGIN_Y,
     minY: 0.0, maxY: 8.2,
   },
+  // 10. 南区文昌苑：移除与 V5 十一层重面冲突的旧 45m 塔楼，并掏空 1F/2F 旧裙房以贯通八窗口售餐大厅
+  {
+    matchName: /文昌苑.*高层与裙房/,
+    minX: 156.5 - ORIGIN_X, maxX: 218.0 - ORIGIN_X,
+    minZ: 354.5 - ORIGIN_Y, maxZ: 386.5 - ORIGIN_Y,
+    minY: 8.00, maxY: 46.0,
+  },
+  {
+    matchName: /文昌苑.*高层与裙房/,
+    minX: 157.0 - ORIGIN_X, maxX: 195.6 - ORIGIN_X,
+    minZ: 355.0 - ORIGIN_Y, maxZ: 382.6 - ORIGIN_Y,
+    minY: 0.18, maxY: 7.76,
+  },
+  // 11. 南区国际部：剥离旧玻璃连桥与旧三层挑檐（对齐濂溪楼双层平顶与英文弧厅）
+  {
+    matchName: /玻璃连桥与辅房/,
+    minX: 157.0 - ORIGIN_X, maxX: 166.5 - ORIGIN_X,
+    minZ: 329.0 - ORIGIN_Y, maxZ: 355.8 - ORIGIN_Y,
+    minY: 4.40, maxY: 8.50,
+  },
+  {
+    matchName: /西立面玻璃门厅/,
+    minX: 148.5 - ORIGIN_X, maxX: 174.5 - ORIGIN_X,
+    minZ: 280.5 - ORIGIN_Y, maxZ: 333.0 - ORIGIN_Y,
+    minY: 9.95, maxY: 14.0,
+  },
+  // 12. 笔架山：剥离旧东西亭与旧山顶长廊上部木构，100% 保留 #C0B49D 山体坡地
+  {
+    matchName: /西读书亭|东读书亭/,
+    minX: 48.0 - ORIGIN_X, maxX: 83.0 - ORIGIN_X,
+    minZ: 271.5 - ORIGIN_Y, maxZ: 279.5 - ORIGIN_Y,
+    minY: 6.35, maxY: 12.5,
+  },
+  {
+    matchName: /山顶读书长廊/,
+    notMat: /^#C0B49D$/i,
+    minX: 53.0 - ORIGIN_X, maxX: 78.0 - ORIGIN_X,
+    minZ: 273.5 - ORIGIN_Y, maxZ: 277.5 - ORIGIN_Y,
+    minY: 6.20, maxY: 11.0,
+  },
+  // 13. 后勤地下非机动车坡道口地面开槽（8.5° 旋转局部矩形精确对齐 service_v4）
+  {
+    matchName: /场地与街廓|蓝底小场及球网/,
+    minY: -0.25, maxY: 0.25,
+    rotRect: {
+      cx: 211.85 - ORIGIN_X,
+      cz: 288.45 - ORIGIN_Y,
+      cosA: Math.cos(SERVICE_RAMP_RAD),
+      sinA: Math.sin(SERVICE_RAMP_RAD),
+      minU: -1.42, maxU: 1.42,
+      minV: -13.60, maxV: 0.08,
+    },
+  },
 ];
 
 /**
@@ -120,11 +257,14 @@ export function openTacticalPortals(campusRoot) {
   campusRoot.updateMatrixWorld(true);
   let removedTriangles = 0;
 
-  // Remove legacy outdoor courtyard trees/hedges inside newly opened interiors, AND legacy 国际部·北翼 replaced by arts_block
+  // Remove legacy outdoor courtyard trees/hedges inside newly opened interiors, AND superseded V1 objects replaced by V2/V3/V4!
   for (let i = campusRoot.children.length - 1; i >= 0; i--) {
     const child = campusRoot.children[i];
     const cname = child.userData?.name || child.name || '';
-    if (/国际部.*北翼/.test(cname)) {
+    if (
+      /国际部.*北翼/.test(cname) ||
+      /^06[_\s]南苑｜(?:环青桥|池北扶栏与小径|砚池.*临水叠石|砚池.*菖蒲芒苇|砚池.*零星荷叶)/.test(cname)
+    ) {
       campusRoot.remove(child);
       continue;
     }
@@ -134,7 +274,11 @@ export function openTacticalPortals(campusRoot) {
       const inChengda = sx >= 105.5 && sx <= 139.8 && sy >= 99.5 && sy <= 116.0;
       const inWenchang = sx >= 150.0 && sx <= 170.0 && sy >= 237.0 && sy <= 260.0;
       const inGym = sx >= 258.0 && sx <= 297.0 && sy >= 137.0 && sy <= 185.0;
-      if (inChengda || inWenchang || inGym) {
+      const inLaixiuApron = sx >= 119.5 && sx <= 138.5 && sy >= 220.0 && sy <= 235.8;
+      const inGymApron = sx >= 264.0 && sx <= 289.5 && sy >= 183.5 && sy <= 196.0;
+      const inXuesi = sx >= 86.0 && sx <= 97.0 && sy >= 313.9 && sy <= 321.2;
+      const inDiningSouth = sx >= 158.0 && sx <= 196.0 && sy >= 355.0 && sy <= 382.5;
+      if (inChengda || inWenchang || inGym || inLaixiuApron || inGymApron || inXuesi || inDiningSouth) {
         campusRoot.remove(child);
         continue;
       }
@@ -149,7 +293,9 @@ export function openTacticalPortals(campusRoot) {
     owner.traverse((mesh) => {
       if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
       const matName = mesh.material?.name || '';
-      const meshCuts = activeCuts.filter((c) => !c.matchMat || c.matchMat.test(matName));
+      const meshCuts = activeCuts.filter(
+        (c) => (!c.matchMat || c.matchMat.test(matName)) && (!c.notMat || !c.notMat.test(matName))
+      );
       if (!meshCuts.length) return;
 
       const geo = mesh.geometry;
@@ -171,14 +317,42 @@ export function openTacticalPortals(campusRoot) {
         const ib = index ? index.getX(j + 1) : j + 1;
         const ic = index ? index.getX(j + 2) : j + 2;
         const a = ia * 3, b = ib * 3, c = ic * 3;
-        const cx = (xyz[a] + xyz[b] + xyz[c]) / 3;
-        const cy = (xyz[a + 1] + xyz[b + 1] + xyz[c + 1]) / 3;
-        const cz = (xyz[a + 2] + xyz[b + 2] + xyz[c + 2]) / 3;
+        const ax = xyz[a], ay = xyz[a + 1], az = xyz[a + 2];
+        const bx = xyz[b], by = xyz[b + 1], bz = xyz[b + 2];
+        const cxv = xyz[c], cyv = xyz[c + 1], czv = xyz[c + 2];
+        const cx = (ax + bx + cxv) / 3;
+        const cy = (ay + by + cyv) / 3;
+        const cz = (az + bz + czv) / 3;
 
         let drop = false;
         for (let k = 0; k < meshCuts.length; k++) {
           const box = meshCuts[k];
-          if (cx >= box.minX && cx <= box.maxX && cy >= box.minY && cy <= box.maxY && cz >= box.minZ && cz <= box.maxZ) {
+          if (cy < box.minY || cy > box.maxY) continue;
+          if (box.horizontalSlabOverlap) {
+            if (Math.abs(ay - by) < 0.06 && Math.abs(by - cyv) < 0.06) {
+              const tMinX = Math.min(ax, bx, cxv), tMaxX = Math.max(ax, bx, cxv);
+              const tMinZ = Math.min(az, bz, czv), tMaxZ = Math.max(az, bz, czv);
+              const ov = box.horizontalSlabOverlap;
+              if (tMaxX >= ov.minX && tMinX <= ov.maxX && tMaxZ >= ov.minZ && tMinZ <= ov.maxZ) {
+                drop = true;
+                break;
+              }
+            }
+            continue;
+          }
+          if (box.rotRect) {
+            const rr = box.rotRect;
+            const dx = cx - rr.cx;
+            const dz = cz - rr.cz;
+            const u = dx * rr.cosA + dz * rr.sinA;
+            const v = -dx * rr.sinA + dz * rr.cosA;
+            if (u >= rr.minU && u <= rr.maxU && v >= rr.minV && v <= rr.maxV) {
+              drop = true;
+              break;
+            }
+            continue;
+          }
+          if (cx >= box.minX && cx <= box.maxX && cz >= box.minZ && cz <= box.maxZ) {
             drop = true;
             break;
           }

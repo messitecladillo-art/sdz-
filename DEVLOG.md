@@ -335,3 +335,27 @@
 - **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
   - 平视转动 **`134.6 FPS`（`avg 7.43ms / p50 8.3ms`）**、穿树行走 **`124.2 FPS`（`p99 12.8ms / max 12.8ms`）**、3D PiP 双倍镜实弹开火 **`88.3 FPS`（`p50 12.4ms / p95 16.6ms`）**、180 帧综合 **`111.9 FPS`（`avg 8.94ms / p50 8.4ms / p95 12.6ms`，较 V3.9 暴涨 `+23.6 FPS` / +26.7%）**；
   - **7/7 ADS 开镜射击矩阵全绿**（含 `qsz92`）、`fboResizes = 0`、`errors = []`；视觉复检 `v40_qsz92_and_lv4_armor.png`（136 FPS）、`v35_ads_pip_firing_muzzle.png`、`v37_muzzle_flame_and_hit_ink.png`、`v39_interactive_flowchart.png` 与实时 `http://localhost:3000` 浏览器 `1280×800` 零重叠核验全部通过。
+
+---
+
+## V5.0 全图建筑重面/断头梯手术级修复 × 100% CS 键位与 B 键武备单 × 精雕镂空多座载具与联机同乘
+
+### 1. 省丹中全图 13 处 V1/V5 重面、断头梯与假门扇根治（`CampusCollider.js`, `CampusCoords.js`, `CampusSurfaces.js`, `main.js`）
+- **根因诊断**：`public/assets/campus.glb` 保留的是 V1 未执行 `archviz/*.py .prepare(s)` 的原始壳体，与 `interiors_*_v5.glb` 叠加时在来秀楼西楼梯间（`#B1B8B9` 未开洞封板）、来秀楼过街连廊/南立面、成达楼北楼楼梯间（4 层完整楼板封死楼梯井）、南门西侧门卫值班室（`#A39E8E` 实心核）、文昌苑旧 45m 塔楼与 1F 裙房、国际部旧连桥/三层挑檐、笔架山旧木亭长廊、砚池旧环青桥及后勤地下坡道口产生重面与阻挡；此外全校约 1,200 扇 `#414D53` 暗灰门扇在 `CampusSurfaces.js` 中未映射。
+- **手术级精准剥离（`openTacticalPortals`: `77,501` 裁剪面）**：
+  - 扩充 `PORTAL_CUTS` 支持 `notMat`、`horizontalSlabOverlap`（精准剔除横跨楼梯井的宽幅未开洞楼板）与 `rotRect`（对齐 `service_v4` 8.5° 旋转地下车库坡道槽），并整对象退役 V1 旧环青桥、临水叠石与苇草残件；
+  - 实测来秀楼 1F–5F 西楼梯间净高 **`3.59–3.78m`（`blocked=false`）**、成达楼北楼梯间 2F–4F 净高 **`3.34–3.39m`（`blocked=false`）**、南门门卫值班室东门 `(119.1, 370.8)` 与室内 `(115.0, 369.8)` 无障碍贯通（完整保留南侧题字石墙）、文昌苑 1F 八窗口售餐大厅净高 `3.20m`；
+  - `CampusSurfaces.js` 新增 **`DOOR = 14`**，零额外 Draw Call 将 `#414D53` 升级为带门框、内凹门板、上亮反光窗与金属拉手的真实教室门；`main.js` 修复 `#wpPrimary` `撤离·撤离点1` 重复前缀与 `padBot = 248` 防遮挡右下角弹药签。
+
+### 2. 100% CS:GO / CS2 键位对齐与非卡片编辑风 `#buyModal`（`WeaponSystem.js`, `public/index.html`, `MobileTouchHUD.js`, `main.js`）
+- `WeaponSystem` 记住 `primaryId` 并新增 `equipCsSlot(1..5)`（完整兼容旧 `equipSlot(1..8)`）；`main.js` 按 CS 肌肉记忆重写绑定：`1` 主武、`2` 92G 手枪、`3` 爪刀、`4` 投掷物（新增 **LMB+RMB 双键中抛 `0.76`**）、`5` 陶瓷插板、**`B` 打开 5 栏羊皮纸无圆角 `#buyModal`**（`Alt+B` 切全自动/单发）、**`Q` 上次武器**、**`E` 独立 `+use` 交互/上下车**、**`F` 独立 `+lookatweapon` 纯检视**、`Y`/`Enter` 聊天、`Z`/`V` 8 瓣无线电轮盘；重跑 `build_claude_fonts.py`（`4,256` 字形）补齐全部 V5.0 新字。
+
+### 3. 6 款 42–68 部件精雕镂空载具 × 零遮挡 1P 座舱 × AI/真人同乘与车内开火（`VehicleSystem.js`, `BotAndHordeDirector.js`, `server/index.mjs`, `MultiplayerClient.js`, `main.js`）
+- 重构全部 6 款载具为高细节分材质合批镂空模型（`suv` 6,472 顶/4 座、`coupe` 4,024 顶/2 座、`boat` 3,384 顶/4 座、`heli` 5,036 顶/4 座、`vtol` 3,842 顶/2 座、`shuttle` 5,109 顶/4 座），全面保持 `v.group.visible = true`，并通过 3D `THREE.Raycaster` 自动化断言验证 6 车 1 号位眼点在 **`±18° × [-8°, +15°]` 前向视野内 0 处不透明遮挡**；同步为 `deployVehiclePreset()` 增加空车复用与侧向防重叠间距，彻底杜绝重复召车机头机尾堆叠。
+- 新增完整多座 API（`enterSeat` / `leaveSeat` / `switchSeat` / `getSeatWorldPose` / `applyRemoteVehiclePose`）：烽火/沙盒默认在南门 SUV 旁编组 2 名 Alpha 随行干员，上车自动同乘或按 `H` 鸣笛集结；乘员按真实坐姿 (`hip.y - 0.56`) 坐于车内并可向 66m 敌方扫射；玩家车内按 `F1–F4` / `C` 换座进入副驾/后排后解锁 **1P 自由瞄准、3D PiP 双倍镜开镜、开火与投雷**，同时 AI 队友自动接管 1 号位执行避障代驾；`server/index.mjs`（v5.0.0）与 `MultiplayerClient` 同步新增 `vs`（座位）与 `vp`（6-DOF 载具位姿）WebSocket 广播。
+
+### 4. V5.0 全量实机验收数据
+- **无头 CLI QA (`npm run test:sim`)**：**27/27 PASS（`2.87s`）**（新增 Check 27 覆盖全图楼梯间/值班室/文昌苑 1F 净空、`DOOR = 14` 着色器、CS `equipCsSlot`/中抛 `0.76`/`#buyModal`、6 车 `>=450` 顶点 + `±18°×[-8°,+15°]` 零遮挡 3D 射线测试、多座 AI 上车/换座代驾与双客户端 WebSocket `vs`/`vp` 同步）。
+- **RTX 4060 实机 1080p 压测 (`docs/qa_v35_perf_report.json`)**：
+  - 平视转动 **`134.6 FPS`**（`avg 7.43ms / max 16.7ms`）、穿树行走 **`125.2 FPS`**（`max 16.6ms`）、3D PiP 双倍镜开火 **`85.2 FPS`**（`max 20.9ms`）、180 帧综合 **`110.5 FPS`（`avg 9.05ms / p50 8.4ms / p95 16.7ms / max 20.9ms`）**；
+  - `7/7` ADS 开镜射击全绿、`fboResizes = 0`、`errors = []`；逐张核验 `v50_laixiu_stairwell_fixed.png`（98 FPS，西楼梯间断头封板彻底清除）、`v50_laixiu_grand_stairs_fixed.png`（单层清爽南立面）、`v50_shuttle_1p_cockpit_clear.png`（110 FPS，天梭 SSTO 1P 全景无遮挡驾驶舱 + 3/4 乘员）、`v50_suv_1p_passenger_driveby.png`（132 FPS，副驾 1P 持枪开火 + AI 队友坐于主驾代驾驶出南门）、`v50_cs_buy_sheet.png`（5 栏非卡片羊皮纸武备单）全部通过；`restore_assets.py` 全绿、`check:git-size` 527 文件全部 `< 45 MB`、合规扫描 `0` 命中。

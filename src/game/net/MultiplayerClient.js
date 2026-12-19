@@ -148,6 +148,9 @@ export class MultiplayerClient {
     if (msg.w) expanded.weaponId = msg.w;
     if (msg.o) expanded.operatorId = msg.o;
     if (msg.v !== undefined) expanded.vehicleId = msg.v;
+    if (msg.vs !== undefined) expanded.vehicleSeat = Number(msg.vs);
+    if (Array.isArray(msg.vp)) expanded.vp = msg.vp;
+    if (msg.v === null) { expanded.vehicleSeat = -1; expanded.vp = null; }
     this._upsertPeer(expanded);
   }
 
@@ -249,7 +252,8 @@ export class MultiplayerClient {
       Math.abs(x - prev.x) > 0.02 || Math.abs(y - prev.y) > 0.02 || Math.abs(z - prev.z) > 0.02 ||
       Math.abs(yaw - prev.yaw) > 0.02 || flags !== prev.flags ||
       state.weaponId !== prev.weaponId || state.operatorId !== prev.operatorId ||
-      state.vehicleId !== prev.vehicleId || state.team !== prev.team;
+      state.vehicleId !== prev.vehicleId || state.vehicleSeat !== prev.vehicleSeat ||
+      state.team !== prev.team;
 
     if (!moved && !force) return;
 
@@ -257,13 +261,21 @@ export class MultiplayerClient {
     if (state.team && (!prev || state.team !== prev.team || force)) pkt.tm = state.team;
     if (!prev || state.weaponId !== prev.weaponId || force) pkt.w = state.weaponId;
     if (!prev || state.operatorId !== prev.operatorId || force) pkt.o = state.operatorId;
-    if (!prev || state.vehicleId !== prev.vehicleId) pkt.v = state.vehicleId || null;
+    if (!prev || state.vehicleId !== prev.vehicleId || force) pkt.v = state.vehicleId || null;
+    if (state.vehicleId) {
+      pkt.vs = Number(state.vehicleSeat ?? 0);
+      if (Array.isArray(state.vp) && state.vp.length >= 6) {
+        pkt.vp = state.vp.map(q2);
+      }
+    } else if (prev && prev.vehicleId) {
+      pkt.vs = -1;
+    }
 
     const raw = JSON.stringify(pkt);
     this.ws.send(raw);
     this.bytesSent += raw.length;
     this.packetsSent++;
-    this._lastSent = { x, y, z, yaw, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, team: state.team };
+    this._lastSent = { x, y, z, yaw, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, vehicleSeat: state.vehicleSeat, team: state.team };
   }
 
   sendFire(weaponId, origin, dir) {
@@ -321,7 +333,7 @@ export class MultiplayerClient {
     return this._remoteArray;
   }
 
-  update(dt, localState, camera = null, localPos = null, collider = null) {
+  update(dt, localState, camera = null, localPos = null, collider = null, vehiclesSys = null) {
     // 20 Hz active delta sync + 2 Hz stationary heartbeat
     this._syncAcc += dt;
     this._heartbeatAcc += dt;
@@ -349,9 +361,36 @@ export class MultiplayerClient {
     let idx = 0;
     for (const p of this.peers.values()) {
       idx++;
-      p.pos.lerp(p.targetPos, alpha);
-      p.avatar.root.position.copy(p.pos);
-      p.avatar.root.rotation.y = p.state.yaw || 0;
+      const wantVehId = p.state.vehicleId || null;
+      if (vehiclesSys && p._boundVehId && p._boundVehId !== wantVehId) {
+        const oldV = vehiclesSys.findById(p._boundVehId);
+        if (oldV) vehiclesSys.leaveSeat(oldV, p.id);
+        p._boundVehId = null;
+      }
+      if (vehiclesSys && wantVehId) {
+        const v = vehiclesSys.findById(wantVehId);
+        if (v) {
+          const seatIdx = Math.max(0, Number(p.state.vehicleSeat ?? 0));
+          vehiclesSys.enterSeat(v, p.id, seatIdx);
+          p._boundVehId = wantVehId;
+          if (seatIdx === 0 && Array.isArray(p.state.vp)) {
+            vehiclesSys.applyRemoteVehiclePose(wantVehId, p.state.vp);
+          }
+          const pose = vehiclesSys.getSeatWorldPose(v, seatIdx);
+          p.pos.set(pose.hip.x, pose.hip.y - 0.56, pose.hip.z);
+          p.targetPos.copy(p.pos);
+          p.avatar.root.position.copy(p.pos);
+          p.avatar.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
+        } else {
+          p.pos.lerp(p.targetPos, alpha);
+          p.avatar.root.position.copy(p.pos);
+          p.avatar.root.rotation.set(0, p.state.yaw || 0, 0, 'YXZ');
+        }
+      } else {
+        p.pos.lerp(p.targetPos, alpha);
+        p.avatar.root.position.copy(p.pos);
+        p.avatar.root.rotation.set(0, p.state.yaw || 0, 0, 'YXZ');
+      }
       p._talkTimer = Math.max(0, (p._talkTimer || 0) - dt);
 
       if (!p.alive) {

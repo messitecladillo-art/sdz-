@@ -82,11 +82,11 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V4.0 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '4.0.0', `Expected version 4.0.0, got ${bootMetrics.version}`);
-    assert.equal(bootMetrics.assistMode, true, 'V4.0 zero-barrier smart assist must be ON by default');
-    assert.equal(bootMetrics.armorTier, 2, 'V4.0 must boot with Lv.2 tiered armor + helmet');
-    assert.equal(bootMetrics.armorPlates, 4, 'V4.0 must boot with 4 ceramic armor plates');
+    console.log('[V5.0 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '5.0.0', `Expected version 5.0.0, got ${bootMetrics.version}`);
+    assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
+    assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
+    assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
     assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
     assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
 
@@ -225,6 +225,73 @@ async function run() {
     await settleFrames(page, 45);
     await page.screenshot({ path: path.join(OUT_DIR, 'v40_qsz92_and_lv4_armor.png') });
 
+    // =========================================================================
+    // 2b. V5.0 Map Surgical Fixes, Hollow Zero-Occlusion Cockpits, Multi-Seat & CS Buy Sheet Screenshots
+    // =========================================================================
+    // (1) Fixed Laixiu 2F open west stairwell (facing West 西 W directly up stairs — apples-to-apples vs user photo!)
+    await page.evaluate(() => {
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'akm' });
+      window.__SDZGTA__.setPose(89.2, 219.4, 4.15, 1.48, 0.24);
+    });
+    await settleFrames(page, 14);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v50_laixiu_stairwell_fixed.png') });
+    console.log('[V5.0 SHOT] captured v50_laixiu_stairwell_fixed.png');
+
+    // (2) Fixed Laixiu exterior grand stairs & clean single facade + panelled doors
+    await page.evaluate(() => {
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'awm' });
+      window.__SDZGTA__.setPose(125.0, 233.5, 0.12, 0.0, 0.14);
+    });
+    await settleFrames(page, 14);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v50_laixiu_grand_stairs_fixed.png') });
+    console.log('[V5.0 SHOT] captured v50_laixiu_grand_stairs_fixed.png');
+
+    // (3) Sculpted SSTO Shuttle 1P panoramic flight deck on clear track (zero duplicate stacking, zero self-occlusion!)
+    await page.evaluate(() => {
+      window.__SDZGTA__.setPose(192.0, 118.0, 0.18, 0.0, 0.04);
+      window.__SDZGTA__.deployVehicle('shuttle');
+      window.__SDZGTA__.boardSquadmates(900);
+    });
+    await settleFrames(page, 16);
+    const shuttleDiagSettled = await page.evaluate(() => window.__SDZGTA__.getVehicleDiagnostics());
+    console.log('[V5.0 SHUTTLE 1P DIAG]', JSON.stringify(shuttleDiagSettled));
+    assert.equal(shuttleDiagSettled.inVehicle, true, 'Must be inside SSTO shuttle');
+    assert.equal(shuttleDiagSettled.groupVisible, true, 'SSTO sculpted open-cabin exterior/interior MUST stay visible in 1P');
+    assert.equal(shuttleDiagSettled.cockpitVisible, true, 'SSTO 1P flight cockpit rig must be visible in Seat 0');
+    assert.ok(shuttleDiagSettled.occupants >= 2, `SSTO shuttle must carry player + Alpha squadmates (got ${shuttleDiagSettled.occupants})`);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v50_shuttle_1p_cockpit_clear.png') });
+    console.log('[V5.0 SHOT] captured v50_shuttle_1p_cockpit_clear.png');
+
+    // (4) Sculpted SUV 1P Passenger Seat (F2 / Seat 1) looking slightly left so BOTH seated AI Chauffeur & open windshield + 1P QBZ-191 are in frame!
+    await page.evaluate(() => {
+      window.__SDZGTA__.exitVehicle();
+      window.__SDZGTA__.setPose(123.5, 362.0, 0.12, Math.PI, 0.0);
+      window.__SDZGTA__.deployVehicle('suv');
+      window.__SDZGTA__.boardSquadmates(900);
+      window.__SDZGTA__.switchVehicleSeat(1, 0.42);
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+    });
+    await settleFrames(page, 22);
+    const suvPassDiag = await page.evaluate(() => window.__SDZGTA__.getVehicleDiagnostics());
+    console.log('[V5.0 SUV PASSENGER DIAG]', JSON.stringify(suvPassDiag));
+    assert.equal(suvPassDiag.seatIdx, 1, 'Player must switch cleanly to SUV passenger Seat 1');
+    assert.equal(suvPassDiag.viewModelVisible, true, '1P weapon viewmodel MUST be visible in passenger Seat 1');
+    assert.equal(suvPassDiag.groupVisible, true, 'SUV sculpted open cabin MUST be visible from passenger Seat 1');
+    assert.equal(suvPassDiag.aiDriving, true, 'AI squadmate in Seat 0 must actively chauffeur SUV');
+    await page.screenshot({ path: path.join(OUT_DIR, 'v50_suv_1p_passenger_driveby.png') });
+    console.log('[V5.0 SHOT] captured v50_suv_1p_passenger_driveby.png');
+
+    // (5) CS Freeform Non-Card Editorial Buy/Arsenal Sheet (#buyModal via B)
+    const buyOpened = await page.evaluate(() => window.__SDZGTA__.toggleBuyMenu(true));
+    assert.equal(buyOpened, true, 'CS #buyModal must open cleanly');
+    await settleFrames(page, 8);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v50_cs_buy_sheet.png') });
+    console.log('[V5.0 SHOT] captured v50_cs_buy_sheet.png');
+    await page.evaluate(() => {
+      window.__SDZGTA__.toggleBuyMenu(false);
+      window.__SDZGTA__.exitVehicle();
+    });
+
     await page.evaluate(() => {
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
       window.__SDZGTA__.resetPerfStats();
@@ -322,7 +389,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V3.5 GPU QA] ALL ADS FIRING & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.0 GPU QA] ALL ADS FIRING, V5.0 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

@@ -143,6 +143,8 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           if (m.state.weaponId) out.w = m.state.weaponId;
           if (m.state.operatorId) out.o = m.state.operatorId;
           if (m.state.vehicleId !== undefined) out.v = m.state.vehicleId;
+          if (m.state.vehicleSeat !== undefined && m.state.vehicleSeat !== null) out.vs = m.state.vehicleSeat;
+          if (Array.isArray(m.state.vp)) out.vp = m.state.vp;
           m.cachedRaw = JSON.stringify(out);
         }
       }
@@ -215,7 +217,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '4.0.0',
+        version: '5.0.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -312,6 +314,8 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         weaponId: 'qbz191',
         operatorId: 'student',
         vehicleId: null,
+        vehicleSeat: -1,
+        vp: null,
         hp: 100, armor: 100, alive: true,
       },
     };
@@ -364,6 +368,9 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         if (msg.w) entry.state.weaponId = msg.w;
         if (msg.o) entry.state.operatorId = msg.o;
         if (msg.v !== undefined) entry.state.vehicleId = msg.v;
+        if (msg.vs !== undefined) entry.state.vehicleSeat = Number(msg.vs);
+        if (Array.isArray(msg.vp) && msg.vp.length >= 4) entry.state.vp = msg.vp;
+        else if (msg.v === null) { entry.state.vehicleSeat = -1; entry.state.vp = null; }
         if (VALID_TEAMS.has(msg.tm)) entry.state.team = msg.tm;
 
         entry.compactP = p;
@@ -389,6 +396,8 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           weaponId: msg.weaponId || 'qbz191',
           operatorId: msg.operatorId || entry.state.operatorId || 'student',
           vehicleId: msg.vehicleId || null,
+          vehicleSeat: msg.vehicleSeat ?? -1,
+          vp: Array.isArray(msg.vp) ? msg.vp : null,
           hp: Number(msg.hp ?? 100),
           alive: msg.alive !== false,
           mode: msg.mode || 'hazard',
@@ -514,7 +523,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index.mjs')) {
   const app = createSdzgtaServer();
   app.listen().then(({ port }) => {
-    console.log(`[SDZGTA V4.0] High-Concurrency Website & Multiplayer Server running at http://localhost:${port}`);
-    console.log(`[SDZGTA V4.0] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
+    console.log(`[SDZGTA V5.0] High-Concurrency Website & Multiplayer Server running at http://localhost:${port}`);
+    console.log(`[SDZGTA V5.0] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
   });
 }

@@ -5,6 +5,7 @@ import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
 const _toTarget = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _aimTmp = new THREE.Vector3();
+const _seatPose = { hip: new THREE.Vector3(), eye: new THREE.Vector3(), quat: new THREE.Quaternion(), yaw: 0, pitch: 0, roll: 0, spec: null };
 const _frustum = new THREE.Frustum();
 const _projScreenMat = new THREE.Matrix4();
 const _botSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
@@ -322,6 +323,21 @@ export class BotAndHordeDirector {
         this.scene.add(built.group);
         this.extractionZones.push(built);
       }
+      // Spawn 2 friendly Alpha squadmates staged beside South Gate tactical SUV so vehicles carry companions immediately!
+      this._spawnBot({
+        team: 'alpha',
+        role: 'operator',
+        operatorId: 'xiaoyizi_human',
+        name: 'Alpha-02 小姨子·伴战',
+        customPos: siteToWorld(125.8, 362.5, 0.12),
+      });
+      this._spawnBot({
+        team: 'alpha',
+        role: 'operator',
+        operatorId: 'student',
+        name: 'Alpha-03 省丹中护卫',
+        customPos: siteToWorld(121.2, 362.5, 0.12),
+      });
       // Spawn patrolling Bravo operators + 2 Clock-Head Boss Guardians at Gym & Chengda 4F!
       const count = Math.max(6, this.botCount);
       for (let i = 0; i < count; i++) {
@@ -369,9 +385,23 @@ export class BotAndHordeDirector {
       }
     } else if (mode === 'sandbox') {
       this._setupSandboxStuntRings();
+      this._spawnBot({
+        team: 'alpha',
+        role: 'operator',
+        operatorId: 'xiaoyizi_human',
+        name: 'Alpha-02 小姨子·伴战',
+        customPos: siteToWorld(125.8, 362.5, 0.12),
+      });
+      this._spawnBot({
+        team: 'alpha',
+        role: 'operator',
+        operatorId: 'student',
+        name: 'Alpha-03 省丹中护卫',
+        customPos: siteToWorld(121.2, 362.5, 0.12),
+      });
       const count = this.botCount;
       for (let i = 0; i < count; i++) {
-        const team = i < Math.ceil(count * 0.25) ? 'alpha' : 'bravo';
+        const team = i < Math.ceil(count * 0.20) ? 'alpha' : 'bravo';
         this._spawnBot({
           team,
           role: 'operator',
@@ -573,9 +603,75 @@ export class BotAndHordeDirector {
       bypassTimer: 0,
       bypassAngle: 0,
       respawnTimer: 0,
+      vehicle: null,
+      seatIdx: -1,
     };
     this.bots.push(bot);
     return bot;
+  }
+
+  boardFriendlySquadmates(vehicle, vehiclesSys, anchorPos = null, maxDist = 48) {
+    if (!vehicle || !vehiclesSys || this.mode === 'pubg') return [];
+    const refPos = anchorPos || vehicle.pos;
+    const candidates = this.bots
+      .filter((b) => b.alive && b.team === 'alpha' && !b.vehicle && b.pos.distanceTo(refPos) <= maxDist)
+      .sort((a, b) => a.pos.distanceTo(refPos) - b.pos.distanceTo(refPos));
+    const boarded = [];
+    for (const bot of candidates) {
+      // Pick first free passenger seat (1..N-1), or seat 0 only if driverless
+      let freeSeat = -1;
+      for (let s = 1; s < vehicle.seats.length; s++) {
+        if (!vehicle.seats[s]) { freeSeat = s; break; }
+      }
+      if (freeSeat < 0 && !vehicle.seats[0]) freeSeat = 0;
+      if (freeSeat < 0) break;
+      const assigned = vehiclesSys.enterSeat(vehicle, bot.id, freeSeat);
+      if (assigned >= 0) {
+        bot.vehicle = vehicle;
+        bot.seatIdx = assigned;
+        bot.crouch = false;
+        bot.grounded = false;
+        const pose = vehiclesSys.getSeatWorldPose(vehicle, assigned, _seatPose);
+        bot.pos.set(pose.hip.x, pose.hip.y - 0.56, pose.hip.z);
+        bot.yaw = pose.yaw;
+        bot.avatar.root.position.copy(bot.pos);
+        bot.avatar.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
+        bot.avatar.root.visible = true;
+        boarded.push(bot);
+      }
+    }
+    return boarded;
+  }
+
+  disembarkSquadmates(vehicle, vehiclesSys, collider = null) {
+    if (!vehicle || !vehiclesSys) return 0;
+    const rx = Math.cos(vehicle.yaw), rz = -Math.sin(vehicle.yaw);
+    const fx = -Math.sin(vehicle.yaw), fz = -Math.cos(vehicle.yaw);
+    let count = 0;
+    for (const bot of this.bots) {
+      if (bot.vehicle !== vehicle) continue;
+      const side = (count % 2 === 0 ? 1 : -1) * (2.3 + Math.floor(count / 2) * 0.7);
+      const back = -0.6 - Math.floor(count / 2) * 1.1;
+      vehiclesSys.leaveSeat(vehicle, bot.id);
+      bot.vehicle = null;
+      bot.seatIdx = -1;
+      let tx = vehicle.pos.x + rx * side + fx * back;
+      let tz = vehicle.pos.z + rz * side + fz * back;
+      const col = collider || this.collider;
+      if (col) {
+        const safe = col.spawn(tx, tz, vehicle.pos.y + 0.5);
+        bot.pos.copy(safe);
+      } else {
+        bot.pos.set(tx, vehicle.pos.y, tz);
+      }
+      bot.grounded = true;
+      bot.vy = 0;
+      bot.avatar.root.position.copy(bot.pos);
+      bot.avatar.root.rotation.set(0, bot.yaw, 0, 'YXZ');
+      count++;
+    }
+    vehicle.aiDriveInput = null;
+    return count;
   }
 
   _spawnPveWaveBatch(playerPos, count) {
@@ -623,6 +719,17 @@ export class BotAndHordeDirector {
     bot.avatar?.applyHitImpulse?.(part, hitDir, bot.yaw, zone === 'head' ? 1.55 : 1.05);
 
     if (bot.hp <= 0) {
+      if (bot.vehicle) {
+        const oldV = bot.vehicle;
+        const idx = oldV.seats?.indexOf(bot.id) ?? -1;
+        if (idx >= 0) {
+          oldV.seats[idx] = null;
+          oldV.driverId = oldV.seats[0] || null;
+          if (!oldV.driverId) oldV.aiDriveInput = null;
+        }
+        bot.vehicle = null;
+        bot.seatIdx = -1;
+      }
       bot.alive = false;
       bot.collapseTimer = 0.52;
       bot.avatar?.triggerEliminationCollapse?.(hitDir, bot.yaw);
@@ -654,7 +761,7 @@ export class BotAndHordeDirector {
     return out;
   }
 
-  update(dt, localPlayer, remotePlayers, callbacks, camera = null) {
+  update(dt, localPlayer, remotePlayers, callbacks, camera = null, vehiclesSys = null) {
     const cfg = DIFFICULTY_CFG[this.difficulty];
     const allTargets = this.getCombatActors(localPlayer, remotePlayers);
     this._animFrame = (this._animFrame + 1) & 0x7fffffff;
@@ -882,6 +989,117 @@ export class BotAndHordeDirector {
         continue;
       }
 
+      // V5.0 Multi-Seat Vehicle Riding, Passenger Drive-By Shooting & AI Chauffeur Driving!
+      if (b.vehicle && vehiclesSys) {
+        const v = b.vehicle;
+        const liveSeat = vehiclesSys.getOccupantSeat(v, b.id);
+        if (liveSeat < 0) {
+          b.vehicle = null;
+          b.seatIdx = -1;
+        } else {
+          b.seatIdx = liveSeat;
+          const pose = vehiclesSys.getSeatWorldPose(v, liveSeat, _seatPose);
+          b.pos.set(pose.hip.x, pose.hip.y - 0.56, pose.hip.z);
+          b.yaw = pose.yaw;
+          b.pitch = pose.pitch;
+          b.grounded = false;
+          b.crouch = false;
+          b.avatar.root.position.copy(b.pos);
+          b.avatar.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
+          const d2v = localPlayer ? b.pos.distanceToSquared(localPlayer.pos) : 0;
+          b.avatar.root.visible = d2v < 180 * 180;
+          if (b.avatar.root.visible) {
+            b.avatar.setShadowCasting(d2v < 45 * 45);
+            b.avatar.setDetailDistance?.(d2v);
+            b.avatar.updateAnimation(dt, {
+              speed: 0,
+              seated: true,
+              pitch: 0,
+              nearCamera: d2v < 24 * 24,
+              voiceLevel: botVoiceLevel,
+            });
+          }
+
+          // AI Chauffeur mode when this bot sits in Seat 0 while player rides shotgun!
+          if (liveSeat === 0) {
+            const wp = this.waypoints[b.targetWp % this.waypoints.length]?.pos;
+            let fwd = 0.58;
+            let steerL = 0;
+            let steerR = 0;
+            if (wp) {
+              const dx = wp.x - v.pos.x;
+              const dz = wp.z - v.pos.z;
+              if (Math.hypot(dx, dz) < 12) {
+                b.targetWp = (b.targetWp + 1) % this.waypoints.length;
+              }
+              const desiredYaw = Math.atan2(-dx, -dz);
+              let diff = desiredYaw - v.yaw;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (diff > 0.14) steerL = Math.min(1, diff * 1.4);
+              else if (diff < -0.14) steerR = Math.min(1, -diff * 1.4);
+              if (Math.abs(diff) > 1.2) fwd = 0.25;
+            }
+            // Obstacle avoidance raycast ahead for ground/water vehicles
+            if (this.collider && (v.domain === 'ground' || v.domain === 'water')) {
+              const vfx = -Math.sin(v.yaw), vfz = -Math.cos(v.yaw);
+              _muzzle.set(v.pos.x, v.pos.y + 1.0, v.pos.z);
+              _aimTmp.set(vfx, 0, vfz);
+              const ahead = this.collider.raycastWorld(_muzzle, _aimTmp, 9.0, _losHit);
+              if (ahead) {
+                fwd = ahead.distance < 4.5 ? 0 : 0.2;
+                steerL = 0.9;
+                steerR = 0;
+              }
+            }
+            v.aiDriveInput = {
+              forward: fwd,
+              backward: 0,
+              left: steerL,
+              right: steerR,
+              up: (v.domain === 'air' || v.domain === 'space') && v.pos.y < 24 ? 0.55 : 0,
+              down: (v.domain === 'air' || v.domain === 'space') && v.pos.y > 42 ? 0.35 : 0,
+              yawLeft: 0,
+              yawRight: 0,
+              strafeLeft: 0,
+              strafeRight: 0,
+              boost: false,
+              handbrake: false,
+            };
+          } else {
+            // Passenger Drive-By Fire Support from moving vehicle!
+            b.fireCd -= dt;
+            if (b.fireCd <= 0 && b.stunTimer <= 0) {
+              let tgt = null;
+              let bestD = 66;
+              for (let j = 0; j < allTargets.length; j++) {
+                const t = allTargets[j];
+                if (!t.alive || t.id === b.id || (b.team === t.team && b.team !== 'ffa')) continue;
+                const d = b.pos.distanceTo(t.pos);
+                if (d < bestD) { bestD = d; tgt = t; }
+              }
+              if (tgt) {
+                _muzzle.set(pose.eye.x, pose.eye.y - 0.12, pose.eye.z);
+                _aimTmp.set(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z).sub(_muzzle);
+                const d3 = _aimTmp.length();
+                _aimTmp.divideScalar(Math.max(0.01, d3));
+                const occl = this.collider.raycastWorld(_muzzle, _aimTmp, d3 - 0.6, _losHit);
+                if (!occl) {
+                  _aimTmp.x += (Math.random() - 0.5) * cfg.acc * 1.15;
+                  _aimTmp.y += (Math.random() - 0.5) * cfg.acc * 1.15;
+                  _aimTmp.z += (Math.random() - 0.5) * cfg.acc * 1.15;
+                  this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, _aimTmp, localPlayer.pos);
+                  b.avatar?.triggerFireKick?.();
+                  this.emitSound(_muzzle, 'fire');
+                }
+              }
+              b.fireCd = cfg.react * (0.85 + Math.random() * 0.65);
+            }
+          }
+          continue;
+        }
+      }
+
       if (this.mode === 'pve' && b.team === 'alpha' && localPlayer.downed) {
         if (b.pos.distanceTo(localPlayer.pos) < 2.8) callbacks?.onSquadRevive?.(b.name);
       }
@@ -941,14 +1159,14 @@ export class BotAndHordeDirector {
             }
           }
         }
-      } else if (b.team === 'alpha' && this.mode === 'pve' && (!enemy || bestDist > 32)) {
+      } else if (b.team === 'alpha' && (this.mode === 'pve' || b.name.includes('伴战') || b.name.includes('护卫')) && (!enemy || bestDist > 34)) {
         const dP = b.pos.distanceTo(localPlayer.pos);
         if (dP > 5.5) {
           _toTarget.subVectors(localPlayer.pos, b.pos);
           const len = Math.hypot(_toTarget.x, _toTarget.z) || 1;
           b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
-          moveX = (_toTarget.x / len) * (cfg.speed * 1.15);
-          moveZ = (_toTarget.z / len) * (cfg.speed * 1.15);
+          moveX = (_toTarget.x / len) * (cfg.speed * 1.18);
+          moveZ = (_toTarget.z / len) * (cfg.speed * 1.18);
         }
       } else if (enemy) {
         _toTarget.subVectors(enemy.pos, b.pos);

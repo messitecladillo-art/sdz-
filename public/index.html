@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V4.0 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V5.0 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -733,6 +733,40 @@
     .grid-2 { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 26px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 22px; }
 
+    /* V5.0 Freeform Non-Card Editorial CS 武备库 B (5-Column Torn Paper Slips, ZERO SaaS Cards!) */
+    .buy-cols {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px;
+      border-top: 1px dashed rgba(31, 27, 23, 0.24);
+      border-bottom: 1px dashed rgba(31, 27, 23, 0.24);
+      padding: 12px 0 14px;
+    }
+    .buy-col { display: flex; flex-direction: column; gap: 6px; padding-right: 10px; border-right: 1px dashed rgba(31, 27, 23, 0.16); }
+    .buy-col:last-child { border-right: none; padding-right: 0; }
+    .buy-col-hdr {
+      font-family: var(--claude-serif); font-size: 12px; font-weight: 800; color: var(--terra);
+      letter-spacing: 0.7px; padding-bottom: 4px; border-bottom: 1.5px solid rgba(201, 100, 66, 0.42);
+    }
+    .buy-slip {
+      position: relative; text-align: left; cursor: pointer; border: none;
+      background: linear-gradient(166deg, rgba(247, 240, 226, 0.88) 0%, rgba(235, 222, 198, 0.82) 100%);
+      color: var(--ink); padding: 7px 10px 8px 13px;
+      font-family: var(--claude-serif);
+      clip-path: polygon(0% 4%, 96% 0%, 100% 18%, 99% 96%, 4% 100%, 0% 82%);
+      transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease;
+    }
+    .buy-slip::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+      background: var(--terra); opacity: 0.65;
+    }
+    .buy-slip:hover, .buy-slip.active {
+      background: linear-gradient(166deg, #d66f4d 0%, #b84d2e 100%);
+      color: #fdf8f0; transform: translateX(2px);
+    }
+    .buy-slip:hover::before, .buy-slip.active::before { background: #ffe09a; opacity: 1; }
+    .buy-slip strong { display: block; font-size: 12.5px; font-weight: 800; line-height: 1.25; }
+    .buy-slip small { display: block; font-size: 10.5px; font-style: italic; opacity: 0.78; margin-top: 2px; line-height: 1.3; }
+    @media (max-width: 860px) { .buy-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
     /* Editorial Book-Index Entries (100% REPLACES rectangular .card-btn boxes!) */
     .card-btn {
       position: relative; background: none; border: none;
@@ -989,12 +1023,12 @@
 
   <!-- ZONE 1: Splash Boot Screen (Claude Archival Light-Table + Campus Crest + Calligraphic Emblem) -->
   <div id="splash">
-    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V4.0</div>
+    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V5.0</div>
     <img class="splash-crest" id="splashCrestArt" src="/assets/ui/ui_campus_crest.webp" alt="" />
     <img class="splash-emblem" src="/assets/ui/ui_title_emblem.webp" alt="省丹中 · 16:40" />
     <div class="splash-sub">
-      统一第一视角 · 零卡死四层脱困物理 · 主/副(92G)/爪刀/4类投掷物全武备 · Lv.1-4 头甲与陶瓷插板<br/>
-      零损画质着色器提速与三层林木 HLOD · 1:1 实枪与真画中画 PiP 双倍镜 · 1.4 km 丹阳全图 · 零真人伤害
+      全图无重面无断梯建筑修复 · 100% CS 键位与 B 键非卡片武备库 · 精雕镂空座舱六大载具与多人/AI 同乘射击<br/>
+      零损画质高帧渲染 · 1:1 实枪与真画中画 PiP 双倍镜 · 1.4 km 丹阳全图 · 零真人伤害
     </div>
     <div class="progress-wrap"><div class="progress-fill" id="splashBar"></div></div>
     <div id="splashMsg">正在展卷省丹中 16:40 全图数字孪生、44 骨骼角色与 1:1 枪械库…</div>
@@ -1098,7 +1132,7 @@
     <span class="voice-speaker" id="voiceSpeaker">小姨子 · CH-013</span>
     <span class="voice-text" id="voiceText">俺叫小姨子，今天咱俩一块儿守省丹中！</span>
   </div>
-  <div id="interactPrompt" hidden>按 F 交互</div>
+  <div id="interactPrompt" hidden>按 E 交互</div>
 
   <!-- ZONE 8A: Non-Pausing Tab 1998 School Roll-Call Ledger (#scoreboardModal) -->
   <div id="scoreboardModal" hidden>
@@ -1120,7 +1154,7 @@
   <div id="lootDrawer" hidden>
     <div class="loot-head">
       <span id="lootBoxTitle">梦核档案物资箱</span>
-      <button type="button" class="hud-btn" id="lootTakeAllBtn" style="padding:2px 9px;font-size:11px;">一键收纳 F</button>
+      <button type="button" class="hud-btn" id="lootTakeAllBtn" style="padding:2px 9px;font-size:11px;">一键收纳 E</button>
     </div>
     <div class="loot-grid" id="lootGrid"></div>
     <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);">
@@ -1177,39 +1211,87 @@
         <span>NO.013</span>
       </div>
       <div class="weapon-name" id="hudWeaponName">QBZ-191 · 雨后晚晴 16:40</div>
-      <div class="weapon-meta" id="hudWeaponMeta">5.56×45mm · 全自动 · Q切枪 · Shift静步 · F检视</div>
+      <div class="weapon-meta" id="hudWeaponMeta">5.56×45mm · 全自动 · Q切枪 · B武备 · E交互 · F检视</div>
       <div class="ammo-big" id="hudAmmo">30 <span>/ 180</span></div>
     </div>
     <div class="slot-strip" id="slotStrip">
-      <button type="button" class="slot-chip active" data-slot="1">01 QBZ</button>
-      <button type="button" class="slot-chip" data-slot="2">02 AKM</button>
-      <button type="button" class="slot-chip" data-slot="3">03 AWM</button>
-      <button type="button" class="slot-chip" data-slot="4">04 S12K</button>
-      <button type="button" class="slot-chip" data-slot="5">05 MP5K</button>
-      <button type="button" class="slot-chip" data-slot="6" title="副武器：92G 9mm 战术手枪 (6)">06 92G</button>
-      <button type="button" class="slot-chip" data-slot="7" title="副副武器：钛金战术爪刀 · 移速 1.24× / 右键背刺 210 (7)">07 爪刀</button>
-      <button type="button" class="slot-chip" data-slot="8" title="4 类战术投掷物：左键远投 / 右键低抛 / T 切换 (8)">08 投掷</button>
-      <button type="button" class="slot-chip action-stamp" id="btnPlate" title="快速插入陶瓷防弹插板修复护甲与头盔 (K / 9)">打甲 K</button>
-      <button type="button" class="slot-chip action-stamp" id="btnInspect">检视 F</button>
-      <button type="button" class="slot-chip action-stamp" id="btnLaser">激光 U</button>
-      <button type="button" class="slot-chip action-stamp" id="btnVoice" title="点按随机喊话 / 长按唤出语音轮盘 (V)">语音 V</button>
-      <button type="button" class="slot-chip action-stamp" id="btnWheel" title="8 瓣墨环语音与战术标点轮盘 (Y)">轮盘 Y</button>
+      <button type="button" class="slot-chip active" data-cs-slot="1" id="csSlot1" title="主武器（按 1 切换/轮换 5 把主武器 · B 打开 CS 武备库）">1 QBZ</button>
+      <button type="button" class="slot-chip" data-cs-slot="2" id="csSlot2" title="副武器：92G 9mm 战术手枪 (2)">2 92G</button>
+      <button type="button" class="slot-chip" data-cs-slot="3" id="csSlot3" title="近战：钛金战术爪刀 · 1.24× 移速 / 右键背刺 210 (3)">3 爪刀</button>
+      <button type="button" class="slot-chip" data-cs-slot="4" id="csSlot4" title="投掷物：按 4 切雷 · 左键远投 / 左右双键中抛 / 右键低抛">4 投掷</button>
+      <button type="button" class="slot-chip action-stamp" data-cs-slot="5" id="btnPlate" title="插入陶瓷防弹插板修复护甲与头盔 (5 / K)">5 插板</button>
+      <button type="button" class="slot-chip action-stamp" id="btnBuy" title="打开 CS 武备与护甲补给单 (B)">武备 B</button>
+      <button type="button" class="slot-chip action-stamp" id="btnInspect" title="纯武器检视动画 (F)">检视 F</button>
+      <button type="button" class="slot-chip action-stamp" id="btnLaser" title="PEQ-15 战术激光 (U)">激光 U</button>
+      <button type="button" class="slot-chip action-stamp" id="btnVoice" title="点按随机喊话 / 长按唤出无线电轮盘 (V)">语音 V</button>
+      <button type="button" class="slot-chip action-stamp" id="btnWheel" title="按住 Z 唤出 8 瓣墨环无线电与 3D 标点轮盘">无线电 Z</button>
     </div>
   </div>
 
-  <!-- V3.4 Freeform 8-Petal Sumi-e Ink & Brass Radial Tactical Voice Wheel (Hold Y / Hold V) -->
+  <!-- V5.0 Freeform 8-Petal Sumi-e Ink & Brass Radial Tactical Radio Wheel (Hold Z / Hold V) -->
   <div id="voiceWheel" hidden>
     <div class="wheel-stage" id="voiceWheelStage">
       <img class="wheel-ring-art" id="voiceWheelArt" src="/assets/ui/ui_voice_wheel.webp" alt="" />
       <canvas id="voiceWheelCanvas" width="560" height="560"></canvas>
     </div>
-    <div class="wheel-hint" id="voiceWheelHint">滑动选瓣 · 松手或点按播报语音与 3D 标点 · Esc 取消</div>
+    <div class="wheel-hint" id="voiceWheelHint">按住 Z / V 滑动选瓣 · 松手播报语音与 3D 标点 · Y / Enter 聊天 · Esc 取消</div>
   </div>
 
-  <!-- V3.4 Frameless Ink-Wash Multiplayer Calligraphy Chat Ribbon (Enter) -->
+  <!-- V5.0 Frameless Ink-Wash Multiplayer Calligraphy Chat Ribbon (Y / Enter) -->
   <div id="chatBar" hidden>
     <span class="chat-prefix">频道 CH-013</span>
-    <input id="chatInput" type="text" maxlength="90" autocomplete="off" placeholder="输入战术传讯（Enter 发送 · Esc 取消）…" />
+    <input id="chatInput" type="text" maxlength="90" autocomplete="off" placeholder="输入战术传讯（Y / Enter 唤起 · Enter 发送 · Esc 取消）…" />
+  </div>
+
+  <!-- ZONE 8B-2: V5.0 CS Editorial Arsenal & Buy Dossier Sheet (B Key, ZERO Rounded Cards!) -->
+  <div class="modal-backdrop" id="buyModal" hidden>
+    <div class="modal-panel" style="max-width:980px;">
+      <div class="modal-head">
+        <h2>省丹中武备补给单 · CS 快捷选装（按 B 开关 · 数字 1-5 极速切槽）</h2>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="hud-btn active" id="btnBuyResupply">全弹药补满</button>
+          <button type="button" class="hud-btn" id="closeBuyBtn">合上 B</button>
+        </div>
+      </div>
+      <div class="buy-cols">
+        <div class="buy-col">
+          <div class="buy-col-hdr">1 · 主武器 PRIMARY</div>
+          <button type="button" class="buy-slip" data-slot="1" data-buy-wpn="qbz191"><strong>QBZ-191 · 突击步枪</strong><small>5.56mm · 3.2× 真 PiP · 稳压</small></button>
+          <button type="button" class="buy-slip" data-slot="2" data-buy-wpn="akm"><strong>AKM · 7.62 重步枪</strong><small>高破甲穿深 · 全息直瞄</small></button>
+          <button type="button" class="buy-slip" data-slot="3" data-buy-wpn="awm"><strong>AWM · .300 栓动狙</strong><small>4× / 9.5× 双档真 PiP</small></button>
+          <button type="button" class="buy-slip" data-slot="4" data-buy-wpn="s12k"><strong>S12K · 战术连喷</strong><small>8 弹丸室内近战清房</small></button>
+          <button type="button" class="buy-slip" data-slot="5" data-buy-wpn="mp5k"><strong>MP5K · 冲锋枪</strong><small>高射速机动压制</small></button>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-hdr">2 · 副武器 PISTOL</div>
+          <button type="button" class="buy-slip" data-slot="6" data-buy-wpn="qsz92"><strong>QSZ-92G · 9mm 手枪</strong><small>0.15s 极速切枪 · 15 发弹匣</small></button>
+          <button type="button" class="buy-slip" data-buy-act="laser"><strong>PEQ-15 战术激光 (U)</strong><small>开关可见激光指示束</small></button>
+          <button type="button" class="buy-slip" data-buy-act="firemode"><strong>切换射击模式 (Alt+B)</strong><small>全自动 ↔ 单发精准点射</small></button>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-hdr">3 · 近战 MELEE</div>
+          <button type="button" class="buy-slip" data-slot="7" data-buy-wpn="karambit"><strong>钛金战术爪刀</strong><small>1.24× 跑刀移速 · 右键背刺 210</small></button>
+          <button type="button" class="buy-slip" data-buy-act="inspect"><strong>F 检视 / 转刀</strong><small>独立检视键，不与交互冲突</small></button>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-hdr">4 · 投掷物 UTILS</div>
+          <button type="button" class="buy-slip" data-slot="8" data-buy-throw="frag"><strong>M67 高爆破片雷</strong><small>左远投 / 双键中抛 / 右低抛</small></button>
+          <button type="button" class="buy-slip" data-buy-throw="smoke"><strong>M18 战术封视野烟雾</strong><small>真实物理遮蔽 AI 视线</small></button>
+          <button type="button" class="buy-slip" data-buy-throw="stun"><strong>M84 闪光震爆弹</strong><small>致盲踉跄 4 秒</small></button>
+          <button type="button" class="buy-slip" data-buy-throw="thermite"><strong>铝热燃烧熔甲弹</strong><small>持续火区高额破甲</small></button>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-hdr">5 · 头甲与插板 GEAR</div>
+          <button type="button" class="buy-slip" data-buy-act="plate"><strong>陶瓷防弹插板 (5)</strong><small>护甲 +65 / 头盔 +45</small></button>
+          <button type="button" class="buy-slip" data-buy-act="medkit"><strong>纳米急救包 (H)</strong><small>体征 +65 / 全部位修复</small></button>
+          <button type="button" class="buy-slip" data-buy-act="armor3"><strong>配发 Lv.3 青花头甲</strong><small>甲 125 / 头 105 · 78% 减伤</small></button>
+          <button type="button" class="buy-slip" data-buy-act="armor4"><strong>配发 Lv.4 金钟重甲</strong><small>甲 150 / 头 130 · 85% 减伤</small></button>
+        </div>
+      </div>
+      <div class="flow-legend">
+        <span><strong>CS 键位直通：</strong>1 主武 · 2 手枪 · 3 爪刀 · 4 投掷(LMB远/双键中/RMB低) · 5 插板 · B 武备 · Q 切上次武器 · E 交互/上下车 · F 检视 · G 快捷投雷 · Y 聊天 · Z 无线电 · 车内 F1-F4 / C 换座开枪</span>
+      </div>
+    </div>
   </div>
 
   <!-- ZONE 9: Mobile Multi-Touch Layer -->
@@ -1239,17 +1321,17 @@
   <div class="modal-backdrop" id="vehModal" hidden>
     <div class="modal-panel" style="max-width:860px;">
       <div class="modal-head">
-        <h2>陆 · 水 · 空 · 天 四域载具调度卷宗（1P 动态座舱驾驶）</h2>
+        <h2>陆 · 水 · 空 · 天 四域载具调度卷宗（精雕镂空 1P 座舱 · 支持 2-4 人同乘与车内开火）</h2>
         <button type="button" class="hud-btn" id="closeVehBtn">合上 J</button>
       </div>
       <div class="grid-3">
-        <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆] 猛士 CTV 4×4 突击车</strong><small>四轮悬挂地形贴合 · 穿越南门驶入新民西路</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆] 猎影 GT 高速轿跑</strong><small>极速 150 km/h · 1.4 km 丹阳环线狂飙</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="boat"><strong>[水] 蛟龙 RIB 砚池快艇</strong><small>校内砚池水面停泊 · 碧波尾流</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水] 练湖高速战术快艇</strong><small>直达西侧 680m 练湖开阔水域与湿地码头</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空] 蜂鸟 MH-6 直升机</strong><small>翡翠全息座舱 HUD · 悬停起降体育馆与东环</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空] 苍穹 VTOL 喷气战机</strong><small>高速巡航 1.4 km 丹阳老城与练湖上空</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="shuttle"><strong>[天] 天梭 SSTO 空天穿梭机</strong><small>垂直冲出大气层飞抵近地轨道空间站</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆 · 4 座] 猛士 CTV 4×4 突击车</strong><small>防滚架镂空座舱 · AI 队友自动上车同乘射击</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆 · 2 座] 猎影 GT 高速轿跑</strong><small>无框跑车全景风挡 · 150 km/h 环线双人狂飙</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat"><strong>[水 · 4 座] 蛟龙 RIB 砚池快艇</strong><small>开放甲板四座 · 碧波尾流 · 乘员自由开火</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水 · 4 座] 练湖高速战术快艇</strong><small>直达西侧 680m 练湖开阔水域与湿地码头</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空 · 4 座] 蜂鸟 MH-6 直升机</strong><small>气泡全景玻璃罩 + 舱门长凳双射位 · 零遮挡</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空 · 2 座] 苍穹 VTOL 倾转战机</strong><small>气泡泪滴座舱 · 双人高速巡航 1.4 km 空域</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="shuttle"><strong>[天 · 4 座] 天梭 SSTO 空天穿梭机</strong><small>阶梯全景驾驶舱零遮挡 · 4 人飞抵近地空间站</small></button>
         <button type="button" class="card-btn" data-spawn-veh="orbit_insert"><strong>[太空] 直抵 SDZ-LEO 空间站</strong><small>一键入轨 y=2,100m 俯瞰地球大气弧线</small></button>
         <button type="button" class="card-btn" data-spawn-veh="halo_drop"><strong>[伞降] HALO 380m 高空跳伞</strong><small>全图上空开伞精准空降任意建筑屋顶</small></button>
       </div>
@@ -1260,7 +1342,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V4.0 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V5.0 演训总卷与终端配置</h2>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn" id="btnOpenGuideFromLobby">交互流程图 N</button>
           <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
@@ -1325,20 +1407,20 @@
         </div>
       </div>
       <div style="margin-top:12px;padding-top:8px;border-top:1px dashed rgba(31,27,23,0.24);font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);line-height:1.7;">
-        <strong>统一 1P 键位手记：</strong>WASD 移动 · Shift 静步 · Ctrl 下蹲急停 · 1-5 主武器 / 6 副武器 92G / 7 战术爪刀 / 8 投掷物（左键远投/右键低抛/T切4类） · K/9 插入防弹插板 · H 纳米修复 · Backspace 脱困 · N/F1 流程图 · P 召车 · ` 切辅助/硬核 · Q 切枪 · V/Y 语音轮盘 · Enter 传讯 · Tab 战绩 · F 交互或检视 · U 激光 · X 技能/变身 · O 身份 · M 舆图 · J 载具
+        <strong>统一 1P · CS 键位手记：</strong>WASD 移动 · Shift 静步 · Ctrl 下蹲急停 · Space 跳跃 · <strong>1 主武 / 2 副手枪(92G) / 3 爪刀 / 4 投掷(左远/双键中/右低) / 5 插板 · B 武备库</strong> · Q 切上次武器 · E 交互/拾取/上下车 · F 纯检视 · R 换弹 · G 快捷投雷 · Y / Enter 聊天 · Z / V 无线电轮盘 · Tab 战绩 · <strong>车内 F1-F4 / C 换座射击 · H 鸣笛召队友上车</strong> · U 激光 · X 技能/变身 · O 身份 · M 舆图 · J 载具 · N 流程图 · Backspace 脱困
       </div>
     </div>
   </div>
 
-  <!-- ZONE 8F: V4.0 Interactive Editorial SVG Tactical Flowchart Dossier (N / F1) -->
+  <!-- ZONE 8F: V5.0 Interactive Editorial SVG Tactical Flowchart Dossier (N) -->
   <div class="modal-backdrop" id="guideModal" hidden>
     <div class="modal-panel" style="max-width:980px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V4.0 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / 召车 / 脱困）</h2>
+        <h2>省丹中 · SDZGTA V5.0 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / 召车 / 脱困）</h2>
         <button type="button" class="hud-btn" id="closeGuideBtn">合上 N</button>
       </div>
       <div class="flow-svg-wrap">
-        <svg id="tacticalFlowSvg" viewBox="0 0 880 398" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SDZGTA V4.0 交互式游玩流程图">
+        <svg id="tacticalFlowSvg" viewBox="0 0 880 398" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SDZGTA V5.0 交互式游玩流程图">
           <defs>
             <marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
               <path d="M 1 1.5 L 8.5 5 L 1 8.5 L 2.8 5 Z" fill="#b84d2e" />
@@ -1416,16 +1498,16 @@
           <g class="flow-node" data-flow-action="wpn:qsz92">
             <polygon class="fn-plate" points="234,122 412,122 418,129 418,186 240,186 234,179" />
             <polygon points="234,122 241,122 241,186 234,179" fill="#d48c3b" />
-            <text x="249" y="138" class="fn-tag" fill="#a5661c">SLOT 6 · 副武器</text>
+            <text x="249" y="138" class="fn-tag" fill="#a5661c">KEY 2 · 副武器</text>
             <text x="249" y="157" class="fn-title">QSZ-92G 9mm 手枪</text>
-            <text x="249" y="175" class="fn-sub">0.15s 极速掏枪 · 1.16× 机动</text>
+            <text x="249" y="175" class="fn-sub">0.15s 极速掏枪 · 按 B 选装全枪</text>
           </g>
           <g class="flow-node" data-flow-action="wpn:karambit">
             <polygon class="fn-plate" points="234,204 412,204 418,211 418,268 240,268 234,261" />
             <polygon points="234,204 241,204 241,268 234,261" fill="#3f7c58" />
-            <text x="249" y="220" class="fn-tag" fill="#2e6344">SLOT 7 · 副副武器</text>
-            <text x="249" y="239" class="fn-title">钛金爪刀 / 8 投掷物</text>
-            <text x="249" y="257" class="fn-sub">1.24× 跑刀 · 右键背刺 210 · T切4雷</text>
+            <text x="249" y="220" class="fn-tag" fill="#2e6344">KEY 3 / 4 · 爪刀与投掷</text>
+            <text x="249" y="239" class="fn-title">钛金爪刀 / 4 键切雷</text>
+            <text x="249" y="257" class="fn-sub">1.24× 跑刀 · 左远/双键中/右低</text>
           </g>
           <g class="flow-node" data-flow-action="op:xiaoyizi_frog">
             <polygon class="fn-plate" points="234,294 412,294 418,301 418,358 240,358 234,351" />
@@ -1462,7 +1544,7 @@
             <polygon points="456,294 463,294 463,358 456,351" fill="#594f43" />
             <text x="471" y="310" class="fn-tag" fill="#594f43">SPACE · 2,100m 入轨</text>
             <text x="471" y="329" class="fn-title">天梭入轨 / 自动开伞</text>
-            <text x="471" y="347" class="fn-sub">按 F 跳伞 · 高空坠落智能防摔</text>
+            <text x="471" y="347" class="fn-sub">按 E 跳伞 · F1-F4 换座乘员开枪</text>
           </g>
 
           <!-- LANE 4: Extraction, Modes, Multiplayer & Assist -->
@@ -1502,9 +1584,9 @@
         </svg>
       </div>
       <div class="flow-legend">
-        <span><strong>V4.0 护甲与零卡死保障：</strong>Lv.1-4 头甲独立减伤 · 按 K/9 插入陶瓷插板 · 搜刮/淘汰自动补给 · 6 步推离 + 狭角偏转 + 自动脱困（Backspace 手动脱困）</span>
+        <span><strong>V5.0 CS 键位与多座载具：</strong>1 主武 / 2 92G / 3 爪刀 / 4 投掷 / 5 插板 · B 武备库 · E 交互上下车 · F 检视 · 车内 F1-F4 / C 换座射击 · H 召队友上车</span>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="hud-btn" data-flow-action="act:plate" style="padding:4px 10px;font-size:11px;">立即打甲 K</button>
+          <button type="button" class="hud-btn" data-flow-action="act:plate" style="padding:4px 10px;font-size:11px;">立即打甲 5</button>
           <button type="button" class="hud-btn" data-flow-action="act:unstuck" style="padding:4px 10px;font-size:11px;">安全脱困</button>
           <button type="button" class="hud-btn active" data-flow-action="act:open_lobby" style="padding:4px 12px;font-size:11.5px;">打开全功能档案 Esc</button>
         </div>

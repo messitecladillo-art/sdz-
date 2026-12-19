@@ -30,7 +30,8 @@ export class WeaponSystem {
       this.inventory[w.id] = { ammo: w.magSize, reserve: w.reserveMax, auto: w.auto };
     }
     this.activeId = 'qbz191';
-    this.lastWeaponId = 'awm';
+    this.primaryId = 'qbz191';
+    this.lastWeaponId = 'qsz92';
     this.operatorId = 'student';
     this.throwableIdx = 0;
     this.throwableCounts = { frag: 3, smoke: 3, stun: 2, thermite: 2 };
@@ -117,6 +118,9 @@ export class WeaponSystem {
       this.lastWeaponId = this.activeId;
     }
     this.activeId = weaponId;
+    if (WEAPON_DEFS[weaponId].slot <= 5) {
+      this.primaryId = weaponId;
+    }
     this.fireCooldown = Math.min(this.fireCooldown, 0.14);
     this.reloading = false;
     this.reloadTimer = 0;
@@ -228,6 +232,45 @@ export class WeaponSystem {
   equipSlot(slotNum) {
     const found = WEAPON_LIST.find((w) => w.slot === slotNum);
     if (found) this.equip(found.id);
+  }
+
+  equipCsSlot(csSlot) {
+    const primaries = ['qbz191', 'akm', 'awm', 's12k', 'mp5k'];
+    if (csSlot === 1) {
+      if (this.activeDef && this.activeDef.slot <= 5) {
+        const idx = primaries.indexOf(this.activeId);
+        this.equip(primaries[(idx + 1) % primaries.length]);
+      } else {
+        this.equip(this.primaryId || 'qbz191');
+      }
+      return this.activeDef;
+    }
+    if (csSlot === 2) {
+      this.equip('qsz92');
+      return this.activeDef;
+    }
+    if (csSlot === 3) {
+      this.equip('karambit');
+      return this.activeDef;
+    }
+    if (csSlot === 4) {
+      if (this.activeId === 'throwable') {
+        this.cycleThrowable(1);
+      } else {
+        if ((this.throwableCounts[this.activeThrowable.id] || 0) <= 0) {
+          for (let k = 0; k < THROWABLE_DEFS.length; k++) {
+            const nxt = this.cycleThrowable(1);
+            if ((this.throwableCounts[nxt.id] || 0) > 0) break;
+          }
+        }
+        this.equip('throwable');
+      }
+      return this.activeDef;
+    }
+    if (csSlot === 5) {
+      return 'plate';
+    }
+    return null;
   }
 
   toggleFireMode() {

@@ -7,7 +7,7 @@ import * as THREE from 'three';
  * - 新增雨后 16:40 湿润路面与广场微积水反射 (uWetness)，对标 danyang-1640-v4 实拍质感
  */
 const OFF = 0, ROAD = 1, PAVER = 2, WALL = 3, STONE = 4, ROOF = 5, GRASS = 6,
-  GLASS = 7, TRACK = 8, PAINT = 9, CLAY = 10, TIMBER = 11, EARTH = 12, PLASTER = 13;
+  GLASS = 7, TRACK = 8, PAINT = 9, CLAY = 10, TIMBER = 11, EARTH = 12, PLASTER = 13, DOOR = 14;
 
 const pigment = new Map();
 function paints(role, list) {
@@ -25,6 +25,7 @@ paints(PAINT, 'EEEADF E8C368 DAAF53 E0B957 E9E2D0 E5E5D5 E6E2CE DDDFD9');
 paints(EARTH, 'A89677 CCBA91 C4AE88 B4AB8A');
 paints(CLAY, '373839 454A4B 656969 4D5050 515451 5D5955 353B3C 484B4E 616362 4D5052 545453 474A4C 55575A 494C4D 5D5B58 5A5754 68625D 474E4E 5A6060 4D5252 525653 494747 656460');
 paints(TIMBER, '703E3D 4E3637 573832 714C42 895F42 7B573D 654936 7E5E48 8D7157 98776E A27972 8D6760 A27D73 9C766B 694D3E 7C5B44 4F3E33 634D3A 775E48 715640 72543D 885137 A3714A 90603A A16A3C 96603C 765038 B07A49');
+paints(DOOR, '414D53');
 
 const linearLut = Uint8Array.from({ length: 4097 }, (_, i) => {
   const n = i / 4096;
@@ -268,6 +269,36 @@ if(vCampusRole>.5){
     tint=1.+.31*grain+.13*cloud;surfaceRelief=.0019*grain;surfaceRough=.67;
   }else if(kind==12){
     tint=1.+.37*grit+.29*cloud;surfaceRelief=.0046*grit;surfaceRough=.91;
+  }else if(kind==14){
+    // V5.0 Architectural Chinese High-School Classroom Door (replaces flat #414D53 slate rectangle with frame, panels, vision glass & handle)
+    #ifdef CAMPUS_GLASS
+    vec2 dp=vCampusPane.xy;
+    bool inFrame=dp.x<.055||dp.x>.945||dp.y>.965||(dp.y>.755&&dp.y<.795);
+    bool inTransom=!inFrame&&dp.y>=.795&&dp.y<=.965&&dp.x>.075&&dp.x<.925;
+    bool inVision=!inFrame&&dp.x>.22&&dp.x<.78&&dp.y>.53&&dp.y<.73;
+    bool inPanel=!inFrame&&dp.x>.14&&dp.x<.86&&dp.y>.08&&dp.y<.44;
+    bool inHandle=!inFrame&&dp.x>.79&&dp.x<.885&&dp.y>.435&&dp.y<.468;
+    if(inHandle){
+      diffuseColor.rgb=vec3(.68,.71,.72);
+      surfaceRough=.22;surfaceRelief=.0035;
+    }else if(inTransom||inVision){
+      vec3 Vd=normalize(cameraPosition-vCampusWorld);
+      float fresD=pow(1.-abs(dot(Vd,wn)),2.5);
+      diffuseColor.rgb=mix(vec3(.07,.13,.15),vec3(.24,.34,.39),.26+.35*fresD+.18*dp.y);
+      surfaceRough=.14;surfaceRelief=-.0025;
+    }else if(inFrame){
+      diffuseColor.rgb=vec3(.085,.125,.122);
+      surfaceRough=.38;surfaceRelief=.0025;
+    }else{
+      float grainD=texture2D(campusAtlas,vec2(uv.x*.35,uv.y*2.4)).g-.5;
+      diffuseColor.rgb=mix(vec3(.11,.175,.165),vec3(.085,.14,.132),inPanel?1.:0.)*(1.+.14*grainD);
+      surfaceRough=inPanel?.52:.44;
+      surfaceRelief=inPanel?-.0018:.0006*grainD;
+    }
+    tint=1.+.04*grit;
+    #else
+    tint=.92+.12*grit+.10*cloud;surfaceRelief=.001*grit;surfaceRough=.52;
+    #endif
   }else{
     tint=1.+.08*grit+.11*cloud;surfaceRelief=.0012*grit;surfaceRough=.74;
   }
@@ -326,6 +357,7 @@ export function applyCampusSurfaces(root, renderer, wetnessUniform) {
     const color = g.getAttribute('color'), n = g.getAttribute('position').count;
     const roles = new Uint8Array(n);
     let found = false;
+    let needsPane = glass;
     if (glass) { roles.fill(GLASS); found = true; }
     else if (color && source.vertexColors) {
       let previous = -1, role = OFF;
@@ -334,11 +366,16 @@ export function applyCampusSurfaces(root, renderer, wetnessUniform) {
         if (key !== previous) { role = roleFor(key, owner); previous = key; }
         roles[i] = role;
         if (role) found = true;
+        if (role === DOOR) needsPane = true;
       }
     } else {
       const { r, g: green, b } = source.color;
       const role = roleFor(colorKey(r, green, b), owner);
-      if (role) { roles.fill(role); found = true; }
+      if (role) {
+        roles.fill(role);
+        found = true;
+        if (role === DOOR) needsPane = true;
+      }
     }
     if (!found) return;
     if (usedGeos.has(g)) {
@@ -369,10 +406,10 @@ export function applyCampusSurfaces(root, renderer, wetnessUniform) {
     if (!texture) texture = makeSurfaceTexture(renderer);
     if (!g.getAttribute('campusRole')) {
       g.setAttribute('campusRole', new THREE.Uint8BufferAttribute(roles, 1));
-      if (glass) g.setAttribute('campusPane', paneCoordinates(g));
+      if (needsPane) g.setAttribute('campusPane', paneCoordinates(g));
     }
-    const physKey = `${glass ? 'G' : 'M'}|${source.roughness.toFixed(3)}|${source.metalness.toFixed(3)}|${source.side}|${source.flatShading ? 1 : 0}|${source.polygonOffset ? `${source.polygonOffsetFactor}_${source.polygonOffsetUnits}` : 0}|${source.map ? source.map.uuid : ''}`;
-    if (!cache.has(physKey)) cache.set(physKey, install(source, texture, glass, wetnessUniform));
+    const physKey = `${needsPane ? 'G' : 'M'}|${source.roughness.toFixed(3)}|${source.metalness.toFixed(3)}|${source.side}|${source.flatShading ? 1 : 0}|${source.polygonOffset ? `${source.polygonOffsetFactor}_${source.polygonOffsetUnits}` : 0}|${source.map ? source.map.uuid : ''}`;
+    if (!cache.has(physKey)) cache.set(physKey, install(source, texture, needsPane, wetnessUniform));
     assignments.push([mesh, source]);
     mesh.material = cache.get(physKey);
   });

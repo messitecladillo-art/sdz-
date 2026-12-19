@@ -65,14 +65,14 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
       </div>
 
-      <!-- 上下车 / 自动火 / 副武器与爪刀 / 一键召车 / 流程图 / 轮盘 悬浮快捷条（统一 1P 第一视角） -->
+      <!-- 上下车 / 自动火 / 武备换座 / 一键召车 / 流程图 / 无线电 悬浮快捷条（统一 1P 第一视角 · CS 键位） -->
       <div class="touch-context-bar">
-        <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互 F</button>
+        <button type="button" class="tbtn tbtn-ctx" id="touchInteractBtn" data-tap="interact">交互 E</button>
         <button type="button" class="tbtn tbtn-ctx active" id="touchAutoFireBtn" data-tap="toggleAutoFire">自动火:开</button>
-        <button type="button" class="tbtn tbtn-ctx" data-tap="cycleSub">副/刀/雷</button>
+        <button type="button" class="tbtn tbtn-ctx" id="touchSeatOrSubBtn" data-tap="cycleSub">武备/切刀</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="quickRide">召车 P</button>
         <button type="button" class="tbtn tbtn-ctx" data-tap="guide">流程图</button>
-        <button type="button" class="tbtn tbtn-ctx" data-tap="voiceWheel">轮盘 Y</button>
+        <button type="button" class="tbtn tbtn-ctx" data-tap="voiceWheel">无线电 Z</button>
       </div>
     `;
 
@@ -87,6 +87,7 @@ export class MobileTouchHUD {
     this.vehDown = this.root.querySelector('#touchVehDown');
     this.interactBtn = this.root.querySelector('#touchInteractBtn');
     this.autoFireBtn = this.root.querySelector('#touchAutoFireBtn');
+    this.seatOrSubBtn = this.root.querySelector('#touchSeatOrSubBtn');
   }
 
   setAutoFireLabel(on) {
@@ -101,21 +102,26 @@ export class MobileTouchHUD {
     document.body.classList.toggle('touch-mode', this.enabled);
   }
 
-  setVehicleDomain(domain) {
+  setVehicleDomain(domain, seatIdx = 0) {
     this.vehicleDomain = domain;
     const inVeh = !!domain;
+    const isDriver = inVeh && seatIdx === 0;
     this.stickBase.hidden = inVeh;
-    this.combatLeft.hidden = inVeh;
-    this.combatRight.hidden = inVeh;
-    this.vehLeft.hidden = !inVeh;
-    this.vehRight.hidden = !inVeh;
-    const isAirOrSpace = domain === 'air' || domain === 'space';
+    this.combatLeft.hidden = isDriver;
+    this.combatRight.hidden = isDriver;
+    this.vehLeft.hidden = !isDriver;
+    this.vehRight.hidden = !isDriver;
+    const isAirOrSpace = isDriver && (domain === 'air' || domain === 'space');
     this.vehUp.hidden = !isAirOrSpace;
     this.vehDown.hidden = !isAirOrSpace;
     this.interactBtn.textContent = inVeh
-      ? (domain === 'space' ? '跳伞 F' : '离车 F')
-      : '交互 F';
-    if (!inVeh) {
+      ? (domain === 'space' ? '跳伞 E' : '离车 E')
+      : '交互 E';
+    if (this.seatOrSubBtn) {
+      this.seatOrSubBtn.textContent = inVeh ? '换座 C' : '武备/切刀';
+      this.seatOrSubBtn.dataset.tap = inVeh ? 'switchSeat' : 'cycleSub';
+    }
+    if (!isDriver) {
       for (const k of Object.keys(this.vehicleBtns)) this.vehicleBtns[k] = 0;
     }
   }
