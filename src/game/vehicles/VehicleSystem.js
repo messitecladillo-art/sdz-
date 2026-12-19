@@ -1979,6 +1979,55 @@ export class VehicleSystem {
     return res;
   }
 
+  /**
+   * V5.4 Zero-Overhead Bitmask Codec for Multiplayer Localized Vehicle Damage Sync:
+   * - Bits 0..3: blownTires[0..3]
+   * - Bit 4: heli tailRotorBroken
+   * - Bits 5..11: quantized hull hpPct (0..100)
+   */
+  encodeDamageMask(v) {
+    if (!v) return 0;
+    let mask = 0;
+    if (v.blownTires) {
+      for (let i = 0; i < 4; i++) {
+        if (v.blownTires[i]) mask |= (1 << i);
+      }
+    }
+    if (v.tailRotorBroken) mask |= 16;
+    const hpPct = Math.max(0, Math.min(100, Math.round((Math.max(0, v.hp) / Math.max(1, v.maxHp)) * 100)));
+    return mask | (hpPct << 5);
+  }
+
+  applyRemoteDamageMask(v, mask) {
+    if (!v || typeof mask !== 'number' || !Number.isFinite(mask)) return false;
+    const m = Math.max(0, Math.round(mask));
+    if (v.blownTires) {
+      let blownCnt = 0;
+      for (let i = 0; i < 4; i++) {
+        const blown = (m & (1 << i)) !== 0;
+        v.blownTires[i] = blown;
+        if (blown) blownCnt++;
+        const wm = v.refs?.wheels?.[i];
+        if (wm) {
+          wm.scale.set(1.0, blown ? 0.74 : 1.0, blown ? 0.74 : 1.0);
+          wm.position.y = blown ? -0.10 : 0;
+        }
+      }
+      v.blownTireCount = blownCnt;
+    }
+    if (v.type === 'heli') {
+      const broken = (m & 16) !== 0;
+      v.tailRotorBroken = broken;
+      const trMesh = v.refs?.rotors?.[1];
+      if (trMesh) trMesh.scale.set(1.0, broken ? 0.30 : 1.0, broken ? 0.48 : 1.0);
+    }
+    const hpPct = (m >> 5) & 127;
+    if (hpPct > 0) {
+      v.hp = Math.max(60, Math.min(v.maxHp, Math.round((hpPct / 100) * v.maxHp)));
+    }
+    return true;
+  }
+
   applyRemoteVehiclePose(vehicleId, poseArr) {
     if (!vehicleId || !Array.isArray(poseArr) || poseArr.length < 4) return null;
     const v = this.findById(vehicleId);
@@ -1993,6 +2042,9 @@ export class VehicleSystem {
       v.remoteTarget.pitch = poseArr[4] || 0;
       v.remoteTarget.roll = poseArr[5] || 0;
       v.remoteTarget.ttl = 0.45;
+    }
+    if (poseArr.length >= 7 && typeof poseArr[6] === 'number') {
+      this.applyRemoteDamageMask(v, poseArr[6]);
     }
     v._settledFrames = 0;
     return v;
@@ -2090,9 +2142,26 @@ export class VehicleSystem {
         v.roll = THREE.MathUtils.lerp(v.roll, v.remoteTarget.roll, blend);
         v.speed = Math.hypot(v.pos.x - prevX, v.pos.z - prevZ) / Math.max(0.008, dt);
         for (const w of v.refs.wheels) w.rotation.x -= (v.speed * dt) / 0.4;
+        if ((v.blownTireCount || 0) > 0 && v.speed > 3.2 && v.refs?.wheelLocals?.length) {
+          v.rimSparkAcc = (v.rimSparkAcc || 0) + dt;
+          if (v.rimSparkAcc >= 0.08) {
+            v.rimSparkAcc = 0;
+            const cyR = Math.cos(v.yaw), syR = Math.sin(v.yaw);
+            for (let wi = 0; wi < 4; wi++) {
+              if (!v.blownTires[wi]) continue;
+              const wl = v.refs.wheelLocals[wi];
+              if (!wl) continue;
+              this.vfx?.spawnFuseSpark?.({
+                x: v.pos.x + wl.x * cyR + wl.z * syR,
+                y: v.pos.y + 0.10,
+                z: v.pos.z - wl.x * syR + wl.z * cyR,
+              }, 0xff9d2e, 2, 0.78);
+            }
+          }
+        }
         for (let r = 0; r < v.refs.rotors.length; r++) {
           if (r === 0) v.refs.rotors[r].rotation.y += 22 * dt;
-          else v.refs.rotors[r].rotation.x += 28 * dt;
+          else v.refs.rotors[r].rotation.x += (v.tailRotorBroken ? 3.2 : 28) * dt;
         }
         v._lastPx = v.pos.x; v._lastPy = v.pos.y; v._lastPz = v.pos.z;
         v.group.position.copy(v.pos);

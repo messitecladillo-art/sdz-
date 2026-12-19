@@ -194,6 +194,11 @@ export class MultiplayerClient {
     } else if (msg.type === 'peer_fire') {
       this.peers.get(msg.id)?.avatar?.triggerFireKick?.();
       this.callbacks.onRemoteFire?.(msg);
+    } else if (msg.type === 'peer_grenade') {
+      this.peers.get(msg.id)?.avatar?.triggerFireKick?.();
+      this.callbacks.onRemoteGrenade?.(msg);
+    } else if (msg.type === 'peer_grenade_claim') {
+      this.callbacks.onRemoteGrenadeClaim?.(msg);
     } else if (msg.type === 'peer_hit') {
       if (msg.targetId === this.localId) this.callbacks.onLocalHit?.(msg);
     } else if (msg.type === 'peer_elim') {
@@ -247,12 +252,14 @@ export class MultiplayerClient {
       (state.alive !== false ? 4 : 0) |
       (((Math.max(-1, Math.min(1, Math.round(state.lean || 0))) + 1) & 3) << 3);
 
+    const vdMask = Array.isArray(state.vp) && state.vp.length >= 7 ? Math.round(state.vp[6]) : -1;
     const prev = this._lastSent;
     const moved = !prev ||
       Math.abs(x - prev.x) > 0.02 || Math.abs(y - prev.y) > 0.02 || Math.abs(z - prev.z) > 0.02 ||
       Math.abs(yaw - prev.yaw) > 0.02 || (state.vehicleId && Math.abs(pitch - (prev.pitch ?? 0)) > 0.02) || flags !== prev.flags ||
       state.weaponId !== prev.weaponId || state.operatorId !== prev.operatorId ||
       state.vehicleId !== prev.vehicleId || state.vehicleSeat !== prev.vehicleSeat ||
+      vdMask !== (prev.vdMask ?? -1) ||
       state.team !== prev.team;
 
     if (!moved && !force) return;
@@ -265,7 +272,7 @@ export class MultiplayerClient {
     if (state.vehicleId) {
       pkt.vs = Number(state.vehicleSeat ?? 0);
       if (Array.isArray(state.vp) && state.vp.length >= 6) {
-        pkt.vp = state.vp.map(q2);
+        pkt.vp = state.vp.map((val, idx) => (idx === 6 ? Math.round(val) : q2(val)));
       }
     } else if (prev && prev.vehicleId) {
       pkt.vs = -1;
@@ -275,7 +282,7 @@ export class MultiplayerClient {
     this.ws.send(raw);
     this.bytesSent += raw.length;
     this.packetsSent++;
-    this._lastSent = { x, y, z, yaw, pitch, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, vehicleSeat: state.vehicleSeat, team: state.team };
+    this._lastSent = { x, y, z, yaw, pitch, flags, weaponId: state.weaponId, operatorId: state.operatorId, vehicleId: state.vehicleId, vehicleSeat: state.vehicleSeat, vdMask, team: state.team };
   }
 
   sendFire(weaponId, origin, dir) {
@@ -285,6 +292,30 @@ export class MultiplayerClient {
       weaponId,
       origin: { x: q2(origin.x), y: q2(origin.y), z: q2(origin.z) },
       dir: { x: q2(dir.x), y: q2(dir.y), z: q2(dir.z) },
+    }));
+  }
+
+  sendGrenade(g) {
+    if (!g || !this.connected || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({
+      type: 'grenade',
+      gid: g.gid || '',
+      nadeId: g.def?.id || 'frag',
+      origin: { x: q2(g.pos.x), y: q2(g.pos.y), z: q2(g.pos.z) },
+      vel: { x: q2(g.vel.x), y: q2(g.vel.y), z: q2(g.vel.z) },
+      fuse: q2(g.fuse),
+      thrownBack: !!g.thrownBack,
+    }));
+  }
+
+  sendGrenadeClaim(g) {
+    if (!g?.gid || !this.connected || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({
+      type: 'grenade_claim',
+      gid: g.gid,
+      pos: { x: q2(g.pos.x), y: q2(g.pos.y), z: q2(g.pos.z) },
+      vel: { x: q2(g.vel.x), y: q2(g.vel.y), z: q2(g.vel.z) },
+      fuse: q2(g.fuse),
     }));
   }
 

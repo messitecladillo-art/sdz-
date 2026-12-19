@@ -62,7 +62,14 @@ export class MobileTouchHUD {
         <button type="button" class="tbtn tbtn-veh" data-vhold="backward">倒车 ▼</button>
         <button type="button" class="tbtn tbtn-veh tbtn-air" id="touchVehUp" data-vhold="up">拉升 ↑</button>
         <button type="button" class="tbtn tbtn-veh tbtn-air" id="touchVehDown" data-vhold="down">下降 ↓</button>
+        <button type="button" class="tbtn tbtn-veh tbtn-repair" id="touchVehRepair" data-tap="repairVehicle">纳米修复 R</button>
         <button type="button" class="tbtn tbtn-veh tbtn-boost" data-vhold="boost">氮气/推力</button>
+      </div>
+
+      <!-- V5.4 动态高危战术浮标（反投活雷 / 弹片温雷，闲置严格隐藏） -->
+      <div class="touch-alert-bar">
+        <button type="button" class="tbtn tbtn-throwback" id="touchThrowbackBtn" data-tap="throwback" hidden>⚠ 反投活雷</button>
+        <button type="button" class="tbtn tbtn-cook" id="touchCookBtn" data-tap="cookGrenade" hidden>弹片温雷 R</button>
       </div>
 
       <!-- 上下车 / 自动火 / 武备换座 / 一键召车 / 流程图 / 无线电 悬浮快捷条（统一 1P 第一视角 · CS 键位） -->
@@ -89,6 +96,41 @@ export class MobileTouchHUD {
     this.interactBtn = this.root.querySelector('#touchInteractBtn');
     this.autoFireBtn = this.root.querySelector('#touchAutoFireBtn');
     this.seatOrSubBtn = this.root.querySelector('#touchSeatOrSubBtn');
+    this.throwbackBtn = this.root.querySelector('#touchThrowbackBtn');
+    this.cookBtn = this.root.querySelector('#touchCookBtn');
+    this.vehRepairBtn = this.root.querySelector('#touchVehRepair');
+    this._cache = { tbKey: '', cookKey: '', repKey: '' };
+  }
+
+  setThrowbackPrompt(visible, fuseSec = 0) {
+    if (!this.throwbackBtn) return;
+    const key = visible ? `1:${fuseSec.toFixed(1)}` : '0';
+    if (this._cache.tbKey === key) return;
+    this._cache.tbKey = key;
+    this.throwbackBtn.hidden = !visible;
+    if (visible) this.throwbackBtn.textContent = `⚠ 反投活雷 (${fuseSec.toFixed(1)}s)`;
+  }
+
+  setCookPrompt(visible, liveFuse = 0) {
+    if (!this.cookBtn) return;
+    const key = visible ? `1:${liveFuse > 0 ? liveFuse.toFixed(1) : 'r'}` : '0';
+    if (this._cache.cookKey === key) return;
+    this._cache.cookKey = key;
+    this.cookBtn.hidden = !visible;
+    if (visible) {
+      this.cookBtn.textContent = liveFuse > 0 ? `引信 ${liveFuse.toFixed(1)}s` : '弹片温雷 R';
+      this.cookBtn.classList.toggle('active', liveFuse > 0);
+    }
+  }
+
+  setVehicleRepairState(damaged, cdSec = 0) {
+    if (!this.vehRepairBtn) return;
+    const cdInt = cdSec > 0 ? Math.ceil(cdSec) : 0;
+    const key = `${damaged ? 1 : 0}:${cdInt}`;
+    if (this._cache.repKey === key) return;
+    this._cache.repKey = key;
+    this.vehRepairBtn.textContent = cdInt > 0 ? `充能 ${cdInt}s` : damaged ? '修复 R · 损毁!' : '纳米修复 R';
+    this.vehRepairBtn.classList.toggle('active', Boolean(damaged && cdInt <= 0));
   }
 
   setAutoFireLabel(on) {

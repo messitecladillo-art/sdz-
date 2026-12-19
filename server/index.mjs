@@ -217,7 +217,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '5.3.0',
+        version: '5.4.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -418,6 +418,30 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           weaponId: msg.weaponId,
           origin: msg.origin,
           dir: msg.dir,
+        }, clientId);
+      } else if (msg.type === 'grenade') {
+        broadcast(roomId, {
+          type: 'peer_grenade',
+          id: clientId,
+          name: entry.state.name,
+          team: entry.state.team,
+          nadeId: String(msg.nadeId || 'frag').slice(0, 16),
+          gid: String(msg.gid || '').slice(0, 32),
+          origin: msg.origin,
+          vel: msg.vel,
+          fuse: Math.min(5, Math.max(0.15, Number(msg.fuse) || 2.4)),
+          thrownBack: !!msg.thrownBack,
+        }, clientId);
+      } else if (msg.type === 'grenade_claim') {
+        broadcast(roomId, {
+          type: 'peer_grenade_claim',
+          id: clientId,
+          name: entry.state.name,
+          team: entry.state.team,
+          gid: String(msg.gid || '').slice(0, 32),
+          pos: msg.pos,
+          vel: msg.vel,
+          fuse: Math.min(5, Math.max(0.25, Number(msg.fuse) || 1.25)),
         }, clientId);
       } else if (msg.type === 'hit') {
         // V3.6 O(1) Direct Target Unicast (zero bystander spam in 64-player rooms!)

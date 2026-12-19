@@ -11,6 +11,9 @@ const _camRight = new THREE.Vector3();
 const _toCam = new THREE.Vector3();
 const _closestPt = new THREE.Vector3();
 const _hit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+const _wbProbe = new THREE.Vector3();
+const _wbNegDir = new THREE.Vector3();
+const _wbExitHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 /**
  * SDZGTA V2.0 PUBG×三角洲 级真实弹道、可控压枪、投掷物与写实梦核第一人称视模系统：
@@ -44,6 +47,8 @@ export class WeaponSystem {
     this.meleeCombo = 0;
     this.meleeHeavy = false;
     this.throwbackCount = 0;
+    this.wallbangShots = 0;
+    this._nadeSeq = 1;
     this.thermiteZones = [];
     this.smokeVents = [];
 
@@ -736,6 +741,7 @@ export class WeaponSystem {
     const vel = dir.clone().normalize().multiplyScalar(21.5 * speedScale);
     vel.y += 5.2 * (0.62 + 0.38 * speedScale);
     const item = {
+      gid: `g_${ownerId}_${this._nadeSeq++}_${Date.now().toString(36)}`,
       def,
       ownerId,
       team,
@@ -755,9 +761,9 @@ export class WeaponSystem {
   }
 
   /**
-   * V5.3 AI / Remote Ballistic Ordnance Spawner (frag / stun / smoke / thermite)
+   * V5.3+V5.4 AI / Remote Ballistic Ordnance Spawner (frag / stun / smoke / thermite) with network gid
    */
-  spawnExternalGrenade(defId, origin, velVec, ownerId = 'bot', team = 'bravo', customFuse = null) {
+  spawnExternalGrenade(defId, origin, velVec, ownerId = 'bot', team = 'bravo', customFuse = null, opts = {}) {
     const def = THROWABLE_DEFS.find((d) => d.id === defId) || THROWABLE_DEFS[0];
     const mesh = buildGrenade3DMesh(def, 1.15);
     if (mesh.userData?.pinRing) mesh.userData.pinRing.visible = false;
@@ -765,8 +771,9 @@ export class WeaponSystem {
     mesh.position.copy(origin);
     this.scene.add(mesh);
 
-    const fuse = customFuse != null ? Math.max(0.45, customFuse) : def.fuse;
+    const fuse = customFuse != null ? Math.max(0.25, customFuse) : def.fuse;
     const item = {
+      gid: opts?.gid || `g_${ownerId}_${this._nadeSeq++}_${Date.now().toString(36)}`,
       def,
       ownerId,
       team,
@@ -775,7 +782,7 @@ export class WeaponSystem {
       fuse,
       maxFuse: fuse,
       cooked: false,
-      thrownBack: false,
+      thrownBack: Boolean(opts?.thrownBack),
       isExternal: true,
       mesh,
       sparkAcc: 0,
@@ -786,6 +793,30 @@ export class WeaponSystem {
       this.audio?.playGrenadeThrowWhoosh?.(0.95);
     }
     return item;
+  }
+
+  /**
+   * V5.4 Multiplayer Remote Counter-Throwback Claim: syncs ownership, team, trajectory & fuse across peers
+   */
+  applyRemoteGrenadeClaim(gid, newOwnerId, newTeam, posObj, velObj, fuse = 1.25) {
+    if (!gid) return null;
+    const g = this.grenades.find((x) => x && x.gid === gid);
+    if (!g) return null;
+    g.ownerId = newOwnerId || g.ownerId;
+    g.team = newTeam || g.team;
+    g.thrownBack = true;
+    g.isExternal = true;
+    g.fuse = Math.max(0.35, Number(fuse) || 1.25);
+    if (posObj) {
+      g.pos.set(Number(posObj.x) || g.pos.x, Number(posObj.y) || g.pos.y, Number(posObj.z) || g.pos.z);
+      g.mesh?.position.copy(g.pos);
+    }
+    if (velObj) {
+      g.vel.set(Number(velObj.x) || 0, Number(velObj.y) || 0, Number(velObj.z) || 0);
+    }
+    g.spinRate = 12.5;
+    this.vfx?.spawnFuseSpark?.(g.pos, 0x56f0c8, 6, 0.85);
+    return g;
   }
 
   /**
@@ -1766,6 +1797,7 @@ export class WeaponSystem {
             dir: _dir.clone(),
             rawDamage: p.damage * dmgMult,
             point: hitPt,
+            penetrated: Boolean(p.penetrated),
           });
         }
         applyAutocannonSplash(hitPt, hitActor.id);
@@ -1788,6 +1820,47 @@ export class WeaponSystem {
         const decalScale = p.weaponId === 'awm' ? 1.45 : p.weaponId === 's12k' ? 0.72 : 1.0;
         this.vfx?.spawnTracer(_orig, worldHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
         this.vfx?.spawnImpact(worldHit.point, worldHit.normal, worldHit.role, decalScale);
+
+        // V5.4 CS2 Thin-Cover Bullet Penetration (Wallbang through two-sided doors/partitions; rejects floors & thick shells!)
+        let didWallbang = false;
+        if (!p.penetrated && worldHit.role !== 'water' && Math.abs(worldHit.normal.y) < 0.72) {
+          const wid = String(p.weaponId || '');
+          let maxThick = 0;
+          let dmgScale = 0.55;
+          if (wid.startsWith('turret_') || wid === 'awm') {
+            maxThick = 0.62;
+            dmgScale = 0.72;
+          } else if (wid === 'akm' || wid === 'qbz191') {
+            maxThick = 0.38;
+            dmgScale = 0.58;
+          } else if ((wid === 'mp5k' || wid === 'qsz92') && (worldHit.role === 'wood' || worldHit.role === 'door' || worldHit.role === 'glass')) {
+            maxThick = 0.24;
+            dmgScale = 0.48;
+          }
+          if (maxThick > 0) {
+            const probeDist = maxThick + 0.06;
+            _wbProbe.copy(worldHit.point).addScaledVector(_dir, probeDist);
+            const probeOpen = !this.collider.blocked?.(_wbProbe.x, _wbProbe.y - 0.25, _wbProbe.z, 0.45, 0.06);
+            if (probeOpen) {
+              _wbNegDir.copy(_dir).negate();
+              const backHit = this.collider.raycastWorld(_wbProbe, _wbNegDir, probeDist - 0.01, _wbExitHit);
+              if (backHit) {
+                const thickness = probeDist - backHit.distance;
+                if (thickness >= 0.02 && thickness <= maxThick) {
+                  this.vfx?.spawnImpact(backHit.point, backHit.normal, backHit.role, decalScale * 0.78);
+                  p.penetrated = true;
+                  p.damage *= dmgScale;
+                  p.vel.multiplyScalar(0.78);
+                  p.pos.copy(backHit.point).addScaledVector(_dir, 0.05);
+                  this.wallbangShots++;
+                  didWallbang = true;
+                }
+              }
+            }
+          }
+        }
+        if (didWallbang) continue;
+
         if (worldHit.role === 'water') this.pond?.addRipple(worldHit.point.x, worldHit.point.z, 0.7);
         applyAutocannonSplash(worldHit.point, null);
         this.projectiles.splice(i, 1);

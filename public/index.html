@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V5.3 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V5.4 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -894,7 +894,65 @@
       clip-path: polygon(4% 10%, 97% 2%, 95% 94%, 2% 92%);
     }
     .tbtn-accent { background: #e8c79b; }
+    .tbtn-repair { background: #2f6f58; color: #f7f1e3; grid-column: span 2; width: 152px; }
+    .tbtn-repair.active { background: #c8462d; color: #fff; }
     .tbtn-boost { background: #d66f4d; color: #fff; grid-column: span 2; width: 152px; }
+    .touch-alert-bar {
+      position: fixed; left: 50%; bottom: max(46px, calc(env(safe-area-inset-bottom) + 42px));
+      transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; z-index: 26;
+    }
+    .tbtn-throwback {
+      min-height: 34px; border-radius: 0; padding: 5px 16px; font-size: 12.5px; font-weight: 700;
+      background: #c8462d; color: #fff8ee; border: none; pointer-events: auto;
+      clip-path: polygon(3% 10%, 97% 2%, 95% 92%, 1% 96%);
+      filter: drop-shadow(0 2px 6px rgba(18, 10, 6, 0.55));
+    }
+    .tbtn-cook {
+      min-height: 32px; border-radius: 0; padding: 4px 14px; font-size: 12px; font-weight: 700;
+      background: #c98a2c; color: #191410; border: none; pointer-events: auto;
+      clip-path: polygon(4% 12%, 96% 4%, 94% 94%, 2% 90%);
+      filter: drop-shadow(0 2px 5px rgba(18, 10, 6, 0.45));
+    }
+    .tbtn-cook.active { background: #c8462d; color: #fff; }
+
+    /* V5.4 16:40 Darkroom 35mm Negative Contact-Sheet Album (ZERO border-radius, card-free film rail) */
+    .darkroom-strip {
+      margin-top: 12px; padding: 14px 12px 15px; background: #171310; color: #f6ede0;
+      border-top: 2px solid #b9935a; border-bottom: 2px solid #b9935a; border-radius: 0;
+      position: relative;
+      background-image:
+        repeating-linear-gradient(90deg, rgba(239,230,214,0.28) 0 8px, transparent 8px 20px),
+        repeating-linear-gradient(90deg, rgba(239,230,214,0.28) 0 8px, transparent 8px 20px);
+      background-size: 100% 4px, 100% 4px;
+      background-position: 0 4px, 0 calc(100% - 4px);
+      background-repeat: no-repeat;
+    }
+    .darkroom-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 8px; font-family: var(--claude-serif); font-size: 12.5px; color: #f2c47e;
+    }
+    .darkroom-frames {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    }
+    .darkroom-frame {
+      background: #0d0a08; border: 1px solid rgba(217, 181, 120, 0.48); border-radius: 0;
+      padding: 4px; display: flex; flex-direction: column; gap: 3px;
+    }
+    .darkroom-frame canvas {
+      width: 100%; aspect-ratio: 16 / 9; display: block; background: #14100d;
+      border: 1px solid rgba(217, 181, 120, 0.35);
+    }
+    .darkroom-meta {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 4px;
+      font-family: var(--claude-serif); font-size: 11px; color: #f8efe0;
+    }
+    .darkroom-sub {
+      font-family: var(--claude-sans); font-size: 9.5px; color: #bfb09a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .darkroom-code {
+      font-family: monospace; font-size: 9px; color: #c8462d; font-weight: 700;
+    }
 
     /* Compact Mobile Landscape Layout (Zero Overlap on 844x390!) */
     body.touch-mode .dc-frame { inset: 4px; }
@@ -1349,7 +1407,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V5.3 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V5.4 演训总卷与终端配置</h2>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn" id="btnOpenGuideFromLobby">交互流程图 N</button>
           <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
@@ -1413,6 +1471,13 @@
           </div>
         </div>
       </div>
+      <div class="darkroom-strip" id="darkroomAlbumStrip">
+        <div class="darkroom-head">
+          <span>✦ 16:40 暗房高光连拍底片 · 卷宗零一三（本局最近 4 帧实景显影）</span>
+          <button type="button" class="hud-btn active" id="btnExportContactSheet" style="padding:3px 11px;font-size:11px;">冲洗 013 战报底片 PNG</button>
+        </div>
+        <div class="darkroom-frames" id="darkroomAlbumFrames"></div>
+      </div>
       <div style="margin-top:12px;padding-top:8px;border-top:1px dashed rgba(31,27,23,0.24);font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);line-height:1.7;">
         <strong>统一 1P · CS 键位手记：</strong>WASD 移动 · Shift 静步 · Ctrl 下蹲急停 · Space 跳跃 · <strong>1 主武 / 2 副手枪(92G) / 3 爪刀 / 4 投掷(左远/双键中/右低) / 5 插板 · B 武备库</strong> · Q 切上次武器 · E 交互/拾取/上下车 · F 纯检视 · R 换弹 · G 快捷投雷 · Y / Enter 聊天 · Z / V 无线电轮盘 · Tab 战绩 · <strong>车内 F1-F4 / C 换座射击 · H 鸣笛召队友上车</strong> · U 激光 · X 技能/变身 · O 身份 · M 舆图 · J 载具 · N 流程图 · Backspace 脱困
       </div>
@@ -1423,7 +1488,7 @@
   <div class="modal-backdrop" id="guideModal" hidden>
     <div class="modal-panel" style="max-width:980px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V5.3 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
+        <h2>省丹中 · SDZGTA V5.4 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
         <button type="button" class="hud-btn" id="closeGuideBtn">合上 N</button>
       </div>
       <div class="flow-svg-wrap">
@@ -1591,7 +1656,7 @@
         </svg>
       </div>
       <div class="flow-legend">
-        <span><strong>V5.3 战术演训升级：</strong>击穿轮胎/尾桨失控 · 驾驶位 R 纳米修复 · 敌方AI丢雷与 E 键反投活雷 · 16:40 暗房连拍高光显影 · M 舆图导航 Alt+P 代驾重机枪</span>
+        <span><strong>V5.4 战术演训升级：</strong>薄掩体穿墙破敌 · 载具爆胎/尾桨与活雷反投联机同步 · 手机端反投/温雷/修复闭环 · Esc 暗房四连拍底片一键冲洗 PNG</span>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn active" data-flow-action="act:autopilot" style="padding:4px 10px;font-size:11px;">AI 代驾重机枪 Alt+P</button>
           <button type="button" class="hud-btn" data-flow-action="act:plate" style="padding:4px 10px;font-size:11px;">立即打甲 5</button>

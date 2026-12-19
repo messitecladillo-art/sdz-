@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.3.0', `Expected server version 5.3.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.4.0', `Expected server version 5.4.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.3.0', `Server /api/health must report version 5.3.0 (got ${health52.version})`);
+      assert.equal(health52.version, '5.4.0', `Server /api/health must report version 5.4.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1540,8 +1540,156 @@ async function run() {
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc53), 'main.js must remain 100% shadowBlur-free in V5.3');
   });
 
+  // 18. V5.4 Multiplayer Vehicle Damage Bitmask (vp[6]) + Live Grenade & Counter-Throwback WS Sync + CS2 Thin-Cover Bullet Penetration (Wallbang) + Mobile Touch Parity & Darkroom Album
+  await (async () => {
+    const t32 = performance.now();
+    try {
+      const sc54 = new THREE.Scene();
+      const cam54 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+      const vfx54 = new VFXPool(sc54);
+      const aud54 = new ProceduralAudio();
+      const veh54 = new VehicleSystem(sc54, collider, null, vfx54);
+
+      // 18a. Localized Vehicle Damage Bitmask Codec + Remote Visual Sync (blown tires + broken heli tail rotor + repair)
+      const suv54 = veh54.spawn('suv', new THREE.Vector3(-24, -0.4, 214), 0);
+      const heli54 = veh54.spawn('heli', new THREE.Vector3(24, 14, 214), 0);
+      suv54.blownTires[0] = true;
+      suv54.blownTires[3] = true;
+      suv54.blownTireCount = 2;
+      suv54.hp = Math.round(suv54.maxHp * 0.62);
+      const suvMask = veh54.encodeDamageMask(suv54);
+
+      const suvMirror = veh54.spawn('suv', new THREE.Vector3(-34, -0.4, 214), 0);
+      veh54.applyRemoteVehiclePose(suvMirror.id, [-34, -0.4, 214, 0.4, 0, 0, suvMask]);
+      assert.equal(suvMirror.blownTires[0], true, 'Remote SUV must sync blown tire 0 via vp[6]');
+      assert.equal(suvMirror.blownTires[3], true, 'Remote SUV must sync blown tire 3 via vp[6]');
+      assert.equal(suvMirror.blownTireCount, 2, 'Remote SUV blownTireCount must equal 2');
+      assert.ok(suvMirror.refs.wheels[0].scale.y < 0.8 && suvMirror.refs.wheels[1].scale.y === 1, 'Remote SUV wheel meshes must visually deflate only blown tires');
+
+      heli54.tailRotorBroken = true;
+      const heliMask = veh54.encodeDamageMask(heli54);
+      const heliMirror = veh54.spawn('heli', new THREE.Vector3(34, 14, 214), 0);
+      veh54.applyRemoteDamageMask(heliMirror, heliMask);
+      assert.equal(heliMirror.tailRotorBroken, true, 'Remote heli must sync broken tail rotor bit');
+      assert.ok(heliMirror.refs.rotors[1].scale.y < 0.4, 'Remote heli tail rotor mesh must shrink');
+      veh54.applyRemoteDamageMask(heliMirror, 100 << 5);
+      assert.equal(heliMirror.tailRotorBroken, false, 'Remote heli tail rotor must restore after nano-repair mask');
+
+      // 18b. Live 2-Client WebSocket Sync: vp[6] damage mask + grenade throw + [E] grenade_claim throwback!
+      const srv54 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
+      const { port: port54 } = await srv54.listen();
+      try {
+        const ws1 = new WebSocket(`ws://127.0.0.1:${port54}/ws?room=qa-v54&name=Peer1&team=alpha`);
+        const ws2 = new WebSocket(`ws://127.0.0.1:${port54}/ws?room=qa-v54&name=Peer2&team=bravo`);
+        const inbox2 = [];
+        const inbox1 = [];
+        await Promise.all([
+          new Promise((res, rej) => { ws1.once('open', res); ws1.once('error', rej); }),
+          new Promise((res, rej) => { ws2.once('open', res); ws2.once('error', rej); }),
+        ]);
+        ws2.on('message', (d) => inbox2.push(JSON.parse(d.toString())));
+        ws1.on('message', (d) => inbox1.push(JSON.parse(d.toString())));
+
+        // Peer 1 sends 7-element vp with blown-tire bitmask
+        ws1.send(JSON.stringify({ t: 's', p: [-24, 0, 214, 0.5, 0, 8], f: 4, w: 'qbz191', o: 'student', v: suv54.id, vs: 0, vp: [-24, 0, 214, 0.5, 0, 0, suvMask] }));
+        // Peer 1 throws frag grenade -> Peer 2 receives peer_grenade -> Peer 2 counter-throws back -> Peer 1 receives peer_grenade_claim
+        ws1.send(JSON.stringify({ type: 'grenade', gid: 'g_ws_test_1', nadeId: 'frag', origin: { x: 0, y: 1.5, z: 0 }, vel: { x: 10, y: 4, z: 0 }, fuse: 2.2, thrownBack: false }));
+        await new Promise((r) => setTimeout(r, 120));
+        const gotPs = inbox2.find((m) => (m.t === 'ps' || m.t === 'b') && (m.t === 'ps' ? m.vp?.[6] === suvMask : m.list?.some((x) => x.vp?.[6] === suvMask)));
+        assert.ok(gotPs, '2-client WS must relay 7th vp element (vehicle damage bitmask)');
+        const gotG = inbox2.find((m) => m.type === 'peer_grenade' && m.gid === 'g_ws_test_1');
+        assert.ok(gotG && gotG.nadeId === 'frag', '2-client WS must relay peer_grenade with gid');
+
+        ws2.send(JSON.stringify({ type: 'grenade_claim', gid: 'g_ws_test_1', pos: { x: 5, y: 1.2, z: 0 }, vel: { x: -16, y: 5, z: 0 }, fuse: 1.4 }));
+        await new Promise((r) => setTimeout(r, 100));
+        const gotClaim = inbox1.find((m) => m.type === 'peer_grenade_claim' && m.gid === 'g_ws_test_1');
+        assert.ok(gotClaim && gotClaim.vel?.x < 0, '2-client WS must relay peer_grenade_claim throwback back to original thrower');
+
+        const wSync = new WeaponSystem(sc54, cam54, collider, vfx54, aud54, null);
+        const remoteG = wSync.spawnExternalGrenade('frag', new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(10, 4, 0), 'p_1', 'alpha', 2.2, { gid: 'g_ws_test_1' });
+        const claimed = wSync.applyRemoteGrenadeClaim('g_ws_test_1', 'p_2', 'bravo', gotClaim.pos, gotClaim.vel, gotClaim.fuse);
+        assert.ok(claimed === remoteG && remoteG.ownerId === 'p_2' && remoteG.team === 'bravo' && remoteG.thrownBack === true && remoteG.vel.x < -10, 'applyRemoteGrenadeClaim must flip grenade ownership, team & return trajectory');
+        ws1.close();
+        ws2.close();
+      } finally {
+        await srv54.close();
+      }
+
+      // 18c. CS2 Thin-Cover Bullet Penetration (Wallbang through 0.18m thin partition; reject 1.4m thick wall!)
+      const mockWalls = [
+        { minX: 0.0, maxX: 0.18, role: 'wood' },   // Thin 0.18m door/partition -> MUST penetrate!
+        { minX: 10.0, maxX: 11.4, role: 'stone' }, // Thick 1.40m concrete bunker wall -> MUST reject!
+      ];
+      const mockCollider = {
+        blocked: (x) => mockWalls.some((mw) => x >= mw.minX && x <= mw.maxX),
+        raycastWorld: (orig, dir, maxDist, out) => {
+          if (Math.abs(dir.x) < 1e-5) return null;
+          let bestT = maxDist + 1;
+          let bestN = 0;
+          let bestRole = 'stone';
+          for (const mw of mockWalls) {
+            for (const [planeX, nx] of [[mw.minX, -1], [mw.maxX, 1]]) {
+              const t = (planeX - orig.x) / dir.x;
+              if (t >= 0.001 && t <= maxDist && t < bestT) {
+                bestT = t;
+                bestN = nx;
+                bestRole = mw.role;
+              }
+            }
+          }
+          if (bestT <= maxDist) {
+            out.distance = bestT;
+            out.point.copy(orig).addScaledVector(dir, bestT);
+            out.normal.set(bestN, 0, 0);
+            out.role = bestRole;
+            return out;
+          }
+          return null;
+        },
+      };
+      const wWb = new WeaponSystem(sc54, cam54, mockCollider, vfx54, aud54, null);
+      // Fire QBZ-191 into thin 0.18m partition -> must penetrate and keep flying downrange!
+      wWb.projectiles.push({
+        ownerId: 'local', team: 'alpha', weaponId: 'qbz191', damage: 40, headMult: 2.2,
+        gravity: 0, pos: new THREE.Vector3(-1.5, 1.5, 0), vel: new THREE.Vector3(100, 0, 0), life: 1.5,
+      });
+      wWb.update(0.03, [], null, null, null, null);
+      assert.equal(wWb.wallbangShots, 1, 'QBZ-191 must penetrate 0.18m thin cover partition');
+      assert.equal(wWb.projectiles.length, 1, 'Penetrated bullet must remain alive after exiting thin wall');
+      assert.equal(wWb.projectiles[0].penetrated, true, 'Penetrated bullet must carry penetrated=true');
+      assert.ok(wWb.projectiles[0].damage < 40 && wWb.projectiles[0].pos.x > 0.18, 'Penetrated bullet must attenuate damage and exit beyond 0.18m');
+
+      // Fire QBZ-191 into thick 1.40m stone wall -> must NOT penetrate!
+      wWb.projectiles.length = 0;
+      wWb.projectiles.push({
+        ownerId: 'local', team: 'alpha', weaponId: 'qbz191', damage: 40, headMult: 2.2,
+        gravity: 0, pos: new THREE.Vector3(8.5, 1.5, 0), vel: new THREE.Vector3(100, 0, 0), life: 1.5,
+      });
+      wWb.update(0.03, [], null, null, null, null);
+      assert.equal(wWb.wallbangShots, 1, 'QBZ-191 MUST NOT penetrate 1.40m thick concrete wall');
+      assert.equal(wWb.projectiles.length, 0, 'Blocked round against thick wall must terminate');
+
+      // 18d. Mobile Touch V5.4 Parity + Darkroom Album DOM + Zero shadowBlur Static Guard
+      const touchSrc54 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
+      const html54 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+      const mainSrc54 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+      assert.ok(touchSrc54.includes('setThrowbackPrompt') && touchSrc54.includes('setCookPrompt') && touchSrc54.includes('setVehicleRepairState'), 'MobileTouchHUD must expose V5.4 throwback/cook/repair parity methods');
+      assert.ok(html54.includes('id="darkroomAlbumStrip"') && html54.includes('id="btnExportContactSheet"'), 'index.html must expose 16:40 darkroom 4-frame album strip & PNG export button');
+      assert.ok(!/\.shadowBlur\s*=/.test(mainSrc54), 'main.js must remain 100% shadowBlur-free in V5.4');
+
+      report.passed++;
+      report.checks.push({ name: 'V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album', ok: true, ms: +(performance.now() - t32).toFixed(1) });
+      console.log(`  [PASS] V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album (${(performance.now() - t32).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed++;
+      report.checks.push({ name: 'V5.4 check 32', ok: false, error: err.message });
+      console.error('  [FAIL] V5.4 check 32:', err.message);
+      throw err;
+    }
+  })();
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.3 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.4 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

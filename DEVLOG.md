@@ -440,3 +440,23 @@
 - 补充 `BotAndHordeDirector` 撤离信标视锥剔除与 `pipCam` 18° 窄视锥物资箱预剔除，保持全画质 `postQuality = 0.85` 零降级。
 - **无头 CLI QA (`npm run test:sim`)**：**31/31 PASS（`3.57s`）**（新增 Check 31 全覆盖爆胎射线/瘪胎/偏航/修复、直升机尾桨射线/自旋迫降/修复、AI 丢雷与 6.2m 闪避、`[E]` 反投活雷、五声风铃音效及零 `shadowBlur` 扫描）。
 - **RTX 4060 实机 1080p 验收 (`docs/qa_v35_perf_report.json`)**：南门稳态 **`435 DC`（`postQuality = 0.85` 满画质、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜实弹全绿）**，`hipfirePan = 109.1 FPS (p50 8.4ms)`、`walkAcrossTrees = 102.1 FPS (p50 8.4ms)`、`pipAdsFiring = 76.2 FPS (p50 12.5ms)`、`overall180 = 93.5 FPS (p50 8.5ms, max 20.9ms)`；肉眼核验 `v53_highlight_stamp_and_throwback.png` 暗房全彩缩略图零遮挡、爆胎越野与 `[E 反投]` 箭标全部精准到位；实机浏览器 DOM/键盘实测 `SDZGTA V5.3`、`P` 召车登车、主驾 `R` 纳米修复反馈与 `E` 下车 0 报错通过；`build_claude_fonts.py`（4,261 字形）、`restore_assets.py`、`check:git-size`（534 文件全部 `< 45 MB`）与合规扫描 `0` 命中。
+
+---
+
+## V5.4 CS2 薄掩体穿墙 × 载具毁伤位掩码与活雷反投联机同步 × 移动端触控闭环 × 16:40 暗房四连拍底片相册与 PNG 冲洗 × 24 物资箱 3-InstancedMesh 合批
+
+### 1. CS2 级薄掩体实弹穿墙（`WeaponSystem.js`, `main.js`）
+- 在 `WeaponSystem.update()` `worldHit` 分支新增单次反向短射线壁厚测算（零稳态开销）：仅对双面薄掩体（`0.02m <= thickness <= maxThick` 且出口处为开放空间）放行穿透，自动拒绝单面建筑外墙壳、地面与厚石墙；重机枪/AWM 支持 `<= 0.62m`（`0.72×` 伤害）、步枪 `<= 0.38m`（`0.58×`）、手枪/微冲 `<= 0.24m` 木/门/玻璃（`0.48×`），穿出面生成弹孔并传递 `penetrated: true`，穿墙击杀播报 `[穿墙爆头]` / `[穿墙解构]` 并触发 `隔墙破敌` 暗房高光。
+
+### 2. 多人联机载具毁伤位掩码 × 活雷投掷与反投认领同步（`VehicleSystem.js`, `server/index.mjs`, `MultiplayerClient.js`, `main.js`）
+- `VehicleSystem.encodeDamageMask()` / `applyRemoteDamageMask()` 将 4 轮爆胎位（4 bit）、直升机尾桨断裂位（1 bit）与装甲百分比（7 bit）无损编码至既有 20Hz 状态包 `vp[6]`；`MultiplayerClient.sendState()` 监听 `vdMask` 变化确保原地爆胎或主驾按 `R` 纳米修复即时同步，远端行驶同步喷射爆胎轮毂火花与残缺尾桨低速旋转。
+- `server/index.mjs`（升至 `5.4.0`）新增 `grenade` -> `peer_grenade` 与 `grenade_claim` -> `peer_grenade_claim` 广播；`WeaponSystem` 分配全局 `gid` 并提供 `applyRemoteGrenadeClaim()`，联机端 `[E]` 反投活雷跨端同步翻转归属、阵营与弹道，消除重复引爆。
+
+### 3. 移动端 V5.4 触控闭环 × 16:40 暗房四连拍底片相册与 PNG 冲洗（`MobileTouchHUD.js`, `public/index.html`, `main.js`）
+- `MobileTouchHUD` 新增动态浮现的 `#touchThrowbackBtn`（`< 2.95m` 弹出 `⚠ 反投活雷`）、`#touchCookBtn`（持破片雷显示 `弹片温雷 R` 与实时引信秒数）及主驾 `#touchVehRepair`（`纳米修复 R` / 损毁高亮 / 冷却倒计时）。
+- `main.js` 维护 4 帧 `128×72` `highlightAlbum` 环形相册，在 `postPipeline.render` 后的同一同步帧内无额外 Draw Call 抓帧写入；`#lobbyModal` 内置零圆角 35mm 齿孔 `#darkroomAlbumStrip` 与 `冲洗 013 战报底片 PNG` 按钮（`buildContactSheetCanvas` 合成 `960×340` 无 `shadowBlur` 暗房战报底片并支持一键下载）。
+
+### 4. 24 物资箱 3-InstancedMesh 零损合批 & V5.4 全量实机验收
+- 将 `BotAndHordeDirector` 中 24 个烽火物资箱的 72 个独立网格重构为 3 个预热 `InstancedMesh`（`_lootBodyInst`、HDR 泛光 `_lootGlowInst` 与旋转 `_lootBeaconInst`，合计 `<= 3 DC`，画质零降级），单步将南门稳态 Draw Calls 由 `446 DC` 压降至 **`429 DC`**。
+- **无头 CLI QA (`npm run test:sim`)**：**32/32 PASS（`3.84s`）**（新增 Check 32 全覆盖载具毁伤位掩码编解码、双端 WS `vp[6]` 与 `grenade`/`grenade_claim` 同步、CS2 0.18m 薄墙穿透与 1.40m 厚墙拦截、移动端触控闭环与暗房相册 DOM 及零 `shadowBlur`）。
+- **RTX 4060 实机 1080p 验收 (`docs/qa_v35_perf_report.json`)**：南门稳态 **`429 DC`（`postQuality = 0.85` 满画质、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，`hipfirePan = 100.7 FPS (p50 8.4ms)`、`walkAcrossTrees = 103.6 FPS (p50 8.4ms)`、`pipAdsFiring = 75.8 FPS (p50 12.5ms)`、`overall180 = 91.5 FPS`，实机巡逻战局实测 `wallbangShots = 9–10`；肉眼核验 `v54_darkroom_album_and_dossier.png` 4 帧全彩暗房底片零遮挡且 `exportContactSheetDataUrl()` 输出有效 `960×340` PNG；实机浏览器验证 `SDZGTA V5.4`、暗房相册 4 格与一键冲洗导出 0 报错通过；`restore_assets.py`、`check:git-size`（535 文件全部 `< 45 MB`）与合规扫描 `0` 命中。

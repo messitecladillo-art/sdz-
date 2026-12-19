@@ -227,7 +227,7 @@ function captureStunAfterimage(flashAmt = 0.85) {
   }
 }
 
-// V5.3 16:40 Darkroom 35mm Contact-Sheet Kill Highlight Snapshot (96x54 offscreen buffer, 0 extra WebGL DC, 0 FBO resize)
+// V5.3+V5.4 16:40 Darkroom 35mm Contact-Sheet Kill Highlight Snapshot & 4-Frame Match Album (0 extra WebGL DC, 0 FBO resize)
 const highlightThumbCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
 if (highlightThumbCanvas) {
   highlightThumbCanvas.width = 96;
@@ -235,6 +235,160 @@ if (highlightThumbCanvas) {
 }
 const highlightThumbCtx = highlightThumbCanvas ? highlightThumbCanvas.getContext('2d') : null;
 let activeHighlightStamp = null;
+const highlightAlbum = [];
+let highlightSeq = 0;
+
+function renderDarkroomAlbumDOM() {
+  const host = $('darkroomAlbumFrames');
+  if (!host) return;
+  host.innerHTML = '';
+  const codes = ['013-A', '013-B', '013-C', '013-D'];
+  for (let i = 0; i < 4; i++) {
+    const entry = highlightAlbum[i] || null;
+    const slot = document.createElement('div');
+    slot.className = 'darkroom-frame';
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 72;
+    const cctx = c.getContext('2d');
+    if (entry?.thumbCanvas) {
+      cctx.drawImage(entry.thumbCanvas, 0, 0, 128, 72);
+    } else {
+      cctx.fillStyle = '#15110e';
+      cctx.fillRect(0, 0, 128, 72);
+      cctx.strokeStyle = 'rgba(217, 181, 120, 0.24)';
+      cctx.strokeRect(4, 4, 120, 64);
+      cctx.fillStyle = 'rgba(216, 201, 180, 0.55)';
+      cctx.font = '600 9px "Claude Sans", monospace';
+      cctx.textAlign = 'center';
+      cctx.textBaseline = 'middle';
+      cctx.fillText('16:40 // 待显影底片', 64, 36);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'darkroom-meta';
+    const ttl = document.createElement('span');
+    ttl.textContent = entry ? entry.title : '空胶片格';
+    const cd = document.createElement('span');
+    cd.className = 'darkroom-code';
+    cd.textContent = codes[i];
+    meta.append(ttl, cd);
+
+    const sub = document.createElement('div');
+    sub.className = 'darkroom-sub';
+    sub.textContent = entry ? `${entry.sub || entry.area}` : '爆头 / 反投 / 穿墙 / 断尾桨自动显影';
+    slot.append(c, meta, sub);
+    host.appendChild(slot);
+  }
+}
+
+function buildContactSheetCanvas() {
+  if (typeof document === 'undefined') return null;
+  const out = document.createElement('canvas');
+  out.width = 960;
+  out.height = 340;
+  const ctx = out.getContext('2d');
+  // Zero-shadowBlur 16:40 darkroom contact sheet
+  ctx.fillStyle = '#16120f';
+  ctx.fillRect(0, 0, 960, 340);
+  ctx.fillStyle = '#b9935a';
+  ctx.fillRect(0, 0, 960, 3);
+  ctx.fillRect(0, 337, 960, 3);
+
+  // Top & bottom 35mm film sprocket holes
+  ctx.fillStyle = 'rgba(239, 230, 214, 0.30)';
+  for (let x = 14; x < 946; x += 26) {
+    ctx.fillRect(x, 10, 12, 7);
+    ctx.fillRect(x, 323, 12, 7);
+  }
+
+  // Header editorial bar
+  ctx.fillStyle = '#f8efe0';
+  ctx.font = '700 22px "Claude Serif", Georgia, serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('省丹中 · SDZGTA V5.4 · 16:40 暗房战报底片', 24, 30);
+
+  const opName = DREAMCORE_OPERATORS[player.operatorId]?.name || player.operatorId;
+  const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)}`;
+  ctx.fillStyle = '#d8c9b4';
+  ctx.font = '500 13px "Claude Sans", sans-serif';
+  ctx.fillText(statsTxt, 24, 62);
+
+  // Vermilion square chop seal (零一三)
+  ctx.fillStyle = '#c8462d';
+  ctx.fillRect(884, 28, 50, 50);
+  ctx.strokeStyle = '#f3e7d2';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(887, 31, 44, 44);
+  ctx.fillStyle = '#f9f2e6';
+  ctx.font = '700 15px "Claude Serif", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('零一三', 909, 54);
+
+  // 4 Contact-Sheet Film Frames (216x122 each)
+  const codes = ['013-A', '013-B', '013-C', '013-D'];
+  for (let i = 0; i < 4; i++) {
+    const entry = highlightAlbum[i] || null;
+    const fx = 24 + i * 232;
+    const fy = 98;
+    const fw = 216;
+    const fh = 122;
+    ctx.fillStyle = '#0c0907';
+    ctx.fillRect(fx, fy, fw, fh);
+    if (entry?.thumbCanvas) {
+      ctx.drawImage(entry.thumbCanvas, fx + 3, fy + 3, fw - 6, fh - 6);
+    } else {
+      ctx.fillStyle = '#1b1612';
+      ctx.fillRect(fx + 3, fy + 3, fw - 6, fh - 6);
+      ctx.fillStyle = 'rgba(216, 201, 180, 0.50)';
+      ctx.font = '600 12px "Claude Sans", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('16:40 // 待显影底片', fx + fw * 0.5, fy + fh * 0.5);
+    }
+    ctx.strokeStyle = 'rgba(217, 181, 120, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(fx, fy, fw, fh);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#f8efe0';
+    ctx.font = '700 15px "Claude Serif", serif';
+    ctx.fillText(entry ? entry.title : '空胶片格', fx + 2, fy + fh + 10);
+    ctx.fillStyle = '#c8462d';
+    ctx.font = '700 11px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(codes[i], fx + fw - 2, fy + fh + 13);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#bfb09a';
+    ctx.font = '500 11.5px "Claude Sans", sans-serif';
+    ctx.fillText(String(entry ? (entry.sub || entry.area) : '演训待显影').slice(0, 22), fx + 2, fy + fh + 32);
+    if (entry?.streakLabel) {
+      ctx.fillStyle = '#f2c47e';
+      ctx.font = '700 11px "Claude Sans", sans-serif';
+      ctx.fillText(`✦ ${entry.streakLabel}`, fx + 2, fy + fh + 50);
+    }
+  }
+  return out;
+}
+
+function exportContactSheetPng(triggerDownload = true) {
+  const sheet = buildContactSheetCanvas();
+  if (!sheet) return null;
+  const dataUrl = sheet.toDataURL('image/png');
+  if (triggerDownload && typeof document !== 'undefined') {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `sdzgta_013_contact_sheet_${Date.now().toString(36)}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showNotice(`已冲洗 16:40 暗房战报底片 PNG（收录 ${highlightAlbum.length}/4 帧）`, 2400);
+  }
+  return { width: sheet.width, height: sheet.height, frames: highlightAlbum.length, dataUrlPrefix: dataUrl.slice(0, 32) };
+}
 
 function triggerHighlightStamp(title, sub = '', isSpecial = false, streakLabel = '') {
   pendingHighlightSnapshot = true;
@@ -246,6 +400,21 @@ function triggerHighlightStamp(title, sub = '', isSpecial = false, streakLabel =
     maxTtl: 2.55,
     isSpecial: Boolean(isSpecial),
   };
+  let thumb = null;
+  if (typeof document !== 'undefined') {
+    thumb = document.createElement('canvas');
+    thumb.width = 128;
+    thumb.height = 72;
+  }
+  highlightAlbum.push({
+    id: ++highlightSeq,
+    title,
+    sub,
+    streakLabel,
+    area: campusAreaName(player.pos.x, player.pos.y, player.pos.z),
+    thumbCanvas: thumb,
+  });
+  while (highlightAlbum.length > 4) highlightAlbum.shift();
   player.highlightsTriggered++;
   audio?.playHighlightChime?.(Math.max(1, player.killStreak || 1), Boolean(isSpecial));
 }
@@ -259,6 +428,8 @@ function registerLocalHighlightKill(bot, opts = {}) {
 
   if (opts.isThrowback) {
     triggerHighlightStamp('以彼之道', `反投瞬爆 · ${victim}`, true, sLabel);
+  } else if (opts.isWallbang) {
+    triggerHighlightStamp('隔墙破敌', `穿体淘汰 · ${victim}`, true, sLabel);
   } else if (opts.isBackstab) {
     triggerHighlightStamp('青锋背刺', `爪刀一击 · ${victim}`, true, sLabel);
   } else if (opts.isCooked) {
@@ -1773,7 +1944,20 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     else if (action === 'leanLeft') player.lean = player.lean === -1 ? 0 : -1;
     else if (action === 'leanRight') player.lean = player.lean === 1 ? 0 : 1;
     else if (action === 'view') player.firstPerson = !player.firstPerson;
-    else if (action === 'interact') triggerInteract();
+    else if (action === 'interact' || action === 'throwback') triggerInteract();
+    else if (action === 'repairVehicle') triggerDriverNanoRepair();
+    else if (action === 'cookGrenade') {
+      if (weapons && !isLocalDriver()) {
+        if (!grenadeAiming) {
+          grenadeAiming = true;
+          grenadeThrowMode = 'high';
+          weapons.setThrowPrepare(true, 'high');
+        }
+        if (weapons.cookHeldGrenade()) {
+          showNotice(`握片已弹开 · 引信倒计时（${weapons.throwCookFuse.toFixed(1)}s）· 点投雷凌空瞬爆！`, 1800);
+        }
+      }
+    }
     else if (action === 'voice') triggerLocalVoice('taunt', { force: true });
     else if (action === 'voiceWheel') {
       if (voiceWheelOpen) closeVoiceWheel(false);
@@ -2010,6 +2194,7 @@ function triggerThrowGrenade(speedScale = 1.0) {
     }
   }
   if (g) {
+    net?.sendGrenade?.(g);
     const modeTag = speedScale < 0.64 ? '低抛' : speedScale < 0.88 ? '中抛' : '远投';
     showNotice(`${modeTag} ${g.def.name}（余 ${weapons.throwableCounts[g.def.id] || 0}）`, 1600);
     if (weapons.activeId === 'throwable' && (weapons.throwableCounts[g.def.id] || 0) <= 0) {
@@ -2299,6 +2484,23 @@ function engageAiChauffeur(customDest = null, customLabel = null) {
   };
 }
 
+function triggerDriverNanoRepair() {
+  if (!isLocalDriver() || !player.vehicle) return null;
+  const rep = vehicles.repairVehicle(player.vehicle, audio);
+  if (rep.ok) {
+    const partsFixed = [];
+    if (rep.restoredTires > 0) partsFixed.push(`补胎×${rep.restoredTires}`);
+    if (rep.restoredRotor) partsFixed.push('尾桨重装');
+    const extra = partsFixed.length ? `${partsFixed.join(' · ')} · ` : '';
+    showNotice(`纳米修复完成：${extra}装甲 ${rep.hp}/${rep.maxHp}`, 2200);
+  } else if (rep.reason === 'cooldown') {
+    showNotice(`纳米修复充能中（还剩 ${rep.remaining.toFixed(1)}s）`, 1500);
+  } else if (rep.reason === 'full') {
+    showNotice('当前载具车体与轮胎完好，无需修复', 1400);
+  }
+  return rep;
+}
+
 function triggerInteract(forceManualDrawer = false) {
   if (activeLootBox) {
     const box = activeLootBox;
@@ -2313,12 +2515,13 @@ function triggerInteract(forceManualDrawer = false) {
     exitVehicle(true);
     return;
   }
-  // Priority 0 (V5.3): [E] Live Grenade Counter-Throwback (以彼之道)
+  // Priority 0 (V5.3+V5.4): [E] Live Grenade Counter-Throwback (以彼之道) + Multiplayer Claim Sync
   const nearThrowback = weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95);
   if (nearThrowback) {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
     weapons.throwbackGrenade(nearThrowback.grenade, dir, 'local', player.team);
+    net?.sendGrenadeClaim?.(nearThrowback.grenade);
     player.throwbacks++;
     showNotice('以彼之道！已将活雷反投掷出！', 1900);
     return;
@@ -2430,6 +2633,7 @@ function handleCombatActorHit(ev) {
           registerLocalHighlightKill(bot, {
             head,
             isBackstab: !!ev.isBackstab,
+            isWallbang: !!ev.penetrated,
             isTurret: String(ev.weaponId || '').startsWith('turret_'),
             weaponLabel: ev.weaponId,
           });
@@ -2437,7 +2641,9 @@ function handleCombatActorHit(ev) {
             triggerLocalVoice(head ? 'headshot' : 'kill', { cooldownMs: 2500 });
           }
         }
-        const tag = ev.isBackstab ? '[爪刀背刺解构]' : ev.isMelee ? '[爪刀近战解构]' : ev.isThermite ? '[铝热熔甲解构]' : head ? '[爆头解构]' : '[梦核解构]';
+        const tag = ev.penetrated
+          ? (head ? '[穿墙爆头]' : '[穿墙解构]')
+          : ev.isBackstab ? '[爪刀背刺解构]' : ev.isMelee ? '[爪刀近战解构]' : ev.isThermite ? '[铝热熔甲解构]' : head ? '[爆头解构]' : '[梦核解构]';
         addKillfeed(`${killerId === 'local' ? player.name : killerId} ${tag} ${bot.name}`);
       },
       ev.dir,
@@ -2952,6 +3158,7 @@ function toggleModal(id) {
     mouseDownLeft = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     if (id === 'mapModal') drawFullMapCanvas();
+    if (id === 'lobbyModal') renderDarkroomAlbumDOM();
   }
 }
 
@@ -3310,6 +3517,9 @@ if ($('btnCopyInvite')) {
     );
   };
 }
+if ($('btnExportContactSheet')) {
+  $('btnExportContactSheet').onclick = () => exportContactSheetPng(true);
+}
 $('applyLobbyBtn').onclick = () => {
   const botN = Number($('optBots').value) || 0;
   const diff = $('optDiff').value;
@@ -3459,18 +3669,7 @@ window.addEventListener('keydown', (e) => {
   }
   else if (e.code === 'KeyR') {
     if (isLocalDriver()) {
-      const rep = vehicles.repairVehicle(player.vehicle, audio);
-      if (rep.ok) {
-        const partsFixed = [];
-        if (rep.restoredTires > 0) partsFixed.push(`补胎×${rep.restoredTires}`);
-        if (rep.restoredRotor) partsFixed.push('尾桨重装');
-        const extra = partsFixed.length ? `${partsFixed.join(' · ')} · ` : '';
-        showNotice(`纳米修复完成：${extra}装甲 ${rep.hp}/${rep.maxHp}`, 2200);
-      } else if (rep.reason === 'cooldown') {
-        showNotice(`纳米修复充能中（还剩 ${rep.remaining.toFixed(1)}s）`, 1500);
-      } else if (rep.reason === 'full') {
-        showNotice('当前载具车体与轮胎完好，无需修复', 1400);
-      }
+      triggerDriverNanoRepair();
     } else {
       if ((grenadeAiming || weapons?.throwCookActive) && weapons?.cookHeldGrenade?.()) {
         showNotice(`握片已弹开 · 引信开始倒计时（${weapons.throwCookFuse.toFixed(1)}s）· 松手凌空瞬爆！`, 1800);
@@ -4496,6 +4695,18 @@ function updateHUD(stats) {
     promptEl.hidden = true;
   }
 
+  // V5.4 Mobile Touch Parity: dynamic [反投活雷] / [弹片温雷 R] / driver [纳米修复 R] buttons
+  if (touchHud?.enabled) {
+    touchHud.setThrowbackPrompt(Boolean(nearThrowback), nearThrowback ? nearThrowback.grenade.fuse : 0);
+    const holdingFrag = !isLocalDriver() && !uiPaused && def.category === 'THROWABLE' && th?.id === 'frag' && (weapons.throwableCounts.frag || 0) > 0;
+    touchHud.setCookPrompt(holdingFrag || weapons.throwCookingLive, weapons.throwCookingLive ? weapons.throwCookFuse : 0);
+    if (isLocalDriver() && player.vehicle) {
+      const v = player.vehicle;
+      const dmg = v.hp < v.maxHp || (v.blownTireCount || 0) > 0 || Boolean(v.tailRotorBroken);
+      touchHud.setVehicleRepairState(dmg, v.repairCd || 0);
+    }
+  }
+
   // Minimap radar shift (dirty-gated transform writes)
   const sx = player.pos.x + ORIGIN_X;
   const sy = player.pos.z + ORIGIN_Y;
@@ -4761,7 +4972,10 @@ function animate(now) {
           showNotice(`⚠ ${bot.name} 投出${nadeId === 'stun' ? '震爆闪光弹' : '破片手雷'} · 靠近按 E 可反投！`, 2000);
         }
       },
-      onVictory: (msg) => showNotice(msg, 6500),
+      onVictory: (msg) => {
+        renderDarkroomAlbumDOM();
+        showNotice(`${msg}（按 Esc 可在暗房相册一键冲洗 013 战报底片 PNG）`, 6500);
+      },
     }, camera, vehicles);
 
     const veh = player.vehicle;
@@ -4775,7 +4989,9 @@ function animate(now) {
       operatorId: player.operatorId,
       vehicleId: veh?.id || null,
       vehicleSeat: veh ? player.vehicleSeat : -1,
-      vp: (veh && (isLocalDriver() || isAiChauffeurHere)) ? [veh.pos.x, veh.pos.y, veh.pos.z, veh.yaw, veh.pitch, veh.roll] : null,
+      vp: (veh && (isLocalDriver() || isAiChauffeurHere))
+        ? [veh.pos.x, veh.pos.y, veh.pos.z, veh.yaw, veh.pitch, veh.roll, vehicles.encodeDamageMask(veh)]
+        : null,
       team: player.team,
       hp: player.hp, alive: player.alive, mode: director.mode,
     }, camera, player.pos, world.collider, vehicles);
@@ -4864,7 +5080,7 @@ function animate(now) {
     if (director?.lootBoxes) {
       for (let i = 0; i < director.lootBoxes.length; i++) {
         const lb = director.lootBoxes[i];
-        if (!lb?.group?.visible) continue;
+        if (!lb?.group?.isObject3D || !lb.group.visible) continue;
         _pipSphere.center.set(lb.pos.x, lb.pos.y + 0.6, lb.pos.z);
         _pipSphere.radius = 1.8;
         if (!_pipFrustum.intersectsSphere(_pipSphere)) {
@@ -4912,7 +5128,15 @@ function animate(now) {
   }
   if (pendingHighlightSnapshot && highlightThumbCtx && canvas) {
     pendingHighlightSnapshot = false;
-    try { highlightThumbCtx.drawImage(canvas, 0, 0, highlightThumbCanvas.width, highlightThumbCanvas.height); } catch {}
+    try {
+      highlightThumbCtx.drawImage(canvas, 0, 0, highlightThumbCanvas.width, highlightThumbCanvas.height);
+      const latestAlbum = highlightAlbum[highlightAlbum.length - 1];
+      if (latestAlbum?.thumbCanvas) {
+        const aCtx = latestAlbum.thumbCanvas.getContext('2d');
+        aCtx?.drawImage(canvas, 0, 0, latestAlbum.thumbCanvas.width, latestAlbum.thumbCanvas.height);
+      }
+      if ($('lobbyModal') && !$('lobbyModal').hidden) renderDarkroomAlbumDOM();
+    } catch {}
   }
   drawInkFxCanvas(dt);
   updateTacticalWaypointsDOM(now);
@@ -4993,6 +5217,20 @@ async function boot() {
         pVehId
       );
       director.emitSound(orig, 'fire');
+    },
+    onRemoteGrenade: (m) => {
+      if (!m?.origin || !m?.vel) return;
+      const orig = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
+      const vel = new THREE.Vector3(m.vel.x, m.vel.y, m.vel.z);
+      weapons.spawnExternalGrenade(m.nadeId || 'frag', orig, vel, m.id, m.team || 'bravo', m.fuse ?? 2.4, {
+        gid: m.gid,
+        thrownBack: !!m.thrownBack,
+      });
+      director.emitSound(orig, 'fire');
+    },
+    onRemoteGrenadeClaim: (m) => {
+      if (!m?.gid) return;
+      weapons.applyRemoteGrenadeClaim(m.gid, m.id, m.team || 'bravo', m.pos, m.vel, m.fuse ?? 1.25);
     },
     onLocalHit: (m) => {
       const from = m.attackerPos ? new THREE.Vector3(m.attackerPos.x, m.attackerPos.y, m.attackerPos.z) : null;
@@ -5140,9 +5378,15 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.3)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.4)
   window.__SDZGTA__ = {
-    version: '5.3.0',
+    version: '5.4.0',
+    getHighlightAlbumCount: () => highlightAlbum.length,
+    exportContactSheetDataUrl: () => exportContactSheetPng(false),
+    clearHighlightAlbum: () => {
+      highlightAlbum.length = 0;
+      renderDarkroomAlbumDOM();
+    },
     triggerHighlightPreview: (title = '一击破颅', sub = '双连破敌 · Bravo-干员04', isSpecial = true, streakLabel = '双连破敌') => {
       triggerHighlightStamp(title, sub, isSpecial, streakLabel);
       return { title, sub, active: Boolean(activeHighlightStamp) };
@@ -5388,7 +5632,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.3.0',
+      version: '5.4.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -5662,7 +5906,9 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.3.0',
+      version: '5.4.0',
+      wallbangShots: weapons.wallbangShots || 0,
+      albumFrames: highlightAlbum.length,
       tiresBlown: vehicles.tiresBlown || 0,
       tailRotorsBroken: vehicles.tailRotorsBroken || 0,
       repairsCompleted: vehicles.repairsCompleted || 0,

@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V5.3 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.3.0', `Expected version 5.3.0, got ${bootMetrics.version}`);
+    console.log('[V5.4 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '5.4.0', `Expected version 5.4.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -402,6 +402,46 @@ async function run() {
     assert.ok(v53ShotDiag.nadeInfo && v53ShotDiag.nadeInfo.dist <= 2.95, 'V5.3 hostile frag must spawn within [E 反投] reach');
     assert.equal(v53ShotDiag.stampInfo?.active, true, 'V5.3 16:40 darkroom highlight stamp must be active');
 
+    // (13) V5.4 Showcase: 4-Frame 16:40 Darkroom Negative Contact-Sheet Album inside #lobbyModal + PNG Proof-Sheet Export!
+    await page.evaluate(() => {
+      window.__SDZGTA__.clearHighlightAlbum();
+      window.__SDZGTA__.setPose(121.6, 367.2, 0.12, -0.30, -0.05);
+      window.__SDZGTA__.triggerHighlightPreview('一击破颅', '双连破敌 · Bravo-干员04', true, '双连破敌');
+    });
+    await settleFrames(page, 2);
+    await page.evaluate(() => {
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.18, 0.02);
+      window.__SDZGTA__.triggerHighlightPreview('以彼之道', '反投瞬爆 · Bravo-干员07', true, '三连席卷');
+    });
+    await settleFrames(page, 2);
+    await page.evaluate(() => {
+      window.__SDZGTA__.setPose(125.0, 233.5, 0.12, 0.0, 0.10);
+      window.__SDZGTA__.triggerHighlightPreview('隔墙破敌', '穿体淘汰 · Bravo-干员09', true, '四连横扫');
+    });
+    await settleFrames(page, 2);
+    await page.evaluate(() => {
+      window.__SDZGTA__.setPose(192.0, 152.0, 12.0, -0.8, -0.08);
+      window.__SDZGTA__.triggerHighlightPreview('断翼迫降', 'MH-6 · 尾桨失效自旋', true, '');
+    });
+    await settleFrames(page, 2);
+    const v54AlbumDiag = await page.evaluate(() => {
+      window.__SDZGTA__.toggleModal('lobbyModal');
+      return {
+        albumCount: window.__SDZGTA__.getHighlightAlbumCount(),
+        sheet: window.__SDZGTA__.exportContactSheetDataUrl(),
+      };
+    });
+    await settleFrames(page, 4);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v54_darkroom_album_and_dossier.png') });
+    console.log('[V5.4 SHOT] captured v54_darkroom_album_and_dossier.png', JSON.stringify(v54AlbumDiag));
+    assert.equal(v54AlbumDiag.albumCount, 4, `V5.4 darkroom album must hold 4 live highlight frames (got ${v54AlbumDiag.albumCount})`);
+    assert.equal(v54AlbumDiag.sheet?.frames, 4, 'Exported PNG contact sheet must include all 4 frames');
+    assert.ok(String(v54AlbumDiag.sheet?.dataUrlPrefix || '').startsWith('data:image/png;base64,'), 'Exported contact sheet must produce valid PNG dataUrl');
+    await page.evaluate(() => {
+      window.__SDZGTA__.closeModals();
+      window.__SDZGTA__.clearHighlightAlbum();
+    });
+
     await page.evaluate(() => {
       window.__SDZGTA__.setThrowPrepare(false, 'high');
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
@@ -502,7 +542,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.3 GPU QA] ALL ADS FIRING, V5.3 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.4 GPU QA] ALL ADS FIRING, V5.4 VISUALS & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

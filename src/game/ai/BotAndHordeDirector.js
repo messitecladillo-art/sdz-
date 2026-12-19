@@ -10,6 +10,18 @@ const _frustum = new THREE.Frustum();
 const _projScreenMat = new THREE.Matrix4();
 const _botSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
 const _losHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+const _lootM4 = new THREE.Matrix4();
+const _lootPos = new THREE.Vector3();
+const _lootQuat = new THREE.Quaternion();
+const _lootIdQuat = new THREE.Quaternion();
+const _lootScale = new THREE.Vector3(1, 1, 1);
+const _lootUp = new THREE.Vector3(0, 1, 0);
+const _cVaultBody = new THREE.Color(0x1e2c3d);
+const _cStdBody = new THREE.Color(0x2c3b36);
+const _cVaultGlow = new THREE.Color(0xffc83d).multiplyScalar(1.55);
+const _cStdGlow = new THREE.Color(0x38e8ff).multiplyScalar(1.55);
+const _cVaultBeacon = new THREE.Color(0xffc83d);
+const _cStdBeacon = new THREE.Color(0x38e8ff);
 
 const BOT_WEAPONS = ['qbz191', 'akm', 'mp5k', 's12k', 'awm'];
 const DIFFICULTY_CFG = {
@@ -183,44 +195,51 @@ export class BotAndHordeDirector {
     return { group: g, pos, label, smokeCd: 0 };
   }
 
+  _ensureLootInstancedMeshes() {
+    if (this._lootBodyInst) return;
+    const cap = 28;
+    const initM = new THREE.Matrix4();
+    const initC = new THREE.Color(0xffffff);
+    const makeInst = (geo, mat, castShadow = false) => {
+      const m = new THREE.InstancedMesh(geo, mat, cap);
+      m.castShadow = castShadow;
+      m.frustumCulled = false;
+      m.setMatrixAt(0, initM);
+      m.setColorAt(0, initC);
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.count = 0;
+      m.visible = false;
+      this.scene.add(m);
+      return m;
+    };
+    this._lootBodyInst = makeInst(
+      new THREE.BoxGeometry(1.12, 0.56, 0.68),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.46 }),
+      true
+    );
+    this._lootGlowInst = makeInst(
+      new THREE.BoxGeometry(1.18, 0.08, 0.74),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      false
+    );
+    this._lootBeaconInst = makeInst(
+      new THREE.OctahedronGeometry(0.18, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+      false
+    );
+  }
+
   _buildLootCrate(worldPos, label, isVault) {
-    const g = new THREE.Group();
+    this._ensureLootInstancedMeshes();
     const pos = this.collider ? this.collider.spawn(worldPos.x, worldPos.z, worldPos.y) : worldPos.clone();
-    g.position.copy(pos);
-
-    if (!this._lootShared) {
-      this._lootShared = {
-        bodyGeo: new THREE.BoxGeometry(1.12, 0.56, 0.68),
-        stripGeo: new THREE.BoxGeometry(1.18, 0.08, 0.74),
-        beaconGeo: new THREE.OctahedronGeometry(0.18, 0),
-        vaultBodyMat: new THREE.MeshStandardMaterial({ color: 0x1e2c3d, roughness: 0.42, metalness: 0.48 }),
-        stdBodyMat: new THREE.MeshStandardMaterial({ color: 0x2c3b36, roughness: 0.42, metalness: 0.45 }),
-        vaultGlowMat: new THREE.MeshStandardMaterial({ color: 0xffc83d, emissive: 0xffc83d, emissiveIntensity: 2.0 }),
-        stdGlowMat: new THREE.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x38e8ff, emissiveIntensity: 2.0 }),
-        vaultBeaconMat: new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.85 }),
-        stdBeaconMat: new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.85 }),
-      };
-    }
-    const sh = this._lootShared;
-    const body = new THREE.Mesh(sh.bodyGeo, isVault ? sh.vaultBodyMat : sh.stdBodyMat);
-    body.position.y = 0.28;
-    body.castShadow = true;
-    g.add(body);
-    const glow = new THREE.Mesh(sh.stripGeo, isVault ? sh.vaultGlowMat : sh.stdGlowMat);
-    glow.position.y = 0.54;
-    g.add(glow);
-    const beacon = new THREE.Mesh(sh.beaconGeo, isVault ? sh.vaultBeaconMat : sh.stdBeaconMat);
-    beacon.position.y = 1.15;
-    g.add(beacon);
-
-    this.scene.add(g);
     return {
       id: `loot_${this.lootBoxes.length + 1}`,
       label,
       isVault,
       pos,
-      group: g,
-      beacon,
+      group: { visible: true },
+      beacon: { visible: true, rotation: { y: 0 } },
       items: rollLootItems(isVault),
       opened: false,
     };
@@ -280,8 +299,16 @@ export class BotAndHordeDirector {
     this.airdrops = [];
     for (const r of this.stuntRings) this.scene.remove(r.mesh);
     this.stuntRings = [];
-    for (const lb of this.lootBoxes) this.scene.remove(lb.group);
+    for (const lb of this.lootBoxes) {
+      if (lb.group?.isObject3D) this.scene.remove(lb.group);
+    }
     this.lootBoxes = [];
+    for (const inst of [this._lootBodyInst, this._lootGlowInst, this._lootBeaconInst]) {
+      if (inst) {
+        inst.count = 0;
+        inst.visible = false;
+      }
+    }
     for (const ez of this.extractionZones) this.scene.remove(ez.group);
     this.extractionZones = [];
     for (const sec of this.sectors) this.scene.remove(sec.group);
@@ -907,6 +934,8 @@ export class BotAndHordeDirector {
 
     // 1. Hazard Operations (烽火地带 · 搜打撤)
     if (this.mode === 'hazard') {
+      let bodyN = 0;
+      let beaconN = 0;
       for (const lb of this.lootBoxes) {
         if (lb.opened) {
           lb.group.visible = false;
@@ -920,7 +949,46 @@ export class BotAndHordeDirector {
           vis = _frustum.intersectsSphere(_botSphere);
         }
         lb.group.visible = vis;
-        if (vis && lb.beacon.visible) lb.beacon.rotation.y += dt * 1.8;
+        if (vis && this._lootBodyInst && bodyN < 28) {
+          _lootPos.set(lb.pos.x, lb.pos.y + 0.28, lb.pos.z);
+          _lootM4.compose(_lootPos, _lootIdQuat, _lootScale);
+          this._lootBodyInst.setMatrixAt(bodyN, _lootM4);
+          this._lootBodyInst.setColorAt(bodyN, lb.isVault ? _cVaultBody : _cStdBody);
+
+          _lootPos.set(lb.pos.x, lb.pos.y + 0.54, lb.pos.z);
+          _lootM4.compose(_lootPos, _lootIdQuat, _lootScale);
+          this._lootGlowInst.setMatrixAt(bodyN, _lootM4);
+          this._lootGlowInst.setColorAt(bodyN, lb.isVault ? _cVaultGlow : _cStdGlow);
+          bodyN++;
+
+          if (lb.beacon.visible && beaconN < 28) {
+            lb.beacon.rotation.y += dt * 1.8;
+            _lootQuat.setFromAxisAngle(_lootUp, lb.beacon.rotation.y);
+            _lootPos.set(lb.pos.x, lb.pos.y + 1.15, lb.pos.z);
+            _lootM4.compose(_lootPos, _lootQuat, _lootScale);
+            this._lootBeaconInst.setMatrixAt(beaconN, _lootM4);
+            this._lootBeaconInst.setColorAt(beaconN, lb.isVault ? _cVaultBeacon : _cStdBeacon);
+            beaconN++;
+          }
+        }
+      }
+      if (this._lootBodyInst) {
+        this._lootBodyInst.count = bodyN;
+        this._lootBodyInst.visible = bodyN > 0;
+        this._lootGlowInst.count = bodyN;
+        this._lootGlowInst.visible = bodyN > 0;
+        this._lootBeaconInst.count = beaconN;
+        this._lootBeaconInst.visible = beaconN > 0;
+        if (bodyN > 0) {
+          this._lootBodyInst.instanceMatrix.needsUpdate = true;
+          this._lootBodyInst.instanceColor.needsUpdate = true;
+          this._lootGlowInst.instanceMatrix.needsUpdate = true;
+          this._lootGlowInst.instanceColor.needsUpdate = true;
+        }
+        if (beaconN > 0) {
+          this._lootBeaconInst.instanceMatrix.needsUpdate = true;
+          this._lootBeaconInst.instanceColor.needsUpdate = true;
+        }
       }
       let activeEx = null;
       for (const ez of this.extractionZones) {
