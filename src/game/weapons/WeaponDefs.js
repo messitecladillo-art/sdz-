@@ -917,7 +917,8 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
     // - Middle/Ring/Pinky + Thumb live inside `karambitFingers` sub-group so they OPEN cleanly during 360° ring-spins!
     const rPalmPos = new THREE.Vector3(0.030, -0.032, 0.026);
     const rWristPos = new THREE.Vector3(0.072, -0.088, 0.112);
-    const rElbowPos = new THREE.Vector3(0.215, -0.295, 0.540);
+    const rElbowPos = new THREE.Vector3(0.185, -0.235, 0.420);
+    const rShoulderPos = new THREE.Vector3(0.540, -0.480, 1.080);
 
     const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.038, 8, 14), gloveMat);
     rPalm.rotation.set(0.22, 0.15, -0.18);
@@ -964,6 +965,7 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
 
     addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.030, 0.036, cuffMat, false);
     addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.044, sleeveMat, true);
+    addOrientedLimb(rGroup, rElbowPos, rShoulderPos, 0.044, 0.052, sleeveMat, false);
     if (!isXiaoyizi) {
       for (const off of [-0.009, 0.009]) {
         addOrientedLimb(
@@ -971,6 +973,12 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
           rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
           rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
           0.0046, 0.0046, stripeMat, false
+        );
+        addOrientedLimb(
+          rGroup,
+          rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
+          rShoulderPos.clone().add(new THREE.Vector3(0.038, 0.028 + off, 0)),
+          0.0048, 0.0048, stripeMat, false
         );
       }
     }
@@ -1052,7 +1060,7 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
     ? lPalmPos.clone().add(new THREE.Vector3(-0.068, -0.056, 0.082))
     : lPalmPos.clone().add(new THREE.Vector3(-0.066, -0.064, 0.078));
   const lElbowPos = mode === 'karambit'
-    ? lWristPos.clone().add(new THREE.Vector3(-0.185, -0.210, 0.360))
+    ? lWristPos.clone().add(new THREE.Vector3(-0.165, -0.195, 0.310))
     : lWristPos.clone().add(new THREE.Vector3(-0.148, -0.146, 0.185));
 
   const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.040, 8, 14), gloveMat);
@@ -1211,6 +1219,10 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
   // Ribbed knit cuff + sleeve (school tracksuit twin stripes OR Xiaoyizi forest-green cotton hoodie!)
   addOrientedLimb(lGroup, lPalmPos, lWristPos, 0.031, 0.036, cuffMat, false);
   addOrientedLimb(lGroup, lWristPos, lElbowPos, 0.037, 0.044, sleeveMat, true);
+  const lShoulderPos = mode === 'karambit' ? new THREE.Vector3(-0.540, -0.480, 1.060) : null;
+  if (lShoulderPos) {
+    addOrientedLimb(lGroup, lElbowPos, lShoulderPos, 0.044, 0.052, sleeveMat, false);
+  }
   if (!isXiaoyizi) {
     for (const off of [-0.009, 0.009]) {
       addOrientedLimb(
@@ -1219,6 +1231,14 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
         lElbowPos.clone().add(new THREE.Vector3(-0.028, 0.026 + off, -0.010)),
         0.0046, 0.0046, stripeMat, false
       );
+      if (lShoulderPos) {
+        addOrientedLimb(
+          lGroup,
+          lElbowPos.clone().add(new THREE.Vector3(-0.028, 0.026 + off, -0.010)),
+          lShoulderPos.clone().add(new THREE.Vector3(-0.034, 0.028 + off, -0.012)),
+          0.0048, 0.0048, stripeMat, false
+        );
+      }
     }
   }
   hands.add(lGroup);
@@ -1539,10 +1559,10 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const tIdx = [];
     for (let i = 0; i <= trailSteps; i++) {
       const u = i / trailSteps;
-      const ang = -0.92 + u * 1.84;
+      const ang = -1.05 + u * 2.10;
       const taper = Math.sin(u * Math.PI);
-      const rOut = 0.25;
-      const rIn = rOut - 0.044 * taper;
+      const rOut = 0.28;
+      const rIn = rOut - 0.056 * taper;
       const s = Math.sin(ang), c = Math.cos(ang);
       tPos[i * 6 + 0] = s * rIn;
       tPos[i * 6 + 1] = 0;
@@ -1568,7 +1588,7 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
       toneMapped: false,
     });
     const slashTrail = new THREE.Mesh(trailGeo, slashTrailMat);
-    slashTrail.position.set(-0.02, -0.035, -0.02);
+    slashTrail.position.set(-0.01, -0.025, -0.055);
     slashTrail.visible = false;
     g.add(slashTrail);
 

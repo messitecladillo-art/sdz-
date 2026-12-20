@@ -4029,7 +4029,12 @@ window.addEventListener('keydown', (e) => {
     player.ctrlCrouch = true;
     return;
   }
-  if (e.repeat) return;
+  if (e.repeat) {
+    if (e.code === 'KeyF' && weapons?.activeId === 'karambit' && weapons.inspectTimer < weapons.inspectDuration * 0.40) {
+      triggerWeaponInspect();
+    }
+    return;
+  }
   if (e.code === 'Space') { e.preventDefault(); triggerJumpOrParachute(); }
   else if (e.code === 'KeyC') {
     if (player.vehicle) {
@@ -6009,21 +6014,40 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.9)
+  // Expose deterministic QA & visual inspection API (SDZGTA V6.0)
   window.__SDZGTA__ = {
-    version: '5.9.0',
+    version: '6.0.0',
     setMeleePreview: (prog = -1, heavy = false, combo = 0) => {
-      weapons.equip('karambit');
-      playerAvatar.setWeapon('karambit');
+      if (weapons.activeId !== 'karambit') {
+        weapons.equip('karambit');
+        playerAvatar.setWeapon('karambit');
+      }
+      weapons.drawTimer = 0;
       weapons.setMeleePreviewProgress(prog, heavy, combo);
       weapons.updateViewModel(0.016, true, false, false, 0, false, { usePip: false });
       return {
         prog,
         heavy: weapons.meleeHeavy,
         combo: weapons.meleeCombo,
+        pivotX: +weapons.viewModelPivot.position.x.toFixed(3),
+        pivotZ: +weapons.viewModelPivot.position.z.toFixed(3),
+        pivotRotY: +weapons.viewModelPivot.rotation.y.toFixed(3),
+        knifeRotX: +(weapons.viewMesh?.userData?.knifePivot?.rotation?.x || 0).toFixed(3),
         trailVisible: Boolean(weapons.viewMesh?.userData?.slashTrail?.visible),
       };
     },
+    getKarambitLivePose: () => ({
+      weapon: weapons.activeId,
+      swingTimer: +weapons.meleeSwingTimer.toFixed(3),
+      combo: weapons.meleeCombo,
+      heavy: weapons.meleeHeavy,
+      pivotX: +weapons.viewModelPivot.position.x.toFixed(3),
+      pivotY: +weapons.viewModelPivot.position.y.toFixed(3),
+      pivotZ: +weapons.viewModelPivot.position.z.toFixed(3),
+      pivotRotY: +weapons.viewModelPivot.rotation.y.toFixed(3),
+      knifeRotX: +(weapons.viewMesh?.userData?.knifePivot?.rotation?.x || 0).toFixed(3),
+      trailVisible: Boolean(weapons.viewMesh?.userData?.slashTrail?.visible),
+    }),
     getCareerLedger: () => ({ ...careerLedger }),
     triggerVaultOrMantle: (forceProbe = null) => tryStartPlayerVault(forceProbe),
     probeVaultAhead: () => world.collider.probeVaultOrMantle(player.pos, -Math.sin(player.yaw), -Math.cos(player.yaw)),
@@ -6341,7 +6365,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.9.0',
+      version: '6.0.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -6631,7 +6655,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.9.0',
+      version: '6.0.0',
       vaulting: Boolean(player.vaultState),
       vaultCount: player.vaultCount || 0,
       mantleCount: player.mantleCount || 0,

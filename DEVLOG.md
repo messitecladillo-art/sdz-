@@ -540,3 +540,22 @@
 ### 3. V5.9 全链路验收结果
 - **无头 CLI QA (`npm run test:sim`)**：**37/37 PASS（`5.68s`）**（新增 Check 37 完整校验 0.42s 出刀飞旋与 `0ms` 攻断、三段连斩 `0→1→2→0`、左手独立招架、`slashTrail` 挥砍点亮/闲置 `0 DC`、开指检视与 `F` 无限转环及 3P 跨身挥砍）。
 - **RTX 4060 实机 1080p + `844×390` 手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态刷新新低 **`383 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，180 帧综合 **`86.1 FPS`**（`hipfirePan 99.3 FPS / max 16.6ms`、`walkAcrossTrees 95.4 FPS / max 16.6ms`、`pipAdsFiring 69.9 FPS`、`p50 12.4ms`、`p95 16.7ms`）；复拍并肉眼逐帧复检 `v59_karambit_slash_and_ring_spin.png` 与 `v59_karambit_inspect_open_fingers.png` 确认水平斜切月牙刀光、反握食指穿环青锋与无断层双臂完全达标；实机浏览器纯键鼠检验 `SDZGTA V5.9`、`3` 切爪刀、三连轻斩、重刺与 `F` 转环检视 `0` 报错通过。
+
+
+---
+
+## V6.0 爪刀全屏动态挥砍与指环飞旋彻底修复 × 高带宽零阻尼跟踪 × 大臂连续袖管零穿帮 × 走跑摆环与长按 F 持续转刀（381 DC / 76.7 FPS）
+
+### 1. 实机根因定位与连续大臂防穿帮几何（`WeaponDefs.js`, `WeaponSystem.js`, `public/index.html`）
+- 定位 V5.9 实机挥刀幅度偏弱的三大根因：① `WeaponSystem.js` 末尾 `lerpPos = Math.min(1, dt * 16)`（`tau = 62.5ms`）对 `45ms` 蓄力 + `51ms` 反向甩腕造成 ~80% 低通衰减；② V5.9 为隐藏 `z=0.54` 前臂端盖而被迫收缩横扫位移，未能跨过中心准星 `x = 0`；③ 走跑/甩头时 `knifePivot` 静止锁死，且 `<script type="module" src="/dist/sdzgta.bundle.js">` 未带版本查询串。
+- 在 `WeaponDefs.js`（`mode === 'karambit'`）将双臂升级为「手腕 → 前臂 → 圆肘 → 大臂直达相机后方肩点（`rShoulderPos=(0.54,-0.48,1.08)` / `lShoulderPos=(-0.54,-0.48,1.06)`）」完整连续袖管及配套双白校服条纹，数学验证所有极限挥砍/掏刺姿态下肩端均满足 `camZ > 0`（位于相机平面之后），全屏大弧扫掠 `0` 穿帮；放大 `slashTrail` 3D 月牙刀光至 `rOut = 0.28 / 2.10 rad`（闲置仍 `visible = false`、`0 DC`）。
+
+### 2. 高带宽全屏跨准星三段连斩 × 准星重刺与拔刀 360° 旋环 × 活体摆环与长按 `F`（`WeaponSystem.js`, `main.js`, `server/index.mjs`）
+- 爪刀在出刀/挥砍/检视激活期切换为 `Math.min(1, dt * 54)` 高带宽位置与旋转跟踪（且 `_qaMeleeProgress >= 0` 直通 `1.0`），彻底解除低通吞噬；严格保持 `rightHandGroup` 归零同轴，避免食指与黄铜指环脱节。
+- **LMB 三段跨准星连斩（`0.36s / 0.36s / 0.42s`）**：① 反手外挂大横斩（左蓄力 `-0.145m` → 右扫 `+0.300m`）；② 正手回环割喉斩（右上 `+0.290m` → 左下 `-0.215m` 跨过准星）；③ 穿环 360° 旋刃挑劈（战中开指 `-2π` 整圈穿环飞旋 + 上挑斜切）。
+- **RMB 蓄力格挡 + 准星中心掏刺 + 拔刀 360° 旋环（`0.52s`）**：左手前探招架接反拉收腰，右手曲刃直插屏幕正中准星（`z = -0.585m`），回抽阶段开指完成 `-2π` 旋环收刀。
+- **走跑/待机/跳跃/甩头指环摆动 & 长按 `F` 持续转刀**：`knifePivot` 叠加呼吸微摆、走跑冲刺摆环、起跳落地惯性与鼠标甩头响应；`main.js` 允许按住 `F` 持续循环中心舞台开指转刀；全端版本升至 `6.0.0`，`public/index.html` 模块脚本改为 `/dist/sdzgta.bundle.js?v=6.0.0`。
+
+### 3. V6.0 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**37/37 PASS（`5.36s`）**（Check 37 实跑 60 FPS 多帧实时 `meleeAttack` 与奔跑步进，验证 LMB 跨准星水平扫掠 `>0.34m`、`minX < -0.05` & `maxX > 0.24`、Combo 2 与 RMB 收刀 `<-5.2 rad` 整圈转环、走跑摆环 `>0.20 rad`）。
+- **RTX 4060 实机 1080p + `844×390` 手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：真实 `MouseEvent` 实测爪刀实时跨屏扫掠 **`51.6 cm`（`x ∈ [-0.215m, +0.301m]`）、重刺前突 `-0.585m`、转环 `-6.482 rad`**；南门稳态 **`381 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿、180 帧综合 `76.7 FPS` / `hipfirePan 87.8 FPS` / `walkAcrossTrees 85.7 FPS` / `pipAdsFiring 62.4 FPS` / `p99 25.3ms`）**；逐帧目视复检 `v60_karambit_crosshair_slash_live.png`、`v60_karambit_heavy_plunge_live.png` 与 `v59_karambit_inspect_open_fingers.png` 均无任何断层或穿模；实机浏览器纯键鼠检验 `SDZGTA V6.0`（`?v=6.0.0`）`3` 切爪刀、三连轻斩、重刺与 `F` 转刀 `0` 报错通过。

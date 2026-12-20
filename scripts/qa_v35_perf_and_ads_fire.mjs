@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V5.9 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.9.0', `Expected version 5.9.0, got ${bootMetrics.version}`);
+    console.log('[V6.0 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '6.0.0', `Expected version 6.0.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -662,17 +662,69 @@ async function run() {
     assert.ok((v57MidMetrics.vaultCount + v57MidMetrics.mantleCount) >= 1, 'V5.7 vaultCount/mantleCount must increment');
     await page.waitForFunction(() => window.__SDZGTA__.getMetrics().vaulting === false, null, { timeout: 6000 });
 
-    // (18) V5.9 Showcase: 1P Reverse-Grip Karambit Mid-Slash Crescent Trail + Open-Finger Index-Ring Inspect!
+    // (18) V6.0 Showcase: Real Live Mousedown LMB/RMB Full-Screen Karambit Kinetic Telemetry + Peak Visual Inspection!
     await page.evaluate(() => {
       window.__SDZGTA__.resetPerfStats();
       window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.0, 0.02);
       window.__SDZGTA__.placeBotInFront(2.4, false, 'akm', 'student');
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'karambit' });
     });
-    const karSlashInfo = await page.evaluate(() => window.__SDZGTA__.setMeleePreview(0.28, false, 1));
+    await settleFrames(page, 32);
+
+    const liveKarambitDiag = await page.evaluate(async () => {
+      const canvas = document.getElementById('view');
+      let minX = 99, maxX = -99, minZ = 99, minKnifeX = 99, sawTrail = false;
+      const sampleMs = (durMs) => new Promise((resolve) => {
+        const tStart = performance.now();
+        const step = () => {
+          const p = window.__SDZGTA__.getKarambitLivePose();
+          if (p.pivotX < minX) minX = p.pivotX;
+          if (p.pivotX > maxX) maxX = p.pivotX;
+          if (p.pivotZ < minZ) minZ = p.pivotZ;
+          if (p.knifeRotX < minKnifeX) minKnifeX = p.knifeRotX;
+          if (p.trailVisible) sawTrail = true;
+          if (performance.now() - tStart >= durMs) resolve();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+      // Fire 3 real live LMB slashes (Combo 0 -> 1 -> 2) spaced by real wall-clock >320ms cooldown
+      for (let s = 0; s < 3; s++) {
+        canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: 1, bubbles: true, cancelable: true }));
+        await sampleMs(36);
+        window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 0, bubbles: true }));
+        await sampleMs(s === 2 ? 460 : 340);
+      }
+      // Fire 1 real live RMB heavy backstab plunge + 360° recovery spin (520ms duration)
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, bubbles: true, cancelable: true }));
+      await sampleMs(36);
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
+      await sampleMs(580);
+      return {
+        minX: +minX.toFixed(3),
+        maxX: +maxX.toFixed(3),
+        spanX: +(maxX - minX).toFixed(3),
+        minZ: +minZ.toFixed(3),
+        minKnifeX: +minKnifeX.toFixed(3),
+        sawTrail,
+      };
+    });
+    console.log('[V6.0 LIVE KARAMBIT KINETICS]', JSON.stringify(liveKarambitDiag));
+    assert.ok(liveKarambitDiag.spanX > 0.32, `Live GPU Karambit LMB/RMB sweep spanX must exceed 0.32m (got ${liveKarambitDiag.spanX}m)`);
+    assert.ok(liveKarambitDiag.minX < -0.05 && liveKarambitDiag.maxX > 0.24, `Live GPU Karambit must cross center crosshair x=0 (got [${liveKarambitDiag.minX}, ${liveKarambitDiag.maxX}])`);
+    assert.ok(liveKarambitDiag.minZ < -0.52, `Live GPU Karambit RMB plunge must thrust forward < -0.52m (got ${liveKarambitDiag.minZ})`);
+    assert.equal(liveKarambitDiag.sawTrail, true, 'Live GPU Karambit must illuminate crescent slash ribbon mid-whip');
+
+    const karSlashInfo = await page.evaluate(() => window.__SDZGTA__.setMeleePreview(0.30, false, 1));
     await settleFrames(page, 4);
-    await page.screenshot({ path: path.join(OUT_DIR, 'v59_karambit_slash_and_ring_spin.png') });
-    console.log('[V5.9 SHOT] captured v59_karambit_slash_and_ring_spin.png', JSON.stringify(karSlashInfo));
-    assert.equal(karSlashInfo.trailVisible, true, 'V5.9 Karambit mid-slash crescent trail must be visible at p=0.28');
+    await page.screenshot({ path: path.join(OUT_DIR, 'v60_karambit_crosshair_slash_live.png') });
+    console.log('[V6.0 SHOT] captured v60_karambit_crosshair_slash_live.png', JSON.stringify(karSlashInfo));
+    assert.equal(karSlashInfo.trailVisible, true, 'V6.0 Karambit mid-slash crescent trail must be visible at p=0.30');
+
+    const karHeavyInfo = await page.evaluate(() => window.__SDZGTA__.setMeleePreview(0.34, true, 0));
+    await settleFrames(page, 4);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v60_karambit_heavy_plunge_live.png') });
+    console.log('[V6.0 SHOT] captured v60_karambit_heavy_plunge_live.png', JSON.stringify(karHeavyInfo));
 
     await page.evaluate(() => {
       window.__SDZGTA__.setMeleePreview(-1, false, 0);
@@ -680,7 +732,7 @@ async function run() {
     });
     await settleFrames(page, 4);
     await page.screenshot({ path: path.join(OUT_DIR, 'v59_karambit_inspect_open_fingers.png') });
-    console.log('[V5.9 SHOT] captured v59_karambit_inspect_open_fingers.png');
+    console.log('[V6.0 SHOT] captured v59_karambit_inspect_open_fingers.png');
 
     await page.evaluate(() => {
       window.__SDZGTA__.setInspectPreview(-1);
@@ -785,7 +837,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.9 GPU QA] ALL ADS FIRING, V5.9 KARAMBIT 5-STATE CHOREOGRAPHY, PARKOUR VAULT & 44-BONE BIOMECHANICS, NIGHT SEARCHLIGHT, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V6.0 GPU QA] ALL ADS FIRING, V6.0 FULL-SCREEN KINETIC KARAMBIT (LIVE 60FPS CROSSHAIR SWEEP + HEAVY PLUNGE), PARKOUR VAULT & 44-BONE BIOMECHANICS, NIGHT SEARCHLIGHT, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

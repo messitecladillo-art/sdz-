@@ -655,8 +655,8 @@ export class WeaponSystem {
     this.drawTimer = 0;
     this.meleeCombo = (!heavy && this.meleeComboResetTimer > 0) ? ((this.meleeCombo + 1) % 3) : 0;
     this.meleeComboResetTimer = 0.95;
-    this.fireCooldown = heavy ? 0.62 : 0.31;
-    this.meleeSwingDuration = heavy ? 0.46 : (this.meleeCombo === 2 ? 0.34 : 0.30);
+    this.fireCooldown = heavy ? 0.60 : 0.32;
+    this.meleeSwingDuration = heavy ? 0.52 : (this.meleeCombo === 2 ? 0.42 : 0.36);
     this.meleeSwingTimer = this.meleeSwingDuration;
     this.meleeHeavy = heavy;
     this._qaMeleeProgress = -1;
@@ -1016,7 +1016,18 @@ export class WeaponSystem {
       ud.rightHandGroup.rotation.set(0, 0, 0);
     }
     if (ud?.knifePivot) {
-      ud.knifePivot.rotation.set(0, 0.18, 0);
+      if (def.id === 'karambit') {
+        const moveFac = isMoving ? Math.min(1, speed / 5.2) : 0;
+        const ringPendulumX = Math.sin(this.idlePhase * 1.45) * 0.055
+          + Math.sin(this.walkPhase) * (0.18 + this.sprintBlend * 0.12) * moveFac
+          - this.jumpOffset * 4.2 + this.swayY * 2.6;
+        const ringPendulumY = 0.18 + Math.cos(this.idlePhase * 1.05) * 0.040
+          + Math.cos(this.walkPhase * 0.5) * 0.08 * moveFac + this.swayX * 2.8;
+        const ringPendulumZ = Math.sin(this.walkPhase) * 0.06 * moveFac - this.swayX * 1.2;
+        ud.knifePivot.rotation.set(ringPendulumX, ringPendulumY, ringPendulumZ);
+      } else {
+        ud.knifePivot.rotation.set(0, 0.18, 0);
+      }
     }
     if (ud?.karambitFingers) {
       ud.karambitFingers.rotation.set(0, 0, 0);
@@ -1180,20 +1191,17 @@ export class WeaponSystem {
     if (this.sprintBlend > 0.005) {
       const sb = this.sprintBlend * (1 - this.adsBlend);
       if (def.id === 'karambit') {
-        // V5.9 Agile CQB Reverse-Grip Knife Sprint with counter-phased two-hand athletic cadence!
+        // V6.0 Agile CQB Reverse-Grip Knife Sprint with figure-8 arm pump (rightHandGroup kept coaxial at 0!)
         const pump = Math.sin(this.walkPhase * 1.15);
-        tx -= 0.028 * sb;
-        ty -= 0.024 * sb - Math.abs(pump) * 0.010 * sb;
+        tx += Math.sin(this.walkPhase) * 0.026 * sb - 0.024 * sb;
+        ty += Math.abs(Math.cos(this.walkPhase)) * 0.022 * sb - 0.020 * sb;
         tz += 0.018 * sb;
-        rx += (0.22 + pump * 0.08) * sb;
-        ry += 0.24 * sb;
-        rz += (0.18 - pump * 0.06) * sb;
-        if (ud?.rightHandGroup) {
-          ud.rightHandGroup.position.set(0.008 * pump * sb, 0.012 * pump * sb, -0.018 * pump * sb);
-        }
+        rx += (0.24 + pump * 0.12) * sb;
+        ry += (0.26 - pump * 0.10) * sb;
+        rz += (0.18 - pump * 0.10) * sb;
         if (ud?.leftHandGroup) {
-          ud.leftHandGroup.position.set(0.026 * sb, -0.014 * pump * sb, 0.024 * pump * sb - 0.016 * sb);
-          ud.leftHandGroup.rotation.set(-0.16 * pump * sb, 0.18 * sb, -0.14 * sb);
+          ud.leftHandGroup.position.set(0.030 * sb - 0.018 * pump * sb, -0.018 * pump * sb, 0.032 * pump * sb - 0.016 * sb);
+          ud.leftHandGroup.rotation.set(-0.20 * pump * sb, 0.20 * sb, -0.16 * sb);
         }
       } else if (def.category === 'PISTOL' || def.category === 'THROWABLE') {
         ty += 0.022 * sb;
@@ -1292,14 +1300,14 @@ export class WeaponSystem {
         const invRise = 1 - rise;
         const spinU = smooth(Math.min(1, dp / 0.80));
         const catchJolt = dp > 0.74 ? Math.sin(Math.min(1, (dp - 0.74) / 0.20) * Math.PI) : 0;
-        tx += invRise * 0.085;
-        ty -= invRise * 0.185 + catchJolt * 0.016;
-        tz += invRise * 0.065;
-        rx += -invRise * 0.42 + Math.sin(spinU * Math.PI) * 0.24 - catchJolt * 0.09;
-        ry += -invRise * 0.28 + Math.sin(spinU * Math.PI) * 0.18;
-        rz += invRise * 0.34 - catchJolt * 0.12;
+        tx += -invRise * 0.16 + Math.sin(spinU * Math.PI) * 0.06;
+        ty -= invRise * 0.24 + catchJolt * 0.024;
+        tz += invRise * 0.08 - Math.sin(spinU * Math.PI) * 0.05;
+        rx += -invRise * 0.48 + Math.sin(spinU * Math.PI) * 0.30 - catchJolt * 0.12;
+        ry += invRise * 0.32 - catchJolt * 0.08;
+        rz += invRise * 0.38 - catchJolt * 0.14;
         if (ud?.knifePivot) {
-          ud.knifePivot.rotation.x = -spinU * Math.PI * 2;
+          ud.knifePivot.rotation.set(-spinU * Math.PI * 2, 0.18 + Math.sin(spinU * Math.PI) * 0.25, 0);
         }
         if (ud?.karambitFingers) {
           const fOpen = dp < 0.76 ? Math.sin(Math.min(1, dp / 0.76) * Math.PI) : 0;
@@ -1517,7 +1525,8 @@ export class WeaponSystem {
         ud.leftHandGroup.position.set(0.10 * env, 0.08 * slide, 0.06 * env);
       }
     } else if ((this.meleeSwingTimer > 0 || this._qaMeleeProgress >= 0) && def.category === 'MELEE') {
-      // V5.9 Authentic 3-Stage CQB Karambit Combo + Heavy Reverse-Hook Backstab Plunge + Zero-Idle-DC Crescent Slash Ribbon!
+      // V6.0 Full-Screen Crosshair-Crossing 3-Stage CQB Karambit Combo + Heavy Center Backstab Plunge + 360° Ring-Spin Recovery!
+      // Keep rightHandGroup coaxial at (0,0,0) so the index finger NEVER detaches from brass retention ring (0.012, 0.022, 0.010).
       if (this._qaMeleeProgress < 0) {
         this.meleeSwingTimer = Math.max(0, this.meleeSwingTimer - dt);
       }
@@ -1527,106 +1536,103 @@ export class WeaponSystem {
       let rxTrail = 0, ryTrail = 0, rzTrail = 0;
 
       if (this.meleeHeavy) {
-        // Heavy Reverse-Hook Plunge: safe forearm bounds + explosive knifePivot claw plunge + left parry check!
-        const coil = smooth(Math.min(1, p / 0.24)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.22) / 0.12))));
-        const plunge = smooth(Math.min(1, Math.max(0, (p - 0.20) / 0.18))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.46) / 0.54))));
-        tx += coil * 0.060 - plunge * 0.115;
-        ty += coil * 0.060 - plunge * 0.032;
-        tz += coil * 0.055 - plunge * 0.155;
-        rx += coil * 0.24 + plunge * 0.04;
-        ry += -coil * 0.12 + plunge * 0.16;
-        rz += coil * 0.14 - plunge * 0.22;
-        if (ud?.rightHandGroup) {
-          ud.rightHandGroup.position.set(coil * 0.015 - plunge * 0.025, coil * 0.02 - plunge * 0.015, -plunge * 0.035);
-          ud.rightHandGroup.rotation.set(coil * 0.14 + plunge * 0.06, plunge * 0.12, -plunge * 0.18);
-        }
+        // Heavy Reverse-Hook Backstab: High-Right Chamber + Left Parry Thrust -> Dead-Center Crosshair Plunge -> -2π Ring-Spin Recovery!
+        const coil = smooth(Math.min(1, p / 0.20)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.18) / 0.12))));
+        const plunge = smooth(Math.min(1, Math.max(0, (p - 0.18) / 0.14))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.46) / 0.26))));
+        const flourishU = smooth(Math.min(1, Math.max(0, (p - 0.50) / 0.42)));
+        const flourishOpen = (p > 0.50 && p < 0.92) ? Math.sin(((p - 0.50) / 0.42) * Math.PI) : 0;
+
+        tx += coil * 0.110 - plunge * 0.215;
+        ty += coil * 0.090 + plunge * 0.055;
+        tz += coil * 0.090 - plunge * 0.190;
+        rx += coil * 0.40 - plunge * 0.34;
+        ry += -coil * 0.36 + plunge * 0.26;
+        rz += coil * 0.24 - plunge * 0.46;
         if (ud?.leftHandGroup) {
-          ud.leftHandGroup.position.set(0.020 * coil - 0.035 * plunge, 0.032 * coil - 0.030 * plunge, -0.065 * coil + 0.035 * plunge);
-          ud.leftHandGroup.rotation.set(-0.16 * coil + 0.12 * plunge, 0.20 * coil, 0.16 * coil);
+          ud.leftHandGroup.position.set(-0.03 * coil - 0.11 * plunge, 0.065 * coil - 0.075 * plunge, -0.135 * coil + 0.135 * plunge);
+          ud.leftHandGroup.rotation.set(-0.24 * coil + 0.18 * plunge, 0.26 * coil - 0.18 * plunge, 0.18 * coil);
         }
         if (ud?.knifePivot) {
-          ud.knifePivot.rotation.set(coil * 0.22 - plunge * 0.65, 0.18 + plunge * 0.26, -plunge * 0.24);
+          ud.knifePivot.rotation.set(coil * 0.42 - plunge * 1.08 - flourishU * Math.PI * 2, 0.18 - coil * 0.22 + plunge * 0.46, -plunge * 0.32);
         }
-        rxTrail = -0.32; ryTrail = 0.05; rzTrail = -1.08;
+        if (ud?.karambitFingers) {
+          ud.karambitFingers.rotation.set(0, -0.82 * flourishOpen, 0.32 * flourishOpen);
+        }
+        rxTrail = -0.24; ryTrail = 0.08; rzTrail = -1.05;
       } else {
-        // 3-Stage Light CQB Slash Combo (safe forearm angle bounds -> blade whip expressed on knifePivot & translation!)
-        const coil = smooth(Math.min(1, p / 0.16)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.15) / 0.12))));
-        const whip = smooth(Math.min(1, Math.max(0, (p - 0.13) / 0.17))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.36) / 0.64))));
+        // 3-Stage Full-Screen Crosshair-Crossing Light CQB Slash Combo!
+        const coil = smooth(Math.min(1, p / 0.17)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.15) / 0.13))));
+        const whip = smooth(Math.min(1, Math.max(0, (p - 0.14) / 0.18))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.44) / 0.56))));
         const combo = this.meleeCombo % 3;
         if (combo === 0) {
-          // Stage 1: 反手外挂横撩 (Inward-left coil -> fast outward left-to-right reverse hook!)
-          tx += -coil * 0.085 + whip * 0.125;
-          ty += -coil * 0.020 + whip * 0.018;
-          tz += coil * 0.030 - whip * 0.115;
-          rx += coil * 0.04 + whip * 0.14;
-          ry += coil * 0.12 - whip * 0.28;
-          rz += coil * 0.14 - whip * 0.26;
-          if (ud?.rightHandGroup) {
-            ud.rightHandGroup.rotation.set(whip * 0.12, -whip * 0.16, -whip * 0.22);
-          }
+          // Stage 1: 反手外挂大横斩 (Left-of-crosshair coil -> full-screen left-to-right reverse hook!)
+          tx += -coil * 0.330 + whip * 0.115;
+          ty += -coil * 0.035 + whip * 0.065;
+          tz += coil * 0.035 - whip * 0.115;
+          rx += coil * 0.10 + whip * 0.20;
+          ry += coil * 0.28 - whip * 0.64;
+          rz += coil * 0.24 - whip * 0.52;
           if (ud?.leftHandGroup) {
-            ud.leftHandGroup.position.set(-0.032 * whip, -0.028 * whip, 0.030 * whip);
-            ud.leftHandGroup.rotation.set(0.10 * whip, -0.14 * whip, 0.14 * whip);
+            ud.leftHandGroup.position.set(0.05 * coil - 0.095 * whip, -0.02 * coil - 0.055 * whip, 0.04 * coil + 0.065 * whip);
+            ud.leftHandGroup.rotation.set(0.14 * whip, -0.22 * whip, 0.18 * whip);
           }
           if (ud?.knifePivot) {
-            ud.knifePivot.rotation.set(-whip * 0.42, 0.18 - whip * 0.54, -whip * 0.32);
+            ud.knifePivot.rotation.set(coil * 0.34 - whip * 0.92, 0.18 + coil * 0.42 - whip * 0.76, coil * 0.22 - whip * 0.44);
           }
-          rxTrail = -0.26; ryTrail = 0.12; rzTrail = 0.28;
+          rxTrail = -0.22; ryTrail = 0.14; rzTrail = 0.24;
         } else if (combo === 1) {
-          // Stage 2: 正手回环横割 (High-right coil -> snapping diagonal right-to-left rip!)
-          tx += coil * 0.070 - whip * 0.165;
-          ty += coil * 0.035 - whip * 0.035;
-          tz += coil * 0.035 - whip * 0.125;
-          rx += coil * 0.12 + whip * 0.10;
-          ry += -coil * 0.10 + whip * 0.18;
-          rz += -coil * 0.12 + whip * 0.20;
-          if (ud?.rightHandGroup) {
-            ud.rightHandGroup.rotation.set(whip * 0.08, whip * 0.14, whip * 0.18);
-          }
+          // Stage 2: 正手回环割喉斩 (High-right coil -> full-screen diagonal right-to-left rip across crosshair!)
+          tx += coil * 0.105 - whip * 0.400;
+          ty += coil * 0.085 - whip * 0.070;
+          tz += coil * 0.040 - whip * 0.125;
+          rx += coil * 0.22 + whip * 0.16;
+          ry += -coil * 0.42 + whip * 0.28;
+          rz += -coil * 0.28 + whip * 0.38;
           if (ud?.leftHandGroup) {
-            ud.leftHandGroup.position.set(-0.042 * whip, -0.038 * whip, 0.032 * whip);
-            ud.leftHandGroup.rotation.set(0.10 * whip, -0.16 * whip, 0.16 * whip);
+            ud.leftHandGroup.position.set(-0.055 * coil - 0.065 * whip, -0.035 * coil - 0.075 * whip, 0.035 * coil + 0.085 * whip);
+            ud.leftHandGroup.rotation.set(0.16 * whip, -0.20 * whip, 0.20 * whip);
           }
           if (ud?.knifePivot) {
-            ud.knifePivot.rotation.set(-whip * 0.36, 0.18 + whip * 0.62, whip * 0.34);
+            ud.knifePivot.rotation.set(coil * 0.28 - whip * 0.84, 0.18 - coil * 0.52 + whip * 0.82, -coil * 0.24 + whip * 0.46);
           }
-          rxTrail = -0.28; ryTrail = -0.14; rzTrail = -0.32;
+          rxTrail = -0.24; ryTrail = -0.14; rzTrail = -0.28;
         } else {
-          // Stage 3: 指环旋腕挑劈 (Wrist ring-flick flourish -> rising diagonal fang cut!)
-          const flick = Math.sin(Math.min(1, p / 0.55) * Math.PI);
-          tx += coil * 0.040 - whip * 0.115;
-          ty += -coil * 0.045 + whip * 0.055;
-          tz += coil * 0.035 - whip * 0.135;
-          rx += coil * 0.04 + whip * 0.22;
-          ry += -coil * 0.08 + whip * 0.14;
-          rz += coil * 0.12 - whip * 0.18;
+          // Stage 3: 穿环360°旋刃挑劈 (Full -2π mid-combat finger-ring spin + rising diagonal crosshair fang cut!)
+          const spinU = smooth(Math.min(1, Math.max(0, (p - 0.02) / 0.68)));
+          const spinOpen = p < 0.72 ? Math.sin((p / 0.72) * Math.PI) : 0;
+          tx += coil * 0.075 - whip * 0.365;
+          ty += -coil * 0.090 + whip * 0.105;
+          tz += coil * 0.030 - whip * 0.135;
+          rx += -coil * 0.22 + whip * 0.32;
+          ry += -coil * 0.34 + whip * 0.26;
+          rz += coil * 0.22 - whip * 0.32;
           if (ud?.knifePivot) {
-            ud.knifePivot.rotation.set(-flick * 0.82, 0.18 + whip * 0.34, -whip * 0.26);
+            ud.knifePivot.rotation.set(-spinU * Math.PI * 2 - whip * 0.35, 0.18 + whip * 0.56, -whip * 0.32);
           }
           if (ud?.karambitFingers) {
-            ud.karambitFingers.rotation.set(0, -0.32 * flick, 0.14 * flick);
+            ud.karambitFingers.rotation.set(0, -0.84 * spinOpen, 0.34 * spinOpen);
           }
           if (ud?.leftHandGroup) {
-            ud.leftHandGroup.position.set(-0.030 * whip, -0.025 * whip, 0.025 * whip);
-            ud.leftHandGroup.rotation.set(0.10 * whip, -0.12 * whip, 0.12 * whip);
+            ud.leftHandGroup.position.set(-0.075 * whip, -0.065 * whip, 0.070 * whip);
+            ud.leftHandGroup.rotation.set(0.14 * whip, -0.18 * whip, 0.16 * whip);
           }
-          rxTrail = -0.30; ryTrail = -0.08; rzTrail = 0.68;
+          rxTrail = -0.26; ryTrail = -0.08; rzTrail = 0.66;
         }
       }
 
       // Zero-Idle-DC Crescent Blade Slash Ribbon visible ONLY during the crisp whip apex!
       if (ud?.slashTrail && ud.slashTrailMat) {
-        const tStart = this.meleeHeavy ? 0.22 : 0.14;
-        const tEnd = this.meleeHeavy ? 0.56 : 0.52;
+        const tStart = this.meleeHeavy ? 0.18 : 0.14;
+        const tEnd = this.meleeHeavy ? 0.56 : 0.56;
         if (p >= tStart && p <= tEnd) {
           const tu = (p - tStart) / (tEnd - tStart);
-          const alpha = Math.sin(tu * Math.PI) * (this.meleeHeavy ? 0.78 : 0.62);
+          const alpha = Math.sin(tu * Math.PI) * (this.meleeHeavy ? 0.88 : 0.76);
           ud.slashTrail.visible = true;
           ud.slashTrailMat.color.setHex(this.meleeHeavy ? 0xffd982 : 0x7ef6ff);
           ud.slashTrailMat.opacity = alpha;
-          const sweepYaw = this.meleeCombo === 0 ? (0.35 - tu * 0.70) : (-0.35 + tu * 0.70);
+          const sweepYaw = this.meleeCombo === 0 ? (0.52 - tu * 1.04) : (-0.52 + tu * 1.04);
           ud.slashTrail.rotation.set(rxTrail, ryTrail + sweepYaw, rzTrail);
-          ud.slashTrail.scale.setScalar(this.meleeHeavy ? 1.15 : 1.0);
+          ud.slashTrail.scale.setScalar(this.meleeHeavy ? 1.18 : 1.04);
         }
       }
     } else if (def.category === 'THROWABLE' && this.throwAnimTimer > 0) {
@@ -1739,24 +1745,21 @@ export class WeaponSystem {
         const fingerOpen = Math.max(open1, open3);
         const catchDip = (p > 0.86 && p < 0.98) ? Math.sin(Math.min(1, (p - 0.86) / 0.12) * Math.PI) : 0;
 
-        tx = THREE.MathUtils.lerp(tx, 0.118, inEnv);
-        ty = THREE.MathUtils.lerp(ty, -0.105, inEnv) - catchDip * 0.018;
-        tz = THREE.MathUtils.lerp(tz, -0.365, inEnv);
-        ry += hold2 * 0.20 + Math.sin(p * Math.PI * 2) * 0.08 * inEnv;
-        rz -= hold2 * 0.18 + catchDip * 0.08;
-        rx += hold2 * 0.12 + open1 * 0.14;
+        tx = THREE.MathUtils.lerp(tx, 0.068, inEnv);
+        ty = THREE.MathUtils.lerp(ty, -0.078, inEnv) + open1 * 0.024 - catchDip * 0.024;
+        tz = THREE.MathUtils.lerp(tz, -0.355, inEnv);
+        ry += hold2 * 0.36 + Math.sin(p * Math.PI * 2) * 0.12 * inEnv;
+        rz -= hold2 * 0.28 + catchDip * 0.12;
+        rx += hold2 * 0.18 + open1 * 0.22;
         if (ud?.knifePivot) {
-          ud.knifePivot.rotation.set(spin1 * Math.PI * 4 - snap3 * Math.PI * 2, 0.18 + hold2 * 0.64, -hold2 * 0.26);
+          ud.knifePivot.rotation.set(spin1 * Math.PI * 4 - snap3 * Math.PI * 2, 0.18 + hold2 * 0.78, -hold2 * 0.32);
         }
         if (ud?.karambitFingers) {
           ud.karambitFingers.rotation.set(0, -0.86 * fingerOpen, 0.34 * fingerOpen);
         }
-        if (ud?.rightHandGroup) {
-          ud.rightHandGroup.rotation.set(open1 * 0.10, hold2 * 0.10, -hold2 * 0.10);
-        }
         if (ud?.leftHandGroup) {
-          ud.leftHandGroup.position.set(-0.035 * inEnv, -0.032 * inEnv, 0.022 * inEnv);
-          ud.leftHandGroup.rotation.set(0.08 * inEnv, -0.10 * inEnv, 0.10 * inEnv);
+          ud.leftHandGroup.position.set(-0.042 * inEnv, -0.038 * inEnv, 0.028 * inEnv);
+          ud.leftHandGroup.rotation.set(0.10 * inEnv, -0.12 * inEnv, 0.12 * inEnv);
         }
         if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.18) {
           this.inspectStage = 1;
@@ -1867,14 +1870,17 @@ export class WeaponSystem {
     // CS:GO Figure-8 Lissajous walk bob + crisp diagonal sprint carry cadence
     const speedFactor = isMoving ? Math.min(1, speed / 5.4) : 0;
     if (speedFactor > 0.05) this.walkPhase += dt * (7.2 + speedFactor * 4.2 + this.sprintBlend * 2.4);
-    const bobAmp = (isAds ? 0.0014 : (0.0085 + this.sprintBlend * 0.0055)) * speedFactor;
+    const bobAmp = (isAds ? 0.0014 : (0.0085 + this.sprintBlend * 0.0055)) * speedFactor * (def.id === 'karambit' ? 1.65 : 1.0);
     const bobX = Math.sin(this.walkPhase) * bobAmp;
     const bobY = -Math.abs(Math.cos(this.walkPhase)) * bobAmp * 0.72;
 
-    const lerpPos = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 || this._qaInspectProgress >= 0 ? 1.0 : Math.min(1, dt * 16);
+    const qaDirect = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 || this._qaInspectProgress >= 0 || this._qaMeleeProgress >= 0;
+    const fastKarambit = def.id === 'karambit' && (this.meleeSwingTimer > 0 || this.drawTimer > 0 || this.inspectTimer > 0);
+    const lerpPos = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : 16));
+    const lerpZ = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : 20));
     this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX * (isAds ? 0.22 : 1), lerpPos);
     this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY * (isAds ? 0.22 : 1) + this.jumpOffset, lerpPos);
-    this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, Math.min(1, dt * 20));
+    this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, lerpZ);
     this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx + this.swayY * (isAds ? 0.35 : 1.4), lerpPos);
     this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry + this.swayX * (isAds ? 0.35 : 1.8), lerpPos);
     this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * (isAds ? 0.25 : 1.1), lerpPos);

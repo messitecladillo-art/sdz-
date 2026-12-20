@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.9.0', `Expected server version 5.9.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '6.0.0', `Expected server version 6.0.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.9.0', `Server /api/health must report version 5.9.0 (got ${health52.version})`);
+      assert.equal(health52.version, '6.0.0', `Server /api/health must report version 6.0.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1847,7 +1847,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '5.9.0', `/api/rooms must report version 5.9.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '6.0.0', `/api/rooms must report version 6.0.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -2205,7 +2205,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '5.9.0'"), 'main.js must report version 5.9.0');
+      assert.ok(mainSrc58.includes("version: '6.0.0'"), 'main.js must report version 6.0.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -2257,10 +2257,58 @@ async function run() {
       wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
       assert.equal(ud59.slashTrail.visible, true, 'Karambit crescent slashTrail must illuminate during strike apex (p=0.28)');
       assert.ok(Math.abs(ud59.leftHandGroup.position.x) > 0.01, 'Left CQB parry hand must counter-move independently during right-hand slash');
+      assert.ok(wpn59.viewModelPivot.position.x < -0.08, `Combo 1 strike apex must sweep across center crosshair x=0 (got x=${wpn59.viewModelPivot.position.x.toFixed(3)})`);
       wpn59.setMeleePreviewProgress(-1, false, 0);
       wpn59.meleeSwingTimer = 0;
       wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
       assert.equal(ud59.slashTrail.visible, false, 'Karambit crescent slashTrail must hide immediately after swing (0 idle DC)');
+
+      // 23b-live. V6.0 Real Multi-Frame Dynamic Stepping (dt=0.016, _qaMeleeProgress=-1): proves ZERO dt*16 filter cancellation!
+      // Settle viewModelPivot at idle guard first
+      for (let k = 0; k < 20; k++) wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+      let minLiveX = 99, maxLiveX = -99, minLiveRotY = 99, maxLiveRotY = -99, minCombo2KnifeX = 99;
+      wpn59.meleeComboResetTimer = 0;
+      for (let stage = 0; stage < 3; stage++) {
+        wpn59.fireCooldown = 0;
+        wpn59.meleeAttack(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0, -1), [], null, null, { heavy: false });
+        for (let f = 0; f < 28; f++) {
+          wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+          const px = wpn59.viewModelPivot.position.x;
+          const ry = wpn59.viewModelPivot.rotation.y;
+          if (px < minLiveX) minLiveX = px;
+          if (px > maxLiveX) maxLiveX = px;
+          if (ry < minLiveRotY) minLiveRotY = ry;
+          if (ry > maxLiveRotY) maxLiveRotY = ry;
+          if (stage === 2 && ud59.knifePivot.rotation.x < minCombo2KnifeX) minCombo2KnifeX = ud59.knifePivot.rotation.x;
+        }
+      }
+      assert.ok((maxLiveX - minLiveX) > 0.34, `Live 60fps LMB Karambit combo must sweep >0.34m horizontally (got ${(maxLiveX - minLiveX).toFixed(3)}m: [${minLiveX.toFixed(3)}, ${maxLiveX.toFixed(3)}])`);
+      assert.ok(minLiveX < -0.05 && maxLiveX > 0.24, `Live LMB combo must physically cross center crosshair x=0 (got [${minLiveX.toFixed(3)}, ${maxLiveX.toFixed(3)}])`);
+      assert.ok((maxLiveRotY - minLiveRotY) > 0.70, `Live LMB combo must whip pivot yaw >0.70 rad (got ${(maxLiveRotY - minLiveRotY).toFixed(3)})`);
+      assert.ok(minCombo2KnifeX < -5.2, `Live Combo 2 must execute full -2π 360° mid-combat finger-ring spin (got min rot.x=${minCombo2KnifeX.toFixed(2)})`);
+
+      // Live Heavy RMB Backstab Plunge + Post-Stab 360° Ring-Spin Recovery
+      wpn59.fireCooldown = 0;
+      wpn59.meleeAttack(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0, -1), [], null, null, { heavy: true });
+      let minHeavyZ = 99, minHeavyKnifeX = 99;
+      for (let f = 0; f < 36; f++) {
+        wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+        if (wpn59.viewModelPivot.position.z < minHeavyZ) minHeavyZ = wpn59.viewModelPivot.position.z;
+        if (ud59.knifePivot.rotation.x < minHeavyKnifeX) minHeavyKnifeX = ud59.knifePivot.rotation.x;
+      }
+      assert.ok(minHeavyZ < -0.54, `Live Heavy RMB plunge must thrust deep forward < -0.54m (got ${minHeavyZ.toFixed(3)})`);
+      assert.ok(minHeavyKnifeX < -5.2, `Live Heavy RMB recovery must execute full -2π 360° ring-spin flourish (got ${minHeavyKnifeX.toFixed(2)})`);
+
+      // Live Walking Ring-Pendulum Oscillation (blade must stay visibly alive while running!)
+      wpn59.meleeSwingTimer = 0;
+      let minWalkKX = 99, maxWalkKX = -99;
+      for (let f = 0; f < 45; f++) {
+        wpn59.updateViewModel(0.016, true, false, true, 5.2, false, { sprinting: true });
+        const kx = ud59.knifePivot.rotation.x;
+        if (kx < minWalkKX) minWalkKX = kx;
+        if (kx > maxWalkKX) maxWalkKX = kx;
+      }
+      assert.ok((maxWalkKX - minWalkKX) > 0.20, `Running Karambit must swing visibly on index ring (span=${(maxWalkKX - minWalkKX).toFixed(3)} rad)`);
 
       // 23c. 3-Act Open-Finger Inspect (Zero Finger Clipping) + CS2 Continuous F-Spam Ring Flourish Loop
       wpn59.setInspectPreviewProgress(0.22);
@@ -2306,18 +2354,18 @@ async function run() {
       assert.ok(Math.abs(rotYSlash - rotYRest) > 0.35, `3P Karambit fireKick must sweep weapon mount across slash arc (delta=${(rotYSlash - rotYRest).toFixed(3)})`);
 
       report.passed++;
-      report.checks.push({ name: 'V5.9 Karambit 5-state CS2 choreography (0.42s ring-whip draw, 3-combo+heavy, zero-idle-DC trail, open-finger inspect/F-spam, 3P slash)', ok: true, ms: +(performance.now() - t37).toFixed(1) });
-      console.log(`  [PASS] V5.9 Karambit 5-state CS2 choreography (0.42s ring-whip draw, 3-combo+heavy, zero-idle-DC trail, open-finger inspect/F-spam, 3P slash) (${(performance.now() - t37).toFixed(1)} ms)`);
+      report.checks.push({ name: 'V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash)', ok: true, ms: +(performance.now() - t37).toFixed(1) });
+      console.log(`  [PASS] V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash) (${(performance.now() - t37).toFixed(1)} ms)`);
     } catch (err) {
       report.failed = (report.failed || 0) + 1;
-      report.checks.push({ name: 'V5.9 check 37', ok: false, error: err.message });
-      console.error('  [FAIL] V5.9 check 37:', err.message);
+      report.checks.push({ name: 'V6.0 check 37', ok: false, error: err.message });
+      console.error('  [FAIL] V6.0 check 37:', err.message);
       throw err;
     }
   })();
 
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.9 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V6.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }
