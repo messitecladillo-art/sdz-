@@ -770,6 +770,16 @@ export class BotAndHordeDirector {
       if (startWest && destEast) pts.push(bridgeW, bridgeMid, bridgeE);
       else pts.push(bridgeE, bridgeMid, bridgeW);
     }
+    // V8.5 Jiuqu Canal East-Bank Bridge Routing: crossing Jiuqu Canal (~wz=-546..-960) on east bank routes over 开发大道 or 东方路大桥!
+    const afterCanal = pts[pts.length - 1];
+    if (afterCanal.x > 1880 && dest.x > 1880) {
+      const northSide = afterCanal.z < -720 && dest.z > -420;
+      const southSide = afterCanal.z > -420 && dest.z < -720;
+      if (northSide || southSide) {
+        const useDongfang = (afterCanal.x + dest.x) * 0.5 > 2400;
+        pts.push(useDongfang ? new THREE.Vector3(2850.0, 5.65, -960.0) : new THREE.Vector3(1965.0, 5.45, -546.0));
+      }
+    }
     pts.push(dest);
     return pts;
   }

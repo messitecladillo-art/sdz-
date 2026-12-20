@@ -1150,7 +1150,7 @@ export class CampusCollider {
         const cx = xyz[ic], cy = xyz[ic + 1], cz = xyz[ic + 2];
         const lo = Math.min(ay, by, cy);
         const hi = Math.max(ay, by, cy);
-        if (hi < -2.2 || lo > 64.0) continue;
+        if (hi < -2.2 || lo > 112.0) continue;
         const x1 = bx - ax, y1 = by - ay, z1 = bz - az;
         const x2 = cx - ax, y2 = cy - ay, z2 = cz - az;
         const nx = y1 * z2 - z1 * y2;

@@ -524,7 +524,7 @@ export class AtmosphereSystem {
       this.fog.density = alt > 64 ? 0.00032 : cityFar ? p.fogNearDensity * 0.42 : p.fogNearDensity;
     }
 
-    const nearMode = alt < 75 ? 'near' : 'far';
+    const nearMode = alt < 112 ? 'near' : 'far';
     const needsNearSnap =
       nearMode === 'near' &&
       Math.hypot(camPos.x - this._lastFocus.x, camPos.z - this._lastFocus.z) > 48;

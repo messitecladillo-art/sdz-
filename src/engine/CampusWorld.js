@@ -673,13 +673,13 @@ export class CampusWorld {
     this.scene.add(campusGroup);
     this.scene.add(this.interiorsGroup);
 
-    // Wide recessed distant apron beneath Danyang City Phase 1 (below -4.65m canal/lake beds so zero Z-fighting!)
+    // Wide recessed distant apron beneath Danyang City Full 23.07 km² (below -4.65m canal/lake beds so zero Z-fighting!)
     const plinth = new THREE.Mesh(
-      new THREE.PlaneGeometry(9600, 9600),
+      new THREE.PlaneGeometry(14000, 14000),
       new THREE.MeshStandardMaterial({ color: 0xa6a89e, roughness: 0.96, metalness: 0.0 })
     );
     plinth.rotation.x = -Math.PI / 2;
-    plinth.position.set(420, -5.65, -240);
+    plinth.position.set(450, -5.65, -350);
     plinth.receiveShadow = true;
     this.scene.add(plinth);
 
@@ -695,23 +695,25 @@ export class CampusWorld {
     this.scene.add(this.urbanRing.root);
     this.collider.ingestUrbanRing(this.urbanRing);
 
-    onProgress(94, '正在流式展开 7.86km² 丹阳主城一期（万善塔 · 京杭大运河 · 万善大桥 · 丹阳站 · 国际眼镜城）…');
+    onProgress(94, '正在流式展开 23.07km² 丹阳全城精细街区、四级路网与 12 座核心地标…');
     this.danyangCity = buildDanyangCityStreamer(this.breezeUniform, this.urbanRing.asphaltTex);
     this.scene.add(this.danyangCity.root);
     this.collider.ingestUrbanRing(this.danyangCity);
     this.stats.outerBuildings = this.urbanRing.buildingCount + this.danyangCity.buildingCount;
     this.stats.danyangChunks = this.danyangCity.chunks.length;
 
-    // Load V8.0 Danyang Phase 1 Hero Landmarks GLB (1.09 MB quantized vertex-colored PBR meshes)
+    // Load V8.5 All-12 Granular Danyang Hero Landmarks GLB (2.26 MB, 34 meshes, 21,740 tris) + Smart Distance Culling!
     this.danyangHeroes = null;
+    this._heroEntries = [];
     try {
-      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb');
+      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.5.0');
       const heroGltf = await this.loader.parseAsync(heroBuf, '');
       const heroRoot = heroGltf.scene;
-      heroRoot.name = 'SDZ_DanyangPhase1_Heroes';
+      heroRoot.name = 'SDZ_DanyangAll12_Heroes';
+      const hb = new THREE.Box3();
       heroRoot.traverse((ch) => {
         if (ch.isMesh) {
-          ch.castShadow = /pagoda_brick|bridge_arch|hospital_tower|station_steel|glasses_city_aluminum/i.test(ch.name);
+          ch.castShadow = /pagoda_brick|bridge_arch|hospital_tower|station_steel|glasses_city_aluminum|golden_eagle_tower|qiliang_museum_granite/i.test(ch.name);
           ch.receiveShadow = true;
           if (ch.material) {
             ch.material.vertexColors = true;
@@ -720,6 +722,15 @@ export class CampusWorld {
               ch.material.metalness = 0.35;
             }
           }
+          if (ch.geometry) {
+            ch.geometry.computeBoundingBox();
+            ch.geometry.computeBoundingSphere();
+            hb.copy(ch.geometry.boundingBox);
+            const center = hb.getCenter(new THREE.Vector3());
+            const radius = ch.geometry.boundingSphere.radius || 40;
+            const isSkyline = hb.max.y >= 28.0 || /pagoda|hospital_tower|golden_eagle_tower/i.test(ch.name);
+            this._heroEntries.push({ mesh: ch, center, radius, isSkyline });
+          }
         }
       });
       heroRoot.updateMatrixWorld(true);
@@ -727,17 +738,17 @@ export class CampusWorld {
       this.collider.ingestDanyangHeroes(heroRoot);
       this.danyangHeroes = heroRoot;
     } catch (err) {
-      console.warn('[SDZGTA V8.0] danyang_phase1_heroes.glb load warning:', err);
+      console.warn('[SDZGTA V8.5] danyang_phase1_heroes.glb load warning:', err);
     }
 
-    // V7.6+V8.0 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m & 京杭大运河 -4.50m) + Destructibles
+    // V7.6+V8.5 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m & 京杭大运河 -4.50m) + Destructibles
     this.dragonShrine = new UnderwaterDragonShrine(this.scene);
     this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
 
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V8.0 · 省丹中×丹阳主城 7.86km² 开放世界演训场就绪！');
+    onProgress(100, 'SDZGTA V8.5 · 省丹中×丹阳全城 23.07km² 精雕开放世界演训场就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {
@@ -789,7 +800,19 @@ export class CampusWorld {
       this.danyangCity.update(cam);
     }
     if (this.danyangHeroes) {
-      this.danyangHeroes.visible = alt < 1850;
+      const insideCampus = Math.abs(cam.position.x) < 215 && Math.abs(cam.position.z) < 245 && alt < 28;
+      const groundCampus = insideCampus && alt < 18;
+      const showHeroes = alt < 1850 && !groundCampus;
+      this.danyangHeroes.visible = showHeroes;
+      if (showHeroes && this._heroEntries?.length) {
+        const lowCap = insideCampus ? 420 : alt < 38 ? 1450 : 3800;
+        const skyCap = insideCampus ? 1950 : 3800;
+        for (let i = 0; i < this._heroEntries.length; i++) {
+          const he = this._heroEntries[i];
+          const dist = cam.position.distanceTo(he.center) - he.radius;
+          he.mesh.visible = dist < (he.isSkyline ? skyCap : lowCap);
+        }
+      }
     }
     if (this.nature) this.nature.update(cam, governor.nearTrees);
     if (this.dragonShrine) this.dragonShrine.update(dt, nowMs * 0.001, cam.position);

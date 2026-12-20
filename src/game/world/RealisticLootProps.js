@@ -292,6 +292,13 @@ export const HIDDEN_LOOT_SPOTS = [
   { id: 'hide_city_hospital_er', world: [878.0, -0.42, -171.0], label: '丹阳市人民医院 · 急诊创伤急救箱', isVault: false, propType: 'ifak_medkit' },
   { id: 'hide_city_station_hall', world: [1076.26, -0.28, -1371.0], label: '丹阳站候车厅 · 沪宁城际加密终端', isVault: true, propType: 'gold_armor' },
   { id: 'hide_city_xiaodongmen_pier', world: [550.0, -0.58, 137.0], label: '小东门开泰桥河埠头 · 青花暗匣', isVault: false, propType: 'secret_exam' },
+  // --- V8.5 丹阳全城二期（23.07 km²）6 处高价值特色隐秘藏匿点（全图共 40 处 1:1 真实物资！）---
+  { id: 'hide_city_golden_eagle_sky', world: [3021.08, 68.08, 780.23], label: '金鹰天地68m玻璃连廊 · 顶奢磁芯金匣', isVault: true, propType: 'mandel_core' },
+  { id: 'hide_city_golden_eagle_pad', world: [3003.5, 96.16, 780.23], label: '金鹰天地96m停机坪 · 金钟重甲套组', isVault: true, propType: 'gold_armor' },
+  { id: 'hide_city_qiliang_museum', world: [2888.90, 0.72, -415.20], label: '丹阳市博物馆展厅 · 南朝齐梁青花玉盒', isVault: true, propType: 'porcelain_armor' },
+  { id: 'hide_city_canal_barge', world: [1848.0, 0.72, 108.0], label: '京杭大运河千吨货船 · 驾驶舱暗格', isVault: false, propType: 'grenade_case' },
+  { id: 'hide_city_lianhu_heron', world: [-1480.0, 4.66, -880.0], label: '练湖观鹭阁2F · 湿地观测终端', isVault: false, propType: 'retro_crt' },
+  { id: 'hide_city_old_east_shop', world: [586.0, -0.50, 112.0], label: '老东街临河茶社柜台 · 丹阳密卷', isVault: false, propType: 'secret_exam' },
 ];
 
 export function resolveSpotWorldPos(spot) {

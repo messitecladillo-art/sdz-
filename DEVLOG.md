@@ -633,3 +633,32 @@
   - 省丹中南门 1080p 满画质：`drawCalls = 458`、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`overall180 = 77.3 FPS`（`hipfirePan 88.9 FPS` / `walkAcrossTrees 86.2 FPS` / `pipAdsFiring 62.6 FPS` / `p99 20.9ms` / `runJumpLift 1.12m`），手机 `844×390` `overlaps = []`。
   - 丹阳城五张 1080p 视觉图全绿目检：`v80_bijiashan_water_climb_fixed.png`（砚池上岸 `112 FPS / 341 DC`）、`v80_wanshan_pagoda_and_grand_canal.png`（万善大桥望 46.7m 万善塔 `142 FPS / 406 DC`）、`v80_wanshan_7f_sniper_view.png`（万善塔 7F 狙击平座 `177–182 FPS / 124 DC`）、`v80_danyang_station_and_glasses_city.png`（丹阳站幕墙与 CRH 动车 `231–240 FPS / 104 DC`）与 `v80_xiaodongmen_and_danyang_map.png`（三档 `7.86 km²` 舆图零裁边）。
   - 真机浏览器纯键鼠实测 `http://localhost:3000/`：笔架山行走稳守 `站立`（`53 FPS / 237 DC` 零穿模）、砚池落水→`Space` 攀爬上岸恢复 `站立`、`M` 舆图传送万善塔（`57–60 FPS / 100 DC`），**0 控制台/页面报错**。
+
+---
+
+## V8.5 丹阳全城 `23.07 km²` 建筑与街道全颗粒化重构 × 全 12 座精雕地标 × 四级市政街道 × 18 处可步入沿街底商（49/49 QA / 南门 427 DC 85.2 FPS / 丹阳全城 99–194 FPS）
+
+### 1. 全城 `23.07 km²` 坐标拓展、四大水系与 `16m → 4m → 2m` 自适应岸线细分（`CampusCoords.js`, `DanyangCityStreamer.js`, `FullMapUrbanRing.js`）
+- 保持 6 个上游 `v7.5` 校园扇区（`12,299,412` 建筑三角面）SHA-256 零改动，全城可玩范围扩至 `wx ∈ [-2420, 3220], wz ∈ [-1920, 1180]`（`23.07 km²`），新增第四条实测水系 **香草河（`26m` 宽）** 与练湖湖心干燥陆地岛屿 **曲阿观鹭洲（`LIAN_HERON_ISLAND`，在 `isInLianLakeXZ` 中精确排斥）**，同步下挖练湖视觉湖底至 `-4.75m`。
+- 在 `DanyangCityStreamer.js` 实现 **`16m → 4m → 2m` 自适应岸线地表细分**（`tileWaterState` 五点检测），根治窄河道（香草河/简渎河）岸边因 `16m` 量化导致的 `> 2.2m` 地板缺口与干地探水悬挑，确保四大水系任一岸边皆可丝滑撑岸上岸。
+
+### 2. 四级零重叠丹阳市政街道系统（`src/engine/world/DanyangStreetDesigner.js` [NEW]）
+- 按丹阳真实路网层次落地四级道路体系：一级 `32m` 六车道东方路 / `28m` 站前大道（中央 `2.2m` 花岗岩绿化隔离带）、二级 `24m` 四车道主干道（京式白色中央隔离护栏）、三级 `18–20m` 商圈文化大道、四级 `9–12m` 社区支路与老东街江南青石板巷；
+- 精确切割路口与河道区间并修复共线分段道路跨河区间相减缺陷（杜绝简渎河开泰桥与京杭大运河万善大桥下出现幽灵柏油路面），同时断开 `FullMapUrbanRing.js` 原横穿小东门的东外环段；全城配置 **`37` 处四向斑马线停止线路口**、`0.14m` 抬升花岗岩盲道人行道、**`34` 座 L 型悬臂红绿灯龙门架**、**`34` 块双语蓝底丹阳路名牌**（1 DC 图集）、**`10` 座丹阳公交候车亭**、**`420` 盏单双臂市政路灯**、`78` 辆路侧泊车与电信机柜。
+
+### 3. 五套多部件地域建筑语法 × 18 处可步入沿街底商 × 有机分层树冠（`src/engine/world/DanyangBuildingArchitect.js` [NEW], `DanyangCityStreamer.js`, `FullMapUrbanRing.js`）
+- 彻底淘汰 `1×1×1` 方块盒子：`170` 块 `256m×256m` 二级 LOD 分块承载 **`692` 栋复合地域建筑**（江南青瓦坡顶+马头墙、苏南住宅红/青坡顶+凸阳台+空调外机+屋顶太阳能热水器、眼镜城二层裙房+发光中文招牌、东岸 CBD 三层花岗岩裙房+竖挺+机房、工业厂房+装卸雨棚），将裙房/机房与着色坡顶合批为单 `InstancedMesh`（每块省 3 DC），近距 `<= 520m` 激活 LOD0 细件、校内地面层（`alt < 18m`）整组剔除城外遮挡细件并合并外环屋顶与有机行道树，**南门 Draw Calls 反较 V8.0 下降 `-31 DC`（`458 → 427 DC`）**！
+- 沿核心干道布置 **`18` 处可从人行道直步入内的沿街底商**（`3.8m` 无遮挡门洞 + 室内地砖/柜台/货架 + 二三层主体 + 16 款中英文招牌）；以粗干 3 分叉 + 5 簇不规则立体分层树冠（`createOrganicTreeGeos`）全面取代全城圆球棒棒糖树。
+
+### 4. 全 12 座丹阳精雕地标 GLB × 高楼直梯 × 40 处隐秘物资 × 缓存穿透（`scripts/danyang/build_danyang_phase1_glb.py`, `CampusWorld.js`, `CampusCollider.js`, `VehicleSystem.js`, `RealisticLootProps.js`, `main.js`, `public/sw.js`）
+- 升级离线生成器输出 **`public/assets/danyang_phase1_heroes.glb`（`2.26 MB`, `34` 网格, `21,740` 三角面）**：
+  - 既有 6 处细化：万善塔 1F 四向敞开入口+风铃+青铜香炉+临河六角亭+180m 运河青石栏杆；新增 5 座跨河市政桥 + **3 艘可登船 38m 大运河千吨级货船**；开泰桥重构为 **真圆弧空心石拱桥** + **10 栋老东街可穿行骑楼长廊/红灯笼** + 2 艘乌篷船；人民医院 1F 急诊大厅 + 120 救护车 + 屋顶冷却塔；国际眼镜城新增 **双自动扶梯直达 `+5.6m` 2F 光学回廊** + 南广场眼镜雕塑；丹阳站新增候车厅闸机座椅 LED 屏 + **可步入 `+6.6m` 过轨天桥直达 1/2 站台** + 10 座接触网门架 + 6 节受电弓 CRH380A。
+  - 新增 6 处全城新地标：**⑧ 丹阳金鹰天地（`96m/80m` 双塔 + 1–2F 奢尚中庭 + `68m` 云端玻璃连廊 + `96m` 全城最高停机坪与苍穹 VTOL）**、**⑨ 丹阳市博物馆 & 南朝齐梁石刻文化广场（可步入展厅 + 精雕独角麒麟与双角天禄飞翼神兽 + 华表）**、**⑩ 练湖观鹭洲 & 九曲亲水木栈桥（双层曲阿观鹭阁）** 及东岸 CBD/货船/骑楼据点。
+- 抬升 `CampusCollider` / `AtmosphereAndSpace` / `VehicleSystem` 高空碰撞与阴影上限至 `112–115m`；新增 `DANYANG_ELEVATORS`（`[E]` 直达电梯且与天台停机坪直升机/VTOL 登机区物理分离）；新增 6 处 1:1 隐秘物资（全图 **`40` 处**）与 4 台二期车队载具；`M` 键舆图及点击传送同步扩展至 `23.07 km²`（**`46` 处战术据点**）；`public/sw.js` 升级至 `sdzgta-v85-assets` 并为 `danyang_phase1_heroes.glb?v=8.5.0` 注入版本参数，彻底杜绝旧版 Service Worker 缓存旧地标 GLB。
+
+### 5. V8.5 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**49/49 PASS（`6.00s`，0 告警）**（Check 46–49 验证香草河/观鹭洲岸线上岸、四级街道统计 + 实走 6 家沿街底商敞开门洞、全部 12 地标高程与校内 0 LOD0 分块）。
+- **RTX 4060 实机 1080p 回归 + V8.5 六视角实景视觉验收 (`docs/qa_v35_perf_report.json` & `scripts/qa_v85_granular_city_visual.mjs`)**：
+  - 省丹中南门 1080p 满画质：**`drawCalls = 427`（`-31 DC` vs V8.0）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 85.2 FPS`**（`hipfirePan 109.1 FPS` / `walkAcrossTrees 84.2 FPS` / `pipAdsFiring 70.6 FPS` / `p99 21.0ms` / `runJumpLift 1.12m`），大成 2F `405 DC` / 来秀 5F `336 DC` / 西翼 `357 DC`，手机 `844×390` `overlaps = []`。
+  - 丹阳全城 6 张 1080p 视觉图全绿逐张目检：`v85_streetscape_intersection_and_shops.png`（`144 FPS / 306 DC`）、`v85_xiaodongmen_water_street_and_arch_bridge.png`（`141 FPS / 398 DC`，纯净简渎河零重叠）、`v85_grand_canal_barges_and_wanshan_pagoda.png`（`99 FPS / 505 DC`）、`v85_golden_eagle_96m_cbd_and_dongfang_blvd.png`（`128 FPS / 139 DC`）、`v85_qiliang_museum_qilin_and_station.png`（`194 FPS / 258 DC`）与 `v85_glasses_city_2f_atrium_and_23km_map.png`（23.07 km² 舆图与 2F 中庭）。
+  - 持久化浏览器纯键鼠复测 `http://localhost:3000/`：SW 缓存穿透成功加载 `danyang_phase1_heroes.glb?v=8.5.0`，金鹰天地 1F 中庭→`[E]` 直梯→`68m 云端玻璃连廊`→`[E]`→`96m 停机坪（◎ 苍穹 VTOL 12m）`、齐梁博物馆广场（`109 FPS / 201 DC`）、老东街骑楼水巷与开泰石拱桥（`69–98 FPS / 218 DC`，简渎河纯净无跨河柏油）全程 **0 控制台/页面/网络报错**。

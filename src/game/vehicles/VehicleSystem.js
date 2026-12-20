@@ -1722,12 +1722,16 @@ export class VehicleSystem {
     this.spawn('vtol', siteToWorld(192.0, 198.0, 0.15), 0);
     // 4. Space: 田径场北端天梭 SSTO 空天穿梭机
     this.spawn('shuttle', siteToWorld(192.0, 102.0, 0.18), 0);
-    // 5. V8.0 丹阳主城一期（7.86 km²）城市战略车队：万善塔运河快艇+猛士、丹阳站轿跑、国际眼镜城突击车、人民医院58m天台直升机！
+    // 5. V8.0+V8.5 丹阳全城（23.07 km²）战略车队：运河快艇、万善猛士、丹阳站轿跑、眼镜城猛士、医院58m直升机、金鹰96m VTOL、齐梁广场猛士、东方路轿跑与观鹭洲快艇！
     this.spawn('boat', new THREE.Vector3(1836.0, WATER_Y, 48.0), 0.24);      // 万善塔畔京杭大运河武装快艇
     this.spawn('suv', new THREE.Vector3(1661.59, -0.55, 22.0), Math.PI);     // 万善公园牌坊前猛士突击车
     this.spawn('coupe', new THREE.Vector3(1076.26, -0.55, -1315.0), Math.PI * 0.5); // 丹阳站南广场猎影 GT
     this.spawn('suv', new THREE.Vector3(1140.0, -0.55, -1045.0), 0);         // 中国丹阳国际眼镜城车站路猛士
     this.spawn('heli', new THREE.Vector3(878.0, 58.18, -179.42), -Math.PI * 0.5); // 丹阳市人民医院15F天台停机坪直升机
+    this.spawn('vtol', new THREE.Vector3(2999.08, 96.18, 780.23), -Math.PI * 0.5); // 金鹰天地96m云端停机坪苍穹VTOL
+    this.spawn('suv', new THREE.Vector3(2888.90, -0.45, -338.0), Math.PI);   // 丹阳市博物馆齐梁石刻广场猛士
+    this.spawn('coupe', new THREE.Vector3(2856.0, -0.55, 160.0), 0);         // 东方路六车道CBD高速轿跑
+    this.spawn('boat', new THREE.Vector3(-1480.0, WATER_Y, -796.0), Math.PI); // 练湖观鹭洲游艇码头快艇
     this.defaultFleetCount = this.vehicles.length;
   }
 
@@ -2688,7 +2692,7 @@ export class VehicleSystem {
         let nextY = Math.min(SPACE_STATION_Y + 450, v.pos.y + v.vel.y * dt);
         let nextZ = v.pos.z + v.vel.z * dt;
 
-        if (this.collider && Math.min(v.pos.y, nextY) < 70) {
+        if (this.collider && Math.min(v.pos.y, nextY) < 115) {
           const horizMove = Math.hypot(v.vel.x * dt, v.vel.z * dt);
           let airBlocked = false;
           if (horizMove > 1e-4) {

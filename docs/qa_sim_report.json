@@ -1,13 +1,13 @@
 {
   "version": "2.0.0",
-  "passed": 45,
+  "passed": 49,
   "checks": [
     {
-      "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=459431, floors=140687, outerBldgs=85)",
+      "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=504663, floors=180745, outerBldgs=84)",
       "ok": true
     },
     {
-      "name": "All 40 full-map stops (campus + 10 interiors + 6 V7.5 corridors + 4 outer 1.4km + 6 V8.0 Danyang City) spawn cleanly",
+      "name": "All 46 full-map stops (campus + 10 interiors + 6 V7.5 corridors + 4 outer 1.4km + 12 V8.0/V8.5 Danyang City) spawn cleanly",
       "ok": true
     },
     {
@@ -121,7 +121,7 @@
     {
       "name": "V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync",
       "ok": true,
-      "ms": 112.1
+      "ms": 123.5
     },
     {
       "name": "V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur",
@@ -130,7 +130,7 @@
     {
       "name": "V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album",
       "ok": true,
-      "ms": 299.2
+      "ms": 278.3
     },
     {
       "name": "V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish",
@@ -139,27 +139,27 @@
     {
       "name": "V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier",
       "ok": true,
-      "ms": 69.9
+      "ms": 42.3
     },
     {
       "name": "V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8",
       "ok": true,
-      "ms": 42.8
+      "ms": 34.4
     },
     {
       "name": "V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger",
       "ok": true,
-      "ms": 95.3
+      "ms": 79
     },
     {
       "name": "V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash)",
       "ok": true,
-      "ms": 21.2
+      "ms": 35.3
     },
     {
       "name": "V7.5 upstream alignment (danyang-1640-v7, 6 sectors <45MB, 10 reviewPoints + 11 climbViews + 7 multi-floor tours walked 2090 steps)",
       "ok": true,
-      "ms": 85.9
+      "ms": 81.5
     },
     {
       "name": "V7.6 running jump (60/144/240Hz) + 2-phase anti-clip/anti-flash vault + 0/92 static car clip + 3-sphere vehicle hull",
@@ -178,7 +178,7 @@
       "ok": true
     },
     {
-      "name": "V8.0 Danyang City 7.86km² 6 new landmarks, open atriums, 58m hospital helipad & area names",
+      "name": "V8.0/V8.5 Danyang City 12 landmarks, open atriums, 58m hospital helipad & area names",
       "ok": true
     },
     {
@@ -188,7 +188,23 @@
     {
       "name": "V8.0 256m Danyang City chunk streamer culls distant city chunks at South Gate & streams east chunks at Wanshan Pagoda",
       "ok": true
+    },
+    {
+      "name": "V8.5 23.07km² 4-waterway coverage (Xiangcao River + Lian Heron Island dry core) & shore climb-out",
+      "ok": true
+    },
+    {
+      "name": "V8.5 4-tier municipal streetscape (intersections/gantries/road signs/bus shelters) & >=16 unobstructed walk-in street shops",
+      "ok": true
+    },
+    {
+      "name": "V8.5 All 12 granular landmarks: Golden Eagle 96m/68m skybridge, Qi-Liang Museum, Canal 38m barges, Glasses 2F escalators & Station overpass",
+      "ok": true
+    },
+    {
+      "name": "V8.5 2-tier 256m chunk LOD culls all LOD0 architectural detail inside campus & streams LOD0 along Danyang streets",
+      "ok": true
     }
   ],
-  "elapsedSec": 5.56
+  "elapsedSec": 6
 }

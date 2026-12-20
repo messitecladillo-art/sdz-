@@ -11,8 +11,8 @@ import WebSocket from 'ws';
 
 import {
   TACTICAL_STOPS, siteToWorld, WATER_Y, SPACE_START_Y, SPACE_STATION_Y, isInsideOpenZone,
-  POND_BOUNDS, LIAN_LAKE_BOUNDS, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, CANAL_DRAGON_SHRINE,
-  pondBasinBedY, isInWaterXZ, isInGrandCanalXZ, isInJianduRiverXZ, campusAreaName,
+  POND_BOUNDS, LIAN_LAKE_BOUNDS, LIAN_HERON_ISLAND, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, CANAL_DRAGON_SHRINE,
+  pondBasinBedY, isInWaterXZ, isInGrandCanalXZ, isInJianduRiverXZ, isInXiangcaoRiverXZ, isOnLianHeronIsland, campusAreaName,
 } from '../src/engine/CampusCoords.js';
 import { UnderwaterDragonShrine } from '../src/game/world/UnderwaterDragonShrine.js';
 import { DestructibleSceneSystem } from '../src/game/world/DestructibleSceneSystem.js';
@@ -93,8 +93,8 @@ async function run() {
   );
 
   // 2. Verify all 40 full-map tactical stops spawn validly on walkable floors
-  check(`All ${TACTICAL_STOPS.length} full-map stops (campus + 10 interiors + 6 V7.5 corridors + 4 outer 1.4km + 6 V8.0 Danyang City) spawn cleanly`, () => {
-    assert.equal(TACTICAL_STOPS.length, 40, 'Expected 40 full-map stops');
+  check(`All ${TACTICAL_STOPS.length} full-map stops (campus + 10 interiors + 6 V7.5 corridors + 4 outer 1.4km + 12 V8.0/V8.5 Danyang City) spawn cleanly`, () => {
+    assert.equal(TACTICAL_STOPS.length, 46, 'Expected 46 full-map stops');
     for (const s of TACTICAL_STOPS) {
       const w = siteToWorld(s.x, s.y, s.z);
       const p = collider.spawn(w.x, w.z, s.z);
@@ -235,7 +235,7 @@ async function run() {
   check('Delta Force Hazard (烽火地带搜打撤): 34 concealed 1:1 loot props (28 campus/ring + 6 Danyang City), safe-box value & 10s green-smoke extraction', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
     director.configureMode('hazard', 10, 'standard', mockPlayer.pos);
-    assert.equal(director.lootBoxes.length, 34, 'Expected 34 concealed 1:1 Dreamcore loot props (28 + 6 Danyang City)');
+    assert.equal(director.lootBoxes.length, 40, 'Expected 40 concealed 1:1 Dreamcore loot props (28 + 12 Danyang City)');
     assert.equal(director.extractionZones.length, 3, 'Expected 3 green-smoke extraction zones');
     const res = director.takeAllFromBox(director.lootBoxes[0]);
     assert.ok(res.count >= 3 && director.bagValue > 0, `Expected loot gained > 0, got ${director.bagValue}`);
@@ -999,7 +999,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '8.0.0', `Expected server version 8.0.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '8.5.0', `Expected server version 8.5.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1418,7 +1418,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '8.0.0', `Server /api/health must report version 8.0.0 (got ${health52.version})`);
+      assert.equal(health52.version, '8.5.0', `Server /api/health must report version 8.5.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1863,7 +1863,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '8.0.0', `/api/rooms must report version 8.0.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '8.5.0', `/api/rooms must report version 8.5.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1888,7 +1888,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.0'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.5'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2089,7 +2089,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V8.0'), 'index.html must declare SDZGTA V8.0');
+      assert.ok(html57.includes('SDZGTA V8.5'), 'index.html must declare SDZGTA V8.5');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2221,7 +2221,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '8.0.0'"), 'main.js must report version 8.0.0');
+      assert.ok(mainSrc58.includes("version: '8.5.0'"), 'main.js must report version 8.5.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -2713,10 +2713,10 @@ async function run() {
     }
   });
 
-  // 29. Check 43: V8.0 Danyang City Phase 1 (7.86 km²) 6 Hero Landmarks, Interior Atriums & Area Names
-  check('V8.0 Danyang City 7.86km² 6 new landmarks, open atriums, 58m hospital helipad & area names', () => {
+  // 29. Check 43: V8.0/V8.5 Danyang City Hero Landmarks, Interior Atriums & Area Names
+  check('V8.0/V8.5 Danyang City 12 landmarks, open atriums, 58m hospital helipad & area names', () => {
     const cityStops = TACTICAL_STOPS.filter((s) => s.city);
-    assert.equal(cityStops.length, 6, 'Must have 6 Danyang City Phase 1 tactical stops');
+    assert.equal(cityStops.length, 12, 'Must have 12 Danyang City tactical stops (6 Phase 1 + 6 V8.5 Phase 2)');
     const padStop = cityStops.find((s) => s.id === 'city_hospital_pad');
     const padW = siteToWorld(padStop.x, padStop.y, padStop.z);
     const padSpawn = collider.spawn(padW.x, padW.z, padStop.z);
@@ -2796,8 +2796,101 @@ async function run() {
     assert.ok(danyangCity.getActiveChunkCount() >= 2, 'Wanshan Pagoda 7F overlook must stream visible eastern Danyang chunks');
   });
 
+  // 32. Check 46: V8.5 Full 23.07 km² Bounds, Xiangcao River & Lian Lake Heron Island Dry-Land Exclusion + Shore Climb-Out
+  check('V8.5 23.07km² 4-waterway coverage (Xiangcao River + Lian Heron Island dry core) & shore climb-out', () => {
+    assert.equal(isOnLianHeronIsland(LIAN_HERON_ISLAND.cx, LIAN_HERON_ISLAND.cz), true, 'Heron Island center must be dry island core');
+    assert.equal(isInWaterXZ(LIAN_HERON_ISLAND.cx, LIAN_HERON_ISLAND.cz), false, 'Heron Island must be excluded from Lian Lake water');
+    assert.equal(isInXiangcaoRiverXZ(0, -1742), true, 'Xiangcao River channel must register as navigable water');
+    assert.ok(pondBasinBedY(0, -1742) <= -2.6, `Xiangcao River bed must support swimming/diving (got ${pondBasinBedY(0, -1742)})`);
+    // Verify shore climb-out out of Xiangcao River (swimmer inside river near south bank z=-1732.2 facing south +Z -> dry bank!)
+    assert.equal(isInXiangcaoRiverXZ(0, -1732.2), true, 'Xiangcao River swimmer start must be inside river channel');
+    const xcPos = new THREE.Vector3(0, WATER_Y - 0.95, -1732.2);
+    const xcClimb = collider.probeWaterEdgeClimb(xcPos, 0, 1);
+    assert.ok(xcClimb && xcClimb.endY > WATER_Y + 0.25 && !isInWaterXZ(xcClimb.endX, xcClimb.endZ),
+      `Player must climb cleanly out of Xiangcao River onto dry bank (got ${JSON.stringify(xcClimb)})`);
+    // Verify walkable Heron Island ground & nine-turn boardwalk!
+    const islandY = collider.floorAt(LIAN_HERON_ISLAND.cx, LIAN_HERON_ISLAND.cz + 20, 2.0, -1.5, 0, false);
+    assert.ok(islandY !== null && islandY > -0.6, `Lian Lake Heron Island must have solid dry floor (got ${islandY})`);
+    const bwY = collider.floorAt(-1325.0, -854.0, 2.0, -1.0, 0.4, false);
+    assert.ok(bwY !== null && Math.abs(bwY - 0.42) < 0.25, `Lian Lake nine-turn timber boardwalk must be walkable at y≈0.42m (got ${bwY})`);
+  });
+
+  // 33. Check 47: V8.5 Complete 4-Tier Municipal Streetscape + 18 Walk-In Street-Corner Shops (Unobstructed Doorway Walk!)
+  check('V8.5 4-tier municipal streetscape (intersections/gantries/road signs/bus shelters) & >=16 unobstructed walk-in street shops', () => {
+    const ss = danyangCity.streetscape?.stats;
+    assert.ok(ss && ss.intersections >= 18, `Expected >=18 zero-Z-fight zebra intersections (got ${ss?.intersections})`);
+    assert.ok(ss.trafficGantries >= 20, `Expected >=20 L-cantilever traffic light gantries (got ${ss?.trafficGantries})`);
+    assert.ok(ss.roadSigns >= 20, `Expected >=20 bilingual blue Danyang road signs (got ${ss?.roadSigns})`);
+    assert.ok(ss.busShelters >= 10, `Expected >=10 networked Danyang bus shelters (got ${ss?.busShelters})`);
+    assert.ok(ss.streetlamps >= 250, `Expected >=250 municipal streetlamps (got ${ss?.streetlamps})`);
+
+    const shops = danyangCity.walkInShops || [];
+    assert.ok(shops.length >= 16, `Expected >=16 walk-in street-corner shops (got ${shops.length})`);
+    // Walk physically from sidewalk straight through the open 3.8m doorway into 6 different corner shops across Danyang!
+    let walkedIn = 0;
+    for (let si = 0; si < Math.min(6, shops.length); si++) {
+      const sh = shops[si];
+      const p = new THREE.Vector3(sh.entryX, sh.floorY + 0.05, sh.entryZ);
+      const dx = sh.interiorX - sh.entryX;
+      const dz = sh.interiorZ - sh.entryZ;
+      const dist = Math.hypot(dx, dz);
+      const stepN = 28;
+      for (let k = 0; k < stepN; k++) {
+        collider.moveCharacter(p, (dx / dist) * 0.28, (dz / dist) * 0.28, { crouch: false, airborne: false });
+      }
+      const rem = Math.hypot(p.x - sh.interiorX, p.z - sh.interiorZ);
+      assert.ok(rem < 1.25, `Must walk cleanly off sidewalk THROUGH open doorway into ${sh.name} (remaining=${rem.toFixed(2)}m)`);
+      walkedIn++;
+    }
+    assert.equal(walkedIn, 6);
+  });
+
+  // 34. Check 48: V8.5 All 12 Granular Hero Landmarks (Golden Eagle 96m/68m, Qi-Liang Museum, Canal Barges, Glasses 2F, Station Overpass, Kaitai Arch)
+  check('V8.5 All 12 granular landmarks: Golden Eagle 96m/68m skybridge, Qi-Liang Museum, Canal 38m barges, Glasses 2F escalators & Station overpass', () => {
+    // 48a. Golden Eagle Twin Towers: 1F Atrium, 2F Gallery (+5.6m), 68m Cloud Skybridge & 96m Rooftop Helipad!
+    const ge1 = collider.floorAt(3021.08, 770.0, 2.0, -1.5, 0, false);
+    const ge68 = collider.floorAt(3021.08, 780.23, 70.0, 66.0, 68.0, false);
+    const ge96 = collider.floorAt(2999.08, 780.23, 98.0, 94.0, 96.0, false);
+    assert.ok(ge1 !== null && ge1 > -0.6, `Golden Eagle 1F mall atrium must be walkable (got ${ge1})`);
+    assert.ok(ge68 !== null && ge68 > 67.5, `Golden Eagle 68m cloud glass skybridge must be walkable (got ${ge68})`);
+    assert.ok(ge96 !== null && ge96 > 95.5, `Golden Eagle 96m rooftop helipad must be walkable (got ${ge96})`);
+    assert.ok(campusAreaName(2999.08, ge96, 780.23).includes('96m'), 'Area name must announce Golden Eagle 96m helipad');
+
+    // 48b. Qi-Liang Museum Hall & Ceremonial Plaza
+    const qmHall = collider.floorAt(2888.90, -412.0, 3.0, -1.0, 0.7, false);
+    assert.ok(qmHall !== null && qmHall > 0.3, `Danyang Museum 1F exhibition hall must be walkable (got ${qmHall})`);
+    assert.ok(campusAreaName(2888.90, qmHall, -412.0).includes('齐梁'), 'Area name must announce Qi-Liang Museum');
+
+    // 48c. Grand Canal 38m Walkable Cargo Barge Deck (+0.6m above WATER_Y!)
+    const bargeY = collider.floorAt(1848.0, 108.0, 3.5, -0.5, 1.0, false);
+    assert.ok(bargeY !== null && bargeY > 0.4, `Grand Canal 38m cargo barge deck must be boardable & walkable (got ${bargeY})`);
+
+    // 48d. Glasses City 2F Mezzanine (+5.6m) & Danyang Station Overpass (+6.6m -> Platform 1 +1.35m)
+    const gl2 = collider.floorAt(1227.31, -1089.5, 7.0, 4.5, 5.6, false);
+    const stOv = collider.floorAt(1055.26, -1410.0, 8.0, 5.0, 6.6, false);
+    const stP1 = collider.floorAt(1076.26, -1401.0, 3.0, 0.0, 1.35, false);
+    assert.ok(gl2 !== null && Math.abs(gl2 - 5.6) < 0.4, `Glasses City 2F gallery must be walkable at +5.6m (got ${gl2})`);
+    assert.ok(stOv !== null && Math.abs(stOv - 6.6) < 0.4, `Danyang Station passenger overpass must be walkable at +6.6m (got ${stOv})`);
+    assert.ok(stP1 !== null && Math.abs(stP1 - 1.35) < 0.4, `Danyang Station Platform 1 must be walkable at +1.35m (got ${stP1})`);
+  });
+
+  // 35. Check 49: V8.5 Two-Tier 256m Chunk LOD (LOD0 <= 520m Culled at South Gate, Active in Danyang City)
+  check('V8.5 2-tier 256m chunk LOD culls all LOD0 architectural detail inside campus & streams LOD0 along Danyang streets', () => {
+    const camSouth = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 9600);
+    camSouth.position.set(-29, 1.7, 180);
+    camSouth.lookAt(-29, 1.7, 140);
+    danyangCity.update(camSouth);
+    assert.equal(danyangCity.getActiveLod0ChunkCount(), 0, 'South Gate inside campus MUST cull 100% of Danyang LOD0 detail chunks');
+
+    const camCity = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 9600);
+    camCity.position.set(1108, 2.0, -56);
+    camCity.lookAt(1220, 4.0, -66);
+    danyangCity.update(camCity);
+    assert.ok(danyangCity.getActiveLod0ChunkCount() >= 2, `Danyang street view must stream >=2 LOD0 detail chunks (got ${danyangCity.getActiveLod0ChunkCount()})`);
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V8.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V8.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import {
   ORIGIN_X, ORIGIN_Y, WATER_Y, SPACE_STATION_Y, TACTICAL_STOPS,
-  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, CANAL_DRAGON_SHRINE,
-  GRAND_CANAL_POLYLINE, JIUQU_CANAL_POLYLINE, JIANDU_RIVER_POLYLINE,
+  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, LIAN_HERON_ISLAND, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, CANAL_DRAGON_SHRINE,
+  GRAND_CANAL_POLYLINE, JIUQU_CANAL_POLYLINE, JIANDU_RIVER_POLYLINE, XIANGCAO_RIVER_POLYLINE,
   isInsideOpenZone, isInWaterXZ, isInLianLakeXZ, isInGrandCanalXZ,
 } from '../engine/CampusCoords.js';
 import { CampusWorld } from '../engine/CampusWorld.js';
@@ -28,7 +28,7 @@ const isTouchDevice =
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=8.5.0').then((r) => r.update()).catch(() => {});
 }
 
 // =========================================================================
@@ -2918,6 +2918,69 @@ function triggerDriverNanoRepair() {
   return rep;
 }
 
+// V8.5 High-Rise Express Tactical Elevators (丹阳市人民医院 1F⇄58m停机坪 & 金鹰天地 1F→68m云端连廊→96m停机坪→1F)
+const DANYANG_ELEVATORS = [
+  {
+    id: 'hospital_1f_to_58m',
+    label: '乘人民医院急诊直梯登顶 58m 天台停机坪',
+    x: 878.0, y: -0.30, z: -172.0, radius: 14.0, yTol: 5.0,
+    dst: [865.5, 58.18, -179.42],
+    msg: '直梯已直达 丹阳市人民医院 15F · 58m 战术停机坪！',
+  },
+  {
+    id: 'hospital_58m_to_1f',
+    label: '乘直梯返回 人民医院 1F 急诊大厅',
+    x: 865.5, y: 58.15, z: -179.42, radius: 7.0, yTol: 4.5,
+    dst: [878.0, -0.25, -168.0],
+    msg: '直梯已返回 丹阳市人民医院 1F 急诊大厅！',
+  },
+  {
+    id: 'golden_eagle_1f_to_68m',
+    label: '乘金鹰观光高速直梯前往 68m 云端玻璃连廊',
+    x: 3021.08, y: -0.35, z: 766.0, radius: 28.0, yTol: 5.5,
+    dst: [3021.08, 68.18, 780.23],
+    msg: '观光直梯已抵达 金鹰天地 · 68m 云端玻璃连廊！',
+  },
+  {
+    id: 'golden_eagle_68m_to_96m',
+    label: '乘顶层直梯直达 96m 金鹰云端停机坪',
+    x: 3021.08, y: 68.15, z: 780.23, radius: 14.0, yTol: 4.5,
+    dst: [3011.0, 96.18, 780.23],
+    msg: '直梯已直达 金鹰天地 24F · 96m 全城最高云端停机坪！',
+  },
+  {
+    id: 'golden_eagle_96m_to_1f',
+    label: '乘直梯返回 金鹰天地 1F 奢尚商业中庭',
+    x: 3011.0, y: 96.15, z: 780.23, radius: 6.5, yTol: 4.5,
+    dst: [3021.08, -0.30, 768.0],
+    msg: '直梯已返回 金鹰天地 1F 商业中庭！',
+  },
+];
+
+function findNearestDanyangElevator(pos) {
+  if (!pos) return null;
+  for (let i = 0; i < DANYANG_ELEVATORS.length; i++) {
+    const el = DANYANG_ELEVATORS[i];
+    if (Math.abs(pos.y - el.y) <= el.yTol && Math.hypot(pos.x - el.x, pos.z - el.z) <= el.radius) {
+      return el;
+    }
+  }
+  return null;
+}
+
+function useDanyangElevator(el = null) {
+  const target = el || findNearestDanyangElevator(player.pos);
+  if (!target) return { ok: false, reason: 'no_elevator_nearby' };
+  if (player.vehicle) exitVehicle(false);
+  player.pos.set(target.dst[0], target.dst[1], target.dst[2]);
+  player.vel.set(0, 0, 0);
+  player.grounded = true;
+  player.vaultState = null;
+  audio?.playUiClick?.();
+  showNotice(target.msg, 2400);
+  return { ok: true, id: target.id, dst: target.dst };
+}
+
 function triggerInteract(forceManualDrawer = false) {
   if (activeLootBox) {
     const box = activeLootBox;
@@ -2943,10 +3006,16 @@ function triggerInteract(forceManualDrawer = false) {
     showNotice('以彼之道！已将活雷反投掷出！', 1900);
     return;
   }
-  // Priority 0.5 (V7.6): Underwater Dragon King Altar (砚池/练湖水底 · 龙王菜单!)
+  // Priority 0.5 (V7.6+V8.0): Underwater Dragon King Altar (砚池/练湖/大运河水底 · 龙王菜单!)
   const nearShrine = world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8);
   if (nearShrine) {
     openDragonKingModal(nearShrine);
+    return;
+  }
+  // Priority 0.7 (V8.5): High-Rise Danyang Express Elevators (医院 1F⇄58m & 金鹰 1F→68m→96m→1F)
+  const nearElev = findNearestDanyangElevator(player.pos);
+  if (nearElev) {
+    useDanyangElevator(nearElev);
     return;
   }
   // Priority 1: Hazard Operations Dreamcore Supply Case
@@ -3433,26 +3502,31 @@ function drawFullMapCanvas() {
   ctx.fillStyle = '#0d1620';
   ctx.fillRect(0, 0, w, h);
 
-  const span = mapZoomMode === 'city' ? 3600 : mapZoomMode === 'full' ? 1400 : 480; // meters across canvas
+  const span = mapZoomMode === 'city' ? 5800 : mapZoomMode === 'full' ? 1400 : 480; // meters across canvas
   const centerX = mapZoomMode === 'city' ? 420 : 0;
-  const centerZ = mapZoomMode === 'city' ? -280 : 0;
+  const centerZ = mapZoomMode === 'city' ? -360 : 0;
   const toCanvas = (wx, wz) => [(((wx - centerX) + span * 0.5) / span) * w, (((wz - centerZ) + span * 0.5) / span) * h];
 
-  // Outer 1.4km & Danyang City Phase 1 Waterways, Railways & Arterials
+  // Outer 1.4km & Danyang Full 23.07km² Waterways, Railways & 4-Tier Arterials
   if (mapZoomMode === 'full' || mapZoomMode === 'city') {
-    // Lian Lake basin
+    // Lian Lake 0.8km² basin + Heron Ecological Island
     const [lx0, lz0] = toCanvas(LIAN_LAKE_BOUNDS.minX, LIAN_LAKE_BOUNDS.minZ);
     const [lx1, lz1] = toCanvas(LIAN_LAKE_BOUNDS.maxX, LIAN_LAKE_BOUNDS.maxZ);
     ctx.fillStyle = '#184452';
     ctx.fillRect(lx0, lz0, lx1 - lx0, lz1 - lz0);
+    const [ix, iz] = toCanvas(LIAN_HERON_ISLAND.cx, LIAN_HERON_ISLAND.cz);
+    ctx.fillStyle = '#3d6b47';
+    ctx.beginPath();
+    ctx.ellipse(ix, iz, Math.max(4, (LIAN_HERON_ISLAND.rx / span) * w), Math.max(3, (LIAN_HERON_ISLAND.rz / span) * h), 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#7ad4e6';
-    ctx.font = 'bold 11px "Claude Sans", sans-serif';
-    ctx.fillText('练湖湿地', (lx0 + lx1) * 0.5 - 24, (lz0 + lz1) * 0.5);
+    ctx.font = 'bold 10.5px "Claude Sans", sans-serif';
+    ctx.fillText('练湖湿地 · 观鹭洲', Math.max(8, ix - 36), Math.max(16, iz - 10));
 
-    // V8.0 Danyang Canals (京杭大运河 58m + 九曲河 34m + 简渎河 22m)
+    // V8.5 All 4 Danyang Canals (京杭大运河 58m + 九曲河 34m + 简渎河 22m + 香草河 26m)
     const drawWaterPoly = (pts, widthM, col) => {
       ctx.strokeStyle = col;
-      ctx.lineWidth = Math.max(2.5, (widthM / span) * w);
+      ctx.lineWidth = Math.max(2.2, (widthM / span) * w);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -3466,34 +3540,40 @@ function drawFullMapCanvas() {
     drawWaterPoly(GRAND_CANAL_POLYLINE, 58, '#1a5a68');
     drawWaterPoly(JIUQU_CANAL_POLYLINE, 34, '#1d5d6b');
     drawWaterPoly(JIANDU_RIVER_POLYLINE, 22, '#226470');
+    drawWaterPoly(XIANGCAO_RIVER_POLYLINE, 26, '#1f616e');
 
     // High-Speed Railway Corridor (京沪铁路 + 沪宁城际高铁)
     if (mapZoomMode === 'city') {
       ctx.save();
       ctx.strokeStyle = '#9aa8b8';
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 2.8;
       ctx.setLineDash([7, 5]);
-      const [rx0, ry0] = toCanvas(-980, -1412);
-      const [rx1, ry1] = toCanvas(2100, -1412);
+      const [rx0, ry0] = toCanvas(-2100, -1412);
+      const [rx1, ry1] = toCanvas(3150, -1412);
       ctx.beginPath(); ctx.moveTo(rx0, ry0); ctx.lineTo(rx1, ry1); ctx.stroke();
       ctx.restore();
     }
 
-    // Arterial Avenues (Provincial Campus 1.4km Ring + Danyang Phase 1 Arterials!)
-    ctx.strokeStyle = '#394858';
-    ctx.lineWidth = mapZoomMode === 'city' ? 4.2 : 7;
+    // Complete 4-Tier Danyang Municipal Road Network!
+    ctx.strokeStyle = '#3b4b5c';
+    ctx.lineWidth = mapZoomMode === 'city' ? 3.4 : 7;
     const roadSegs = [
-      [-660, 214, 1710, 214], [-660, 440, 660, 440],
+      [-660, 214, 1740, 214], [-660, 440, 660, 440],
       [-660, -256, 660, -256], [-660, -480, 660, -480],
       [248, -630, 248, 630], [485, -610, 485, 610], [-228, -630, -228, 630],
-      // V8.0 Danyang Main City Arterials
-      [248, -66.53, 2110, -66.53],     // 新民中路—新民东路—万善大桥
-      [378, -1520, 378, 960],          // 云阳路南北主轴
-      [1140, -1480, 1140, 220],        // 丹桂路—车站路
-      [378, -1315, 1360, -1315],       // 站前大道
-      [378, -1020, 1280, -1020],       // 眼镜城联络路
-      [1662, -70, 1662, 60],           // 万善公园大道
-      [1965, -500, 1965, 780],         // 运河东岸开发大道
+      // V8.5 Full-City Arterials & 32m Dongfang Trunk Blvd
+      [248, -66.53, 3120, -66.53],     // 新民中路—新民东路—万善大桥
+      [378, -1580, 378, 1020],         // 云阳路南北主轴
+      [1140, -1315, 1140, 940],        // 丹桂路—车站路
+      [-340, -1315, 1460, -1315],      // 站前大道
+      [378, -1020, 1560, -1020],       // 眼镜城大道
+      [1662, -70, 1662, 214],          // 万善路
+      [1965, -1460, 1965, 1040],       // 运河东岸开发大道
+      [2850, -1580, 2850, 1080],       // 丹金路—东方路 (32m 六车道快速轴!)
+      [1965, 742, 3140, 742],          // 金鹰大道
+      [1965, -399.2, 3120, -399.2],    // 齐梁文化大道
+      [-1245, -1615, -1245, 360],      // 练湖大道西线
+      [-2260, -1615, -240, -1615],     // 练湖环湖北路
     ];
     for (const [ax, az, bx, bz] of roadSegs) {
       const [x0, y0] = toCanvas(ax, az);
@@ -3501,35 +3581,45 @@ function drawFullMapCanvas() {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     }
 
-    // Highlight Wanshan Bridge & Kaitai Bridge in warm antique gold
+    // Highlight All 6 River Bridges in warm antique gold
     ctx.strokeStyle = '#e8c474';
-    ctx.lineWidth = mapZoomMode === 'city' ? 5 : 8;
-    for (const [bx0, bz0, bx1, bz1] of [[1730, -66.53, 1896, -66.53], [528.69, 132, 528.69, 172]]) {
+    ctx.lineWidth = mapZoomMode === 'city' ? 4.4 : 8;
+    for (const [bx0, bz0, bx1, bz1] of [
+      [1730, -66.53, 1896, -66.53],
+      [528.69, 132, 528.69, 172],
+      [378, 125, 378, 158],
+      [1965, -578, 1965, -514],
+      [2850, -990, 2850, -930],
+      [-1412, -880, -1245, -880],
+    ]) {
       const [x0, y0] = toCanvas(bx0, bz0);
       const [x1, y1] = toCanvas(bx1, bz1);
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     }
 
-    // Editorial District & Landmark Labels
-    ctx.fillStyle = 'rgba(232,238,242,0.82)';
-    ctx.font = 'bold 10.5px "Claude Sans", sans-serif';
+    // Editorial All-12 Landmark Labels (clamped strictly inside canvas)
+    ctx.fillStyle = 'rgba(232,238,242,0.86)';
+    ctx.font = 'bold 10px "Claude Sans", sans-serif';
     const labels = mapZoomMode === 'city'
       ? [
-          ['省丹中核心', -20, 18],
-          ['小东门 · 开泰桥', 528, 178],
-          ['丹凤公园', 462, -372],
-          ['人民医院 (58m)', 878, -210],
-          ['丹阳站 · 高铁枢纽', 1076, -1425],
-          ['中国丹阳国际眼镜城', 1227, -1045],
-          ['万善塔 (46.7m)', 1661, 118],
-          ['万善大桥 · 大运河', 1812, -98],
-          ['九曲河闸', 2020, -585],
+          ['省丹中核心', -20, 48],
+          ['小东门 · 开泰桥', 528, 228],
+          ['丹凤公园', 462, -390],
+          ['人民医院(58m)', 878, -230],
+          ['丹阳站 · 高铁枢纽', 1076, -1455],
+          ['国际眼镜城', 1227, -1045],
+          ['万善塔(46.7m)', 1661, 148],
+          ['万善大桥', 1812, -110],
+          ['九曲河闸', 2060, -610],
+          ['香草河', -280, -1790],
+          ['齐梁博物馆', 2888, -455],
+          ['金鹰天地(96m)', 3021, 860],
         ]
       : [
           ['新民西路商业街 · 16:40', -20, 268],
           ['北环运河货运堆场', -10, -370],
           ['东环高架停机坪', 365, -20],
-          ['小东门 · 开泰古桥', 528, 148],
+          ['小东门 · 老东街骑楼', 528, 148],
         ];
     for (const [label, wx, wz] of labels) {
       const [x, y] = toCanvas(wx, wz);
@@ -4062,9 +4152,9 @@ function buildMapUI() {
     const rect = fullMapCanvas.getBoundingClientRect();
     const cx = ((e.clientX - rect.left) / rect.width) * fullMapCanvas.width;
     const cy = ((e.clientY - rect.top) / rect.height) * fullMapCanvas.height;
-    const span = mapZoomMode === 'city' ? 3600 : mapZoomMode === 'full' ? 1400 : 480;
+    const span = mapZoomMode === 'city' ? 5800 : mapZoomMode === 'full' ? 1400 : 480;
     const centerX = mapZoomMode === 'city' ? 420 : 0;
-    const centerZ = mapZoomMode === 'city' ? -280 : 0;
+    const centerZ = mapZoomMode === 'city' ? -360 : 0;
     const wx = (cx / fullMapCanvas.width) * span - span * 0.5 + centerX;
     const wz = (cy / fullMapCanvas.height) * span - span * 0.5 + centerZ;
     let bestIdx = -1, bestD = mapZoomMode === 'city' ? 82 : 32;
@@ -5880,9 +5970,10 @@ function updateHUD(stats) {
     }
   }
 
-  // Contextual Interact Prompt (V7.6: Throwback -> Underwater Dragon King Altar -> Concealed Loot -> Vehicle -> Vault!)
+  // Contextual Interact Prompt (V8.5: Throwback -> Dragon King -> High-Rise Elevators -> Concealed Loot -> Vehicle -> Vault!)
   const nearThrowback = (!player.vehicle && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
   const nearShrine = (!player.vehicle && !uiPaused) ? world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8) : null;
+  const nearElev = (!player.vehicle && !uiPaused) ? findNearestDanyangElevator(player.pos) : null;
   const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
   const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
   const promptEl = $('interactPrompt');
@@ -5895,6 +5986,10 @@ function updateHUD(stats) {
     setCachedText('interactPrompt', `按 E 谒见水底「龙王」（${nearShrine.label}）`);
     promptEl.hidden = false;
     promptEl.style.opacity = '1';
+  } else if (nearElev) {
+    setCachedText('interactPrompt', `按 E ${nearElev.label}`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = adsFade.toFixed(2);
   } else if (nearLoot && !activeLootBox && !uiPaused) {
     setCachedText('interactPrompt', `按 E 搜索：${nearLoot.label}`);
     promptEl.hidden = false;
@@ -6718,14 +6813,18 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V8.0)
+  // Expose deterministic QA & visual inspection API (SDZGTA V8.5)
   window.__SDZGTA__ = {
-    version: '8.0.0',
+    version: '8.5.0',
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
+    useDanyangElevator: () => useDanyangElevator(),
     getDanyangSummary: () => ({
       chunks: world.danyangCity?.chunks?.length || 0,
       activeChunks: world.danyangCity?.getActiveChunkCount?.() || 0,
+      activeLod0Chunks: world.danyangCity?.getActiveLod0ChunkCount?.() || 0,
       districtBuildings: world.danyangCity?.buildingCount || 0,
+      walkInShops: world.danyangCity?.walkInShops?.length || 0,
+      streetStats: world.danyangCity?.streetscape?.stats || null,
       heroesLoaded: Boolean(world.danyangHeroes),
       stopsTotal: TACTICAL_STOPS.length,
     }),
@@ -7131,7 +7230,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '8.0.0',
+      version: '8.5.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7422,7 +7521,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '8.0.0',
+      version: '8.5.0',
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

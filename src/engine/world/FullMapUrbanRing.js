@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WATER_Y, LIAN_LAKE_BOUNDS, isInDanyangCanalXZ, isInLianLakeXZ } from '../CampusCoords.js';
+import { createOrganicTreeGeos } from './DanyangBuildingArchitect.js';
 
 function makeUrbanTexture(kind) {
   if (typeof document === 'undefined') {
@@ -181,8 +182,9 @@ export function buildFullMapUrbanRing(clockUniform) {
     [0, -480, 1260, 22, -0.62, roadMatEW],
     // 东环 · 东环高架地面主道
     [248, 0, 24, 1260, -0.58, roadMatNS],
-    // 东外环 · 高速联络线
-    [485, 0, 22, 1220, -0.62, roadMatNS],
+    // 东外环 · 高速联络线（在简渎河与小东门历史水街南北两侧断开，杜绝横切河道！）
+    [485, -258, 22, 704, -0.62, roadMatNS],
+    [485, 408, 22, 404, -0.62, roadMatNS],
     // 西环 · 练湖滨湖大道（校园西侧与练湖东岸之间）
     [-228, 0, 20, 1260, -0.58, roadMatNS],
     // 南门直连两级缓坡桥接 (从南门外 +0.08m 经 -0.22m / -0.50m 无缝平顺衔接至新民西路 -0.58m!)
@@ -260,7 +262,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     new THREE.MeshStandardMaterial({ color: 0x1b2c2a, roughness: 0.98 })
   );
   lakeBed.rotation.x = -Math.PI / 2;
-  lakeBed.position.set(lcx, -2.6, lcz);
+  lakeBed.position.set(lcx, -4.75, lcz);
   root.add(lakeBed);
 
   // Animated Lian Lake water shader (mirrors sky/sunset glow + ripples, 1 Draw Call!)
@@ -412,9 +414,10 @@ export function buildFullMapUrbanRing(clockUniform) {
     root.add(mesh);
   }
 
-  // 6. Outer Danyang Urban Skyline Blocks (InstancedMesh -> 1 Draw Call for 96 real-scale mid-rise buildings!)
+  // 6. Outer Danyang Urban Skyline Blocks (V8.5 Compound Podium + Rooftop Superstructure + Articulated Massing!)
   const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
   const bldgMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.85, metalness: 0.06 });
+  const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0x4b5258, roughness: 0.78, metalness: 0.08 });
   const bldgList = [];
   let seed = 20261640;
   const rnd = () => {
@@ -444,10 +447,10 @@ export function buildFullMapUrbanRing(clockUniform) {
         if (x > -210 && x < 210 && zz < -280 && zz > -465) continue;
         // Keep clear of Lian Lake
         if (x < -235 && zz > -340 && zz < 365) continue;
-        // V8.0: Keep clear of Xiaodongmen Historic Plaza, Kaitai Bridge, Jiandu River, Danfeng Park & Yunyang Rd / Xinmin Mid Rd
-        if (Math.hypot(x - 528.69, zz - 138.0) < 105) continue;
-        if (Math.hypot(x - 462.6, zz - -354.85) < 88) continue;
-        if (Math.abs(x - 378) < 34 || Math.abs(zz - -66.53) < 34) continue;
+        // V8.0+V8.5: Keep clear of Xiaodongmen Historic Plaza, Kaitai Bridge, Jiandu River, Danfeng Park, Old East Street & Yunyang Rd / Xinmin Mid Rd
+        if (Math.hypot(x - 528.69, zz - 146.0) < 122) continue;
+        if (Math.hypot(x - 462.6, zz - -354.85) < 92) continue;
+        if (Math.abs(x - 378) < 38 || Math.abs(zz - -66.53) < 38) continue;
         if (isInDanyangCanalXZ(x, zz)) continue;
         const w = 24 + rnd() * 22;
         const d = 16 + rnd() * 16;
@@ -462,7 +465,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     }
   }
 
-  // SDZGTA V3.8: Split outer urban skyline into 4 frustum-cullable quadrants (NE/NW/SE/SW) with exact bounding spheres!
+  // SDZGTA V3.8+V8.5: Split outer urban skyline into 4 frustum-cullable quadrants + single merged roof parapet/penthouse InstancedMesh (1 DC!)
   const bldgQuadrants = new Map([['NE', []], ['NW', []], ['SE', []], ['SW', []]]);
   for (const b of bldgList) {
     const qk = (b.z < 0 ? 'N' : 'S') + (b.x >= 0 ? 'E' : 'W');
@@ -472,7 +475,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     if (!list.length) continue;
     const qInst = new THREE.InstancedMesh(bldgGeo, bldgMat, list.length);
     qInst.name = `urban_bldgs_${qk}`;
-    qInst.castShadow = false; // Distant city blocks keep 0 shadow-pass overhead!
+    qInst.castShadow = false;
     qInst.receiveShadow = true;
     list.forEach((b, idx) => {
       _p.set(b.x, b.h * 0.5 - 0.78, b.z);
@@ -487,6 +490,75 @@ export function buildFullMapUrbanRing(clockUniform) {
     qInst.computeBoundingBox();
     qInst.computeBoundingSphere();
     root.add(qInst);
+  }
+  if (bldgList.length) {
+    const allCapInst = new THREE.InstancedMesh(bldgGeo, roofTrimMat, bldgList.length * 2);
+    allCapInst.name = 'urban_roofs_all';
+    allCapInst.castShadow = false;
+    allCapInst.receiveShadow = true;
+    bldgList.forEach((b, idx) => {
+      _q.identity();
+      _p.set(b.x, b.h - 0.48, b.z);
+      _s.set(b.w + 0.7, 0.65, b.d + 0.7);
+      _m.compose(_p, _q, _s);
+      allCapInst.setMatrixAt(idx * 2, _m);
+
+      _p.set(b.x + b.w * 0.14, b.h + 1.05, b.z - b.d * 0.1);
+      _s.set(Math.min(6.4, b.w * 0.28), 2.5, Math.min(5.2, b.d * 0.30));
+      _m.compose(_p, _q, _s);
+      allCapInst.setMatrixAt(idx * 2 + 1, _m);
+    });
+    allCapInst.instanceMatrix.needsUpdate = true;
+    allCapInst.computeBoundingBox();
+    allCapInst.computeBoundingSphere();
+    root.add(allCapInst);
+  }
+
+  // 6b. Multi-Lobe Organic Boulevard Camphor Trees along Xinmin West Rd (single vertex-colored merged InstancedMesh = 1 DC!)
+  const ringTrees = [];
+  for (let x = -380; x <= 440; x += 36) {
+    if (Math.abs(x + 26) < 28) continue; // Keep South Gate entrance wide open
+    ringTrees.push([x, 229.5], [x, 198.5]);
+  }
+  if (ringTrees.length) {
+    const { trunkGeo, canopyGeo } = createOrganicTreeGeos();
+    const paintGeo = (g, hex) => {
+      if (g.attributes.uv) g.deleteAttribute('uv');
+      const cnt = g.attributes.position.count;
+      const arr = new Float32Array(cnt * 3);
+      _c.setHex(hex);
+      for (let i = 0; i < cnt; i++) {
+        arr[i * 3] = _c.r;
+        arr[i * 3 + 1] = _c.g;
+        arr[i * 3 + 2] = _c.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return g;
+    };
+    const mergedTreeGeo = mergeGeometries([paintGeo(trunkGeo, 0x584838), paintGeo(canopyGeo, 0x4c6a40)], false);
+    trunkGeo.dispose();
+    canopyGeo.dispose();
+    if (mergedTreeGeo) {
+      const treeInst = new THREE.InstancedMesh(
+        mergedTreeGeo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 }),
+        ringTrees.length
+      );
+      treeInst.name = 'urban_ring_organic_trees';
+      treeInst.castShadow = false;
+      treeInst.receiveShadow = true;
+      ringTrees.forEach(([tx, tz], idx) => {
+        _p.set(tx, -0.58, tz);
+        _q.setFromAxisAngle(_up, idx * 1.13);
+        _s.setScalar(0.86 + (idx % 3) * 0.10);
+        _m.compose(_p, _q, _s);
+        treeInst.setMatrixAt(idx, _m);
+      });
+      treeInst.instanceMatrix.needsUpdate = true;
+      treeInst.computeBoundingBox();
+      treeInst.computeBoundingSphere();
+      root.add(treeInst);
+    }
   }
 
   // 7. Streetlamps along Xinmin West Rd & North Ring (InstancedMesh -> 2 Draw Calls!)

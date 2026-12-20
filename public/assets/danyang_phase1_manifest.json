@@ -1,18 +1,20 @@
 {
-  "version": "8.0.0",
+  "version": "8.5.0",
   "file": "danyang_phase1_heroes.glb",
-  "sizeBytes": 1210576,
-  "sha256": "dfe8ae190f6754d37926cbdfabba2ed39d80a0d391df63fb9bfa2fa21e6f2b50",
-  "meshes": 23,
-  "triangles": 11068,
+  "bytes": 2370220,
+  "sha256": "9dee3023232f3798d8fbecf3c99b73abd7517d0789c0675feb983ca44304df1b",
+  "meshCount": 34,
+  "totalTris": 21740,
   "landmarks": [
-    "wanshan_pagoda_7f_climbable",
-    "wanshan_bridge_dual_layer",
-    "xiaodongmen_kaitai_bridge",
-    "danyang_hospital_15f_helipad",
-    "danyang_glasses_city_atrium",
-    "danyang_station_crh_hub",
-    "danfeng_park_pavilion",
-    "jiuqu_canal_sluice"
+    "万善塔(46.7m 7F可登顶 + 望河亭 + 180m运河栏杆)",
+    "万善大桥(水陆双层 + 4座市政跨河桥 + 3艘38m可登船大运河货船)",
+    "小东门历史水街 · 明万历开泰真圆弧石拱桥 · 老东街骑楼长廊 & 乌篷船",
+    "丹阳市人民医院(15F + 1F急诊大厅 + 120救护车 + 58m天台停机坪)",
+    "中国丹阳国际眼镜城(6F弧幕 + 1-2F双扶梯光学中庭 + 眼镜广场雕塑)",
+    "丹阳站高铁综合枢纽(波浪钢屋盖 + 过轨天桥直达1/2站台 + 接触网 + 6编组CRH380A)",
+    "丹凤公园九曲水榭 & 九曲河水利船闸控制楼",
+    "丹阳金鹰天地商业综合体(96m/80m双塔 + 68m可步行玻璃连廊 + 96m停机坪)",
+    "丹阳市博物馆 & 南朝齐梁独角麒麟/双角天禄石刻文化广场",
+    "练湖生态湿地观鹭洲 & 九曲木栈桥 + 双层曲阿观鹭阁"
   ]
 }
