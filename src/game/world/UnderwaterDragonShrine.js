@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, WATER_Y } from '../../engine/CampusCoords.js';
+import { POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, CANAL_DRAGON_SHRINE, WATER_Y } from '../../engine/CampusCoords.js';
 
 const _bM4 = new THREE.Matrix4();
 const _bPos = new THREE.Vector3();
@@ -101,6 +101,13 @@ export class UnderwaterDragonShrine {
         subtitle: '千年练湖古脉 · 执掌水脉潜渡',
         pos: new THREE.Vector3(LIAN_DRAGON_SHRINE.x, LIAN_DRAGON_SHRINE.y, LIAN_DRAGON_SHRINE.z),
         radius: 6.2,
+      },
+      {
+        id: 'canal_dragon_king',
+        label: '京杭大运河 · 镇水龙王行宫',
+        subtitle: '万善塔畔千年古运河深渊 · 镇水行宫',
+        pos: new THREE.Vector3(CANAL_DRAGON_SHRINE.x, CANAL_DRAGON_SHRINE.y, CANAL_DRAGON_SHRINE.z),
+        radius: 6.8,
       },
     ];
 
@@ -204,7 +211,7 @@ export class UnderwaterDragonShrine {
       });
     }
 
-    // Shared rising bubble InstancedMesh (44 bubbles across both shrines = 1 single Draw Call)
+    // Shared rising bubble InstancedMesh (54 bubbles across all 3 shrines = 1 single Draw Call)
     const bubbleGeo = new THREE.IcosahedronGeometry(0.065, 1);
     const bubbleMat = new THREE.MeshBasicMaterial({
       color: 0xc2fff8,
@@ -213,10 +220,10 @@ export class UnderwaterDragonShrine {
       depthWrite: false,
     });
     this.bubbles = [];
-    this.bubbleInst = new THREE.InstancedMesh(bubbleGeo, bubbleMat, 44);
+    this.bubbleInst = new THREE.InstancedMesh(bubbleGeo, bubbleMat, 54);
     this.bubbleInst.frustumCulled = false;
-    for (let i = 0; i < 44; i++) {
-      const shrineIdx = i < 28 ? 0 : 1;
+    for (let i = 0; i < 54; i++) {
+      const shrineIdx = i < 22 ? 0 : i < 38 ? 1 : 2;
       const sh = this.shrines[shrineIdx];
       this.bubbles.push({
         shrineIdx,

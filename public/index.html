@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V7.6 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V8.0 · 省丹中×丹阳主城 7.86km² 阈限梦核开放世界演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -1180,12 +1180,12 @@
 
   <!-- ZONE 1: Splash Boot Screen (Claude Archival Light-Table + Campus Crest + Calligraphic Emblem) -->
   <div id="splash">
-    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V7.6</div>
+    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V8.0 · DANYANG CITY 7.86 KM²</div>
     <img class="splash-crest" id="splashCrestArt" src="/assets/ui/ui_campus_crest.webp" alt="" />
     <img class="splash-emblem" src="/assets/ui/ui_title_emblem.webp" alt="省丹中 · 16:40" />
     <div class="splash-sub">
-      全图无重面无断梯建筑修复 · 100% CS 键位与 B 键非卡片武备库 · 精雕镂空座舱六大载具与多人/AI 同乘射击<br/>
-      零损画质高帧渲染 · 1:1 实枪与真画中画 PiP 双倍镜 · 1.4 km 丹阳全图 · 零真人伤害
+      丹阳主城一期 7.86km² 无缝开放世界：明代万善塔7F登顶 · 京杭大运河万善大桥立体通航 · 丹阳站高铁 · 国际眼镜城 · 人民医院天台停机坪 · 小东门开泰古桥<br/>
+      笔架山零穿模与全水域丝滑上岸 · 1:1 实枪与真画中画 PiP 双倍镜 · 100% 保留省丹中 V7.5 全校精模 · 零真人伤害
     </div>
     <div class="progress-wrap"><div class="progress-fill" id="splashBar"></div></div>
     <div id="splashMsg">正在展卷省丹中 16:40 全图数字孪生、44 骨骼角色与 1:1 枪械库…</div>
@@ -1460,9 +1460,10 @@
   <div class="modal-backdrop" id="mapModal" hidden>
     <div class="modal-panel">
       <div class="modal-head">
-        <h2>省丹中全图 1.4 km 阈限测绘舆图（左键空降 · 右键设 3D 导航点与 AI 代驾）</h2>
+        <h2>省丹中×丹阳主城 7.86 km² 阈限测绘舆图（左键空降 · 右键设 3D 导航点与 AI 代驾）</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="hud-btn active" id="btnMapZoomFull">全图 1.4km</button>
+          <button type="button" class="hud-btn active" id="btnMapZoomCity">丹阳主城 8km²</button>
+          <button type="button" class="hud-btn" id="btnMapZoomFull">外环 1.4km</button>
           <button type="button" class="hud-btn" id="btnMapZoomCampus">校园核心</button>
           <button type="button" class="hud-btn" id="btnMapNavMode" title="开启后左键点击地图或站点直接设为 AI 代驾导航终点">点图：设导航</button>
           <button type="button" class="hud-btn active" id="btnMapAutopilot" title="AI 队友接管主驾自动驶向导航点 · 你坐重机枪/加特林开火">AI 代驾去终点</button>
@@ -1479,7 +1480,7 @@
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;min-height:0;">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="hud-btn active" id="btnMapTabStops">34 战术据点</button>
+            <button type="button" class="hud-btn active" id="btnMapTabStops">40 战术据点</button>
             <button type="button" class="hud-btn" id="btnMapTabV75" title="快捷键 Alt+K · 检索 v7.5 逐层连廊 140 路线与 167 核验机位">v7.5 逐层连廊 · 328 机位</button>
           </div>
           <input id="v75RouteSearch" type="search" hidden placeholder="检索 跨院廊 / 五层玻璃廊 / 北梯 / 食堂侧 / 游泳馆 / 报告厅..." style="width:100%;padding:5px 8px;border:none;border-bottom:1.5px solid rgba(31,27,23,0.45);background:rgba(246,238,223,0.72);color:#1f1b17;font-family:var(--claude-serif);font-size:12px;outline:none;" />
@@ -1500,7 +1501,8 @@
         <button type="button" class="card-btn" data-spawn-veh="suv"><strong>[陆 · 4 座] 猛士 CTV 4×4 突击车</strong><small>F4 车顶 12.7mm 重机枪站 · AI 自动登车代驾</small></button>
         <button type="button" class="card-btn" data-spawn-veh="coupe"><strong>[陆 · 2 座] 猎影 GT 高速轿跑</strong><small>无框跑车全景风挡 · 150 km/h 环线双人代驾狂飙</small></button>
         <button type="button" class="card-btn" data-spawn-veh="boat"><strong>[水 · 4 座] 蛟龙 RIB 砚池快艇</strong><small>F4 舰艉双联 12.7mm 重机枪 · 碧波尾流</small></button>
-        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水 · 4 座] 练湖高速战术快艇</strong><small>直达 680m 练湖水域 · F4 舰艉双联重机枪</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat_lake"><strong>[水 · 4 座] 练湖高速战术快艇</strong><small>直达 1km 练湖湿地水域 · F4 舰艉双联重机枪</small></button>
+        <button type="button" class="card-btn" data-spawn-veh="boat_canal"><strong>[水 · 4 座] 京杭大运河武装快艇</strong><small>直达万善塔运河码头 · 穿行万善大桥桥洞与九曲河闸</small></button>
         <button type="button" class="card-btn" data-spawn-veh="heli"><strong>[空 · 4 座] 蜂鸟 MH-6 直升机</strong><small>F3/F4 左右舷 M134 六管加特林 · 1800 RPM</small></button>
         <button type="button" class="card-btn" data-spawn-veh="vtol"><strong>[空 · 2 座] 苍穹 VTOL 倾转战机</strong><small>F2 25mm 苍穹高爆遥控链炮 · 1.4 km 空域压制</small></button>
         <button type="button" class="card-btn" data-spawn-veh="shuttle"><strong>[天 · 4 座] 天梭 SSTO 空天穿梭机</strong><small>F4 30mm 轨道电磁脉冲炮塔 · 4 人飞抵空间站</small></button>
@@ -1514,7 +1516,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V7.6 演训总卷与终端配置</h2>
+        <h2>省丹中×丹阳主城 · SDZGTA V8.0 演训总卷与终端配置</h2>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn" id="btnOpenGuideFromLobby">交互流程图 N</button>
           <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>

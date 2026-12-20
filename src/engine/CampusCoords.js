@@ -12,7 +12,17 @@ export const WATER_Y = -1.194;
 export const ORBIT_START_Y = 420;
 export const SPACE_START_Y = 1450;
 export const SPACE_STATION_Y = 2100;
-export const FULLMAP_LIMIT = 680; // 1.36 km x 1.36 km playable urban & lakeside arena
+export const FULLMAP_LIMIT = 2200; // V8.0 Danyang City Phase 1 (~7.86+ km² playable open world)
+export const DANYANG_BOUNDS = {
+  minX: -1280,
+  maxX: 2120,
+  minZ: -1620,
+  maxZ: 1060,
+};
+
+export function isInsideDanyangBounds(wx, wz) {
+  return wx >= DANYANG_BOUNDS.minX && wx <= DANYANG_BOUNDS.maxX && wz >= DANYANG_BOUNDS.minZ && wz <= DANYANG_BOUNDS.maxZ;
+}
 
 export function siteToWorld(sx, sy, sz = 0, out = new THREE.Vector3()) {
   return out.set(sx - ORIGIN_X, sz, sy - ORIGIN_Y);
@@ -31,17 +41,45 @@ export const POND_BOUNDS = {
   bedY: -4.35,
 };
 
-/** 校园西侧 练湖 (Lian Lake) 广阔开放水域（支持高速快艇航行、潜渊探索与水上交火） */
+/** 校园西侧 练湖生态湿地 (Lian Lake) 广阔开放水域（保持东岸 -252m 与现有码头/龙王分坛完全不变，西扩衔接丹阳主城一期） */
 export const LIAN_LAKE_BOUNDS = {
-  minX: -645,
+  minX: -1220,
   maxX: -252,
-  minZ: -335,
-  maxZ: 355,
+  minZ: -820,
+  maxZ: 365,
   waterY: WATER_Y,
   bedY: -4.60,
 };
 
-/** V7.6 砚池水底龙王玄玉坛 & 练湖深水龙渊分坛（3D 潜水交互与古水脉暗河双向潜渡锚点） */
+/** V8.0 京杭大运河（丹阳城区段 · 58m宽可通航深水航道）、九曲河（34m宽）、简渎河（22m宽老城水巷）实测折线 */
+export const GRAND_CANAL_POLYLINE = [
+  [1260, -1620],
+  [1560, -820],
+  [1812.65, -66.53],
+  [1985, 620],
+  [2100, 1060],
+];
+export const GRAND_CANAL_HALF_W = 29.0;
+export const GRAND_CANAL_BED_Y = -4.55;
+
+export const JIUQU_CANAL_POLYLINE = [
+  [1695, -520],
+  [2058.11, -554.45],
+  [2140, -565],
+];
+export const JIUQU_CANAL_HALF_W = 17.0;
+export const JIUQU_CANAL_BED_Y = -3.65;
+
+export const JIANDU_RIVER_POLYLINE = [
+  [265, 133],
+  [528.69, 152],
+  [1120, 320],
+  [1915, 360],
+];
+export const JIANDU_RIVER_HALF_W = 11.0;
+export const JIANDU_RIVER_BED_Y = -2.85;
+
+/** V7.6+V8.0 三座水底龙王水府锚点（砚池玄玉坛 ↔ 练湖龙渊分坛 ↔ 京杭大运河镇水龙王行宫） */
 export const POND_DRAGON_SHRINE = {
   name: '砚池水底 · 龙王玄玉坛',
   x: 93.5 - ORIGIN_X,
@@ -60,19 +98,77 @@ export const LIAN_DRAGON_SHRINE = {
   siteY: 20.0 + ORIGIN_Y,
 };
 
+export const CANAL_DRAGON_SHRINE = {
+  name: '京杭大运河 · 镇水龙王行宫',
+  x: 1838.0,
+  y: -4.50,
+  z: 38.0,
+  siteX: 1838.0 + ORIGIN_X,
+  siteY: 38.0 + ORIGIN_Y,
+};
+
+export function distToPolylineXZ(wx, wz, pts) {
+  let minD2 = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1];
+    const bx = pts[i + 1][0], bz = pts[i + 1][1];
+    const dx = bx - ax, dz = bz - az;
+    const len2 = dx * dx + dz * dz;
+    let t = len2 > 1e-6 ? ((wx - ax) * dx + (wz - az) * dz) / len2 : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const px = ax + dx * t - wx;
+    const pz = az + dz * t - wz;
+    const d2 = px * px + pz * pz;
+    if (d2 < minD2) minD2 = d2;
+  }
+  return Math.sqrt(minD2);
+}
+
+/** V8.0 P0 修复：精确排除笔架山山体核心（siteX∈[32.5,98.5], siteY∈[255.5,297.5]），杜绝在笔架山陆地上被误判为水盆而穿模掉入水底！ */
+export function isOnBijiashanHillCore(wx, wz) {
+  const sx = wx + ORIGIN_X;
+  const sy = wz + ORIGIN_Y;
+  // Elliptical dry-land hill core matching upstream Bijiashan peninsula + summit pavilion footprint
+  const nx = (sx - 65.5) / 33.5;
+  const ny = (sy - 276.5) / 21.5;
+  return nx * nx + ny * ny <= 1.0;
+}
+
 export function isInPondXZ(wx, wz) {
-  return wx >= POND_BOUNDS.minX && wx <= POND_BOUNDS.maxX && wz >= POND_BOUNDS.minZ && wz <= POND_BOUNDS.maxZ;
+  if (wx < POND_BOUNDS.minX || wx > POND_BOUNDS.maxX || wz < POND_BOUNDS.minZ || wz > POND_BOUNDS.maxZ) return false;
+  if (isOnBijiashanHillCore(wx, wz)) return false;
+  return true;
 }
 
 export function isInLianLakeXZ(wx, wz) {
   return wx >= LIAN_LAKE_BOUNDS.minX && wx <= LIAN_LAKE_BOUNDS.maxX && wz >= LIAN_LAKE_BOUNDS.minZ && wz <= LIAN_LAKE_BOUNDS.maxZ;
 }
 
-export function isInWaterXZ(wx, wz) {
-  return isInPondXZ(wx, wz) || isInLianLakeXZ(wx, wz);
+export function isInGrandCanalXZ(wx, wz) {
+  if (wx < 1200 || wx > 2160 || wz < -1640 || wz > 1080) return false;
+  return distToPolylineXZ(wx, wz, GRAND_CANAL_POLYLINE) <= GRAND_CANAL_HALF_W;
 }
 
-/** 平滑碗状自然水盆底高程（岸边浅滩涉水过渡 -> 池心/湖心 3.15m~3.4m 自由深潜区） */
+export function isInJiuquCanalXZ(wx, wz) {
+  if (wx < 1660 || wx > 2160 || wz < -610 || wz > -480) return false;
+  return distToPolylineXZ(wx, wz, JIUQU_CANAL_POLYLINE) <= JIUQU_CANAL_HALF_W;
+}
+
+export function isInJianduRiverXZ(wx, wz) {
+  if (wx < 245 || wx > 1940 || wz < 110 || wz > 390) return false;
+  return distToPolylineXZ(wx, wz, JIANDU_RIVER_POLYLINE) <= JIANDU_RIVER_HALF_W;
+}
+
+export function isInDanyangCanalXZ(wx, wz) {
+  return isInGrandCanalXZ(wx, wz) || isInJiuquCanalXZ(wx, wz) || isInJianduRiverXZ(wx, wz);
+}
+
+export function isInWaterXZ(wx, wz) {
+  return isInPondXZ(wx, wz) || isInLianLakeXZ(wx, wz) || isInDanyangCanalXZ(wx, wz);
+}
+
+/** 平滑碗状自然水盆底高程（覆盖砚池、练湖、京杭大运河、九曲河、简渎河，岸边浅滩涉水过渡 -> 河心深潜区） */
 export function pondBasinBedY(wx, wz) {
   if (isInPondXZ(wx, wz)) {
     const edgeDist = Math.min(
@@ -95,6 +191,27 @@ export function pondBasinBedY(wx, wz) {
     const t = Math.max(0, Math.min(1, edgeDist / 8.0));
     const smooth = t * t * (3 - 2 * t);
     return -1.65 + (LIAN_LAKE_BOUNDS.bedY - (-1.65)) * smooth;
+  }
+  if (isInGrandCanalXZ(wx, wz)) {
+    const dCenter = distToPolylineXZ(wx, wz, GRAND_CANAL_POLYLINE);
+    const edgeDist = Math.max(0, GRAND_CANAL_HALF_W - dCenter);
+    const t = Math.max(0, Math.min(1, edgeDist / 7.5));
+    const smooth = t * t * (3 - 2 * t);
+    return -1.62 + (GRAND_CANAL_BED_Y - (-1.62)) * smooth;
+  }
+  if (isInJiuquCanalXZ(wx, wz)) {
+    const dCenter = distToPolylineXZ(wx, wz, JIUQU_CANAL_POLYLINE);
+    const edgeDist = Math.max(0, JIUQU_CANAL_HALF_W - dCenter);
+    const t = Math.max(0, Math.min(1, edgeDist / 6.0));
+    const smooth = t * t * (3 - 2 * t);
+    return -1.58 + (JIUQU_CANAL_BED_Y - (-1.58)) * smooth;
+  }
+  if (isInJianduRiverXZ(wx, wz)) {
+    const dCenter = distToPolylineXZ(wx, wz, JIANDU_RIVER_POLYLINE);
+    const edgeDist = Math.max(0, JIANDU_RIVER_HALF_W - dCenter);
+    const t = Math.max(0, Math.min(1, edgeDist / 4.0));
+    const smooth = t * t * (3 - 2 * t);
+    return -1.52 + (JIANDU_RIVER_BED_Y - (-1.52)) * smooth;
   }
   return -0.78;
 }
@@ -125,6 +242,11 @@ export const OPEN_INTERIOR_ZONES = [
   { name: '校史陈列室', minX: 46.0 - ORIGIN_X, maxX: 70.0 - ORIGIN_X, minZ: 146.0 - ORIGIN_Y, maxZ: 166.0 - ORIGIN_Y, minY: -0.3, maxY: 8.0 },
   { name: '南门值班室', minX: 109.0 - ORIGIN_X, maxX: 135.0 - ORIGIN_X, minZ: 365.0 - ORIGIN_Y, maxZ: 378.0 - ORIGIN_Y, minY: -0.3, maxY: 6.5 },
   { name: '后勤地下车库', minX: 177.0 - ORIGIN_X, maxX: 224.5 - ORIGIN_X, minZ: 274.0 - ORIGIN_Y, maxZ: 303.0 - ORIGIN_Y, minY: -3.6, maxY: 1.8 },
+  // 12. V8.0 丹阳主城开放室内地标（万善塔7层内梯、丹阳站候车厅、国际眼镜城中庭、人民医院急诊大厅）
+  { name: '万善塔', minX: 1646.0, maxX: 1678.0, minZ: 62.0, maxZ: 94.0, minY: -1.0, maxY: 46.0 },
+  { name: '丹阳站候车厅', minX: 1030.0, maxX: 1124.0, minZ: -1405.0, maxZ: -1345.0, minY: -1.0, maxY: 22.0 },
+  { name: '国际眼镜城中庭', minX: 1185.0, maxX: 1272.0, minZ: -1115.0, maxZ: -1038.0, minY: -1.0, maxY: 30.0 },
+  { name: '丹阳市人民医院', minX: 842.0, maxX: 916.0, minZ: -214.0, maxZ: -138.0, minY: -1.0, maxY: 60.0 },
 ];
 
 export function isInsideOpenZone(wx, wy, wz) {
@@ -180,19 +302,56 @@ export const TACTICAL_STOPS = [
   { id: 'outer_lianlake', name: '[外环] 练湖湿地 · 亲水码头', x: -102.0, y: 233.0, z: -0.35, tx: -180.0, ty: 233.0, indoor: false, outer: true },
   { id: 'outer_freight', name: '[外环] 北环运河 · 货运集装箱撤离站', x: 140.0, y: -115.0, z: -0.52, tx: 140.0, ty: -177.0, indoor: false, outer: true },
   { id: 'outer_helipad', name: '[外环] 东环高架 · 丹阳战术停机坪', x: 515.0, y: 193.0, z: 5.82, tx: 420.0, ty: 193.0, indoor: false, outer: true },
+
+  // V8.0 丹阳主城一期 (7.86 km²) 6 大核心城市地标据点（严格追加在末尾，保持前34处索引零漂移！）
+  { id: 'city_xiaodongmen', name: '[丹阳城] 小东门 · 开泰古桥水巷', x: 528.69 + ORIGIN_X, y: 112.0 + ORIGIN_Y, z: -0.52, tx: 528.69 + ORIGIN_X, ty: 152.0 + ORIGIN_Y, indoor: false, outer: true, city: true },
+  { id: 'city_hospital', name: '[丹阳城] 丹阳市人民医院 · 急诊广场', x: 878.0 + ORIGIN_X, y: -124.0 + ORIGIN_Y, z: -0.52, tx: 878.0 + ORIGIN_X, ty: -177.42 + ORIGIN_Y, indoor: false, outer: true, city: true },
+  { id: 'city_hospital_pad', name: '[丹阳城] 人民医院15F · 天台停机坪', x: 878.0 + ORIGIN_X, y: -177.42 + ORIGIN_Y, z: 58.15, tx: 1661.59 + ORIGIN_X, ty: 77.62 + ORIGIN_Y, indoor: false, outer: true, city: true },
+  { id: 'city_glasses', name: '[丹阳城] 中国丹阳国际眼镜城 · 弧幕中庭', x: 1227.31 + ORIGIN_X, y: -1028.0 + ORIGIN_Y, z: -0.52, tx: 1227.31 + ORIGIN_X, ty: -1075.63 + ORIGIN_Y, indoor: false, outer: true, city: true },
+  { id: 'city_station', name: '[丹阳城] 丹阳站 · 高铁南广场枢纽', x: 1076.26 + ORIGIN_X, y: -1322.0 + ORIGIN_Y, z: -0.52, tx: 1076.26 + ORIGIN_X, ty: -1375.04 + ORIGIN_Y, indoor: false, outer: true, city: true },
+  { id: 'city_wanshan', name: '[丹阳城] 万善塔 · 京杭大运河万善大桥', x: 1661.59 + ORIGIN_X, y: 50.0 + ORIGIN_Y, z: -0.52, tx: 1661.59 + ORIGIN_X, ty: 77.62 + ORIGIN_Y, indoor: false, outer: true, city: true },
 ];
 
 export function campusAreaName(wx, wy, wz) {
   if (wy > SPACE_START_Y) return 'SDZ-LEO · 近地轨道空间站';
   if (wy > ORBIT_START_Y) return '平流层 · 高空演训空域';
+
+  // V8.0 Danyang City Phase 1 Hero Landmarks & Waterways (checked before generic altitude/ring fallbacks!)
+  if (Math.hypot(wx - 1661.59, wz - 77.62) < 32) {
+    if (wy > 30.0) return '万善塔 7F · 塔刹狙击平座';
+    if (wy > 4.2) return `万善塔 ${Math.min(7, Math.max(2, Math.floor((wy - 0.5) / 5.2) + 1))}F · 明代砖木回廊`;
+    return '万善公园 · 明崇祯十年万善塔';
+  }
+  if (Math.hypot(wx - 878.0, wz - -177.42) < 52) {
+    if (wy > 54.0) return '丹阳市人民医院 15F · 天台战术停机坪';
+    return '丹阳市人民医院 · 急诊综合广场';
+  }
+  if (wy > 68) return '丹阳主城与大运河上空 · 战术空域';
+  if (Math.abs(wx - 1812.65) < 92 && Math.abs(wz - -66.53) < 22) {
+    return wy > 1.8 ? '万善大桥 · 跨京杭大运河四车道' : '京杭大运河 · 万善大桥通航桥洞';
+  }
+  if (Math.hypot(wx - 2058.11, wz - -554.45) < 64) return '九曲河—京杭大运河 · 交汇节制船闸';
+  if (isInGrandCanalXZ(wx, wz)) return wy < WATER_Y - 1.2 ? '京杭大运河水底 · 镇水龙王古航道' : '京杭大运河 · 丹阳城区段航道';
+  if (isInJiuquCanalXZ(wx, wz)) return '九曲河 · 通江水上战术航道';
+  if (Math.hypot(wx - 528.69, wz - 152.0) < 28) return '小东门 · 开泰古石拱桥';
+  if (isInJianduRiverXZ(wx, wz)) return '简渎河 · 江南老城水巷';
+  if (Math.hypot(wx - 528.69, wz - 121.98) < 75) return '小东门历史广场 · 普宁寺碑亭骑楼街';
+  if (Math.hypot(wx - 1076.26, wz - -1375.04) < 95) return '丹阳站 · 京沪与沪宁城际高铁枢纽';
+  if (Math.hypot(wx - 1227.31, wz - -1075.63) < 78) return '中国丹阳国际眼镜城 · 弧幕商贸中庭';
+  if (Math.hypot(wx - 462.6, wz - -354.85) < 72) return '人民公园 · 丹凤水榭香樟林荫';
+  if (Math.hypot(wx - 1661.59, wz - 77.62) < 120) return '万善公园 · 古运河亲水绿带';
+
   if (wy > 38) return '丹阳老城与练湖上空 · 战术空域';
 
-  // Outer 1.4 km Urban & Lian Lake Districts
-  if (isInLianLakeXZ(wx, wz)) return '练湖 · 丹阳水上战术航道';
+  // Outer 1.4 km + Danyang Urban Districts & Lian Lake
+  if (isInLianLakeXZ(wx, wz)) return '练湖生态湿地 · 水上战术航道';
   if (wx < -215 && wx > -265 && Math.abs(wz) < 360) return '练湖滨湖木栈道与码头';
+  if (wx > 1860) return '京杭大运河东岸 · 丹阳开发区联络道';
+  if (wx > 1020 && wz < -720) return '车站路—丹桂路 · 眼镜城高铁商圈';
+  if (wx > 580) return wz < -240 ? '丹阳云阳新城 · 丹桂路片区' : '新民中路—新民东路 · 丹阳老城主干道';
   if (wz > 192) return Math.abs(wx + 12) < 35 && wz < 245 ? '新民西路 · 省丹中站 16:40' : '丹阳老城 · 新民西路商业街';
   if (wz < -225) return Math.abs(wx) < 190 && wz < -290 ? '北环运河 · 货运集装箱堆场' : '丹阳北环高速联络道';
-  if (wx > 220) return Math.hypot(wx - 365, wz + 20) < 42 ? '东环高架 · 战术补给停机坪' : '丹阳东环高架新城';
+  if (wx > 220) return Math.hypot(wx - 365, wz + 20) < 42 ? '东环高架 · 战术补给停机坪' : '云阳路 · 丹阳东环新城';
 
   const x = wx + ORIGIN_X;
   const y = wz + ORIGIN_Y;

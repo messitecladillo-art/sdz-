@@ -222,10 +222,30 @@ def main():
         total_ui_kb += up.stat().st_size / 1024.0
     print(f"[OK] public/assets/ui/ ({len(req_ui)} freeform WebP UI art plates, {total_ui_kb:.1f} KB)")
 
+    # V8.0 Danyang City Phase 1 Hero Landmarks GLB
+    dy_glb = PUB_ASSETS / "danyang_phase1_heroes.glb"
+    dy_manifest_path = PUB_ASSETS / "danyang_phase1_manifest.json"
+    if not dy_glb.exists() or not dy_manifest_path.exists():
+        if args.verify_only:
+            print(f"[ERROR] Missing V8.0 Danyang Phase 1 hero GLB or manifest: {dy_glb}")
+            sys.exit(1)
+        print("[BUILD] Generating V8.0 Danyang City Phase 1 hero landmarks GLB...")
+        subprocess.check_call([sys.executable, "-u", str(ROOT / "scripts" / "danyang" / "build_danyang_phase1_glb.py")])
+    dy_m = json.loads(dy_manifest_path.read_text(encoding="utf-8"))
+    dy_mb = dy_glb.stat().st_size / (1024 * 1024)
+    if dy_mb > 35.0:
+        print(f"[ERROR] {dy_glb.name} exceeds 35MB safety cap ({dy_mb:.2f} MB)")
+        sys.exit(1)
+    dy_sha = sha256_file(dy_glb)
+    if dy_m.get("sha256") and dy_sha != dy_m["sha256"]:
+        print(f"[ERROR] SHA256 mismatch on {dy_glb.name}: expected {dy_m['sha256'][:12]}, got {dy_sha[:12]}")
+        sys.exit(1)
+    print(f"[OK] {dy_glb.relative_to(ROOT)} ({dy_mb:.2f} MB, {dy_m.get('triangles', 0):,} tris) sha256={dy_sha[:12]}...")
+
     print(
-        f"[SDZGTA V7.5] Verified {len(manifest['sectors'])} V7.5 campus sectors ({total_v75_mb:.2f} MB, "
+        f"[SDZGTA V8.0] Verified {len(manifest['sectors'])} V7.5 campus sectors ({total_v75_mb:.2f} MB, "
         f"{manifest.get('totalArchTris', 0):,} arch tris, {manifest.get('plantPlacements', 0)} trees), "
-        f"44-bone characters, 21 voice clips, 1:1 weapons, Claude fonts & 9 freeform UI plates!"
+        f"V8.0 Danyang City heroes ({dy_mb:.2f} MB), 44-bone characters, 21 voice clips, 1:1 weapons, Claude fonts & 9 freeform UI plates!"
     )
 
 

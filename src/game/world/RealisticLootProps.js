@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { siteToWorld, POND_DRAGON_SHRINE } from '../../engine/CampusCoords.js';
+import { siteToWorld, POND_DRAGON_SHRINE, CANAL_DRAGON_SHRINE } from '../../engine/CampusCoords.js';
 
 const _mergedPropCache = new Map();
 const _tmpMat4 = new THREE.Matrix4();
@@ -285,6 +285,13 @@ export const HIDDEN_LOOT_SPOTS = [
   { id: 'hide_outer_freight_crate', world: [-18.5, -0.52, -338.0], label: '北环运河集装箱夹缝', isVault: true, propType: 'gold_armor' },
   { id: 'hide_outer_helipad_edge', world: [374.5, 5.82, -29.5], label: '东环停机坪护栏死角', isVault: true, propType: 'retro_crt' },
   { id: 'hide_outer_lianhu_dock', world: [-264.0, -0.45, 138.0], label: '练湖芦苇栈道底', isVault: false, propType: 'grenade_case' },
+  // --- V8.0 丹阳主城一期（7.86 km²）1:1 特色隐秘高价值藏匿点 ---
+  { id: 'hide_city_wanshan_7f', world: [1661.59, 31.80, 82.1], label: '万善塔7F · 崇祯古铜塔刹暗龛', isVault: true, propType: 'mandel_core' },
+  { id: 'hide_city_canal_shrine', world: [CANAL_DRAGON_SHRINE.x + 2.4, CANAL_DRAGON_SHRINE.y + 0.08, CANAL_DRAGON_SHRINE.z + 1.4], label: '京杭大运河水底 · 镇水玄玉匣', isVault: true, underwater: true, propType: 'porcelain_armor' },
+  { id: 'hide_city_glasses_atrium', world: [1227.31, -0.32, -1071.5], label: '国际眼镜城中庭 · 高折射光学镜箱', isVault: true, propType: 'retro_crt' },
+  { id: 'hide_city_hospital_er', world: [878.0, -0.42, -171.0], label: '丹阳市人民医院 · 急诊创伤急救箱', isVault: false, propType: 'ifak_medkit' },
+  { id: 'hide_city_station_hall', world: [1076.26, -0.28, -1371.0], label: '丹阳站候车厅 · 沪宁城际加密终端', isVault: true, propType: 'gold_armor' },
+  { id: 'hide_city_xiaodongmen_pier', world: [550.0, -0.58, 137.0], label: '小东门开泰桥河埠头 · 青花暗匣', isVault: false, propType: 'secret_exam' },
 ];
 
 export function resolveSpotWorldPos(spot) {

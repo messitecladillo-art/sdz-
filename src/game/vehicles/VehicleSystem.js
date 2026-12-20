@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  siteToWorld, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT,
-  SPACE_START_Y, SPACE_STATION_Y, isInWaterXZ, isInLianLakeXZ,
+  siteToWorld, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT, DANYANG_BOUNDS,
+  SPACE_START_Y, SPACE_STATION_Y, isInWaterXZ, isInLianLakeXZ, isInDanyangCanalXZ, isInsideDanyangBounds,
 } from '../../engine/CampusCoords.js';
 
 /**
@@ -1722,6 +1722,12 @@ export class VehicleSystem {
     this.spawn('vtol', siteToWorld(192.0, 198.0, 0.15), 0);
     // 4. Space: 田径场北端天梭 SSTO 空天穿梭机
     this.spawn('shuttle', siteToWorld(192.0, 102.0, 0.18), 0);
+    // 5. V8.0 丹阳主城一期（7.86 km²）城市战略车队：万善塔运河快艇+猛士、丹阳站轿跑、国际眼镜城突击车、人民医院58m天台直升机！
+    this.spawn('boat', new THREE.Vector3(1836.0, WATER_Y, 48.0), 0.24);      // 万善塔畔京杭大运河武装快艇
+    this.spawn('suv', new THREE.Vector3(1661.59, -0.55, 22.0), Math.PI);     // 万善公园牌坊前猛士突击车
+    this.spawn('coupe', new THREE.Vector3(1076.26, -0.55, -1315.0), Math.PI * 0.5); // 丹阳站南广场猎影 GT
+    this.spawn('suv', new THREE.Vector3(1140.0, -0.55, -1045.0), 0);         // 中国丹阳国际眼镜城车站路猛士
+    this.spawn('heli', new THREE.Vector3(878.0, 58.18, -179.42), -Math.PI * 0.5); // 丹阳市人民医院15F天台停机坪直升机
     this.defaultFleetCount = this.vehicles.length;
   }
 
@@ -2433,12 +2439,18 @@ export class VehicleSystem {
         const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
         const stepX = fx * v.speed * dt;
         const stepZ = fz * v.speed * dt;
-        const nx = THREE.MathUtils.clamp(v.pos.x + stepX, -FULLMAP_LIMIT + 10, FULLMAP_LIMIT - 10);
-        const nz = THREE.MathUtils.clamp(v.pos.z + stepZ, -FULLMAP_LIMIT + 10, FULLMAP_LIMIT - 10);
+        const nx = THREE.MathUtils.clamp(v.pos.x + stepX, DANYANG_BOUNDS.minX + 12, DANYANG_BOUNDS.maxX - 12);
+        const nz = THREE.MathUtils.clamp(v.pos.z + stepZ, DANYANG_BOUNDS.minZ + 12, DANYANG_BOUNDS.maxZ - 12);
 
-        // V7.6 3-Sphere Longitudinal Hull Anti-Clip Collision (Front Nose + Center + Rear Trunk = ZERO wall penetration!)
+        // V7.6+V8.0 3-Sphere Longitudinal Hull Anti-Clip Collision + Bridge-Over-Water Support (万善大桥 / 开泰桥 / 练湖跨湖桥!)
+        const hasBridgeDeck = (px, pz) => {
+          if (!this.collider) return false;
+          const deckY = this.collider.floorAt(px, pz, v.pos.y + 1.45, WATER_Y + 0.15, v.pos.y, false);
+          return deckY !== null && deckY > WATER_Y + 0.15;
+        };
+        const wetBlocked = (px, pz) => isInWaterXZ(px, pz) && !hasBridgeDeck(px, pz);
         const canGo = (tx, tz) => {
-          if (isInWaterXZ(tx, tz) || isInWaterXZ(tx + fx * 1.35, tz + fz * 1.35) || isInWaterXZ(tx - fx * 1.30, tz - fz * 1.30)) return false;
+          if (wetBlocked(tx, tz) || wetBlocked(tx + fx * 1.35, tz + fz * 1.35) || wetBlocked(tx - fx * 1.30, tz - fz * 1.30)) return false;
           if (!this.collider) return true;
           const yCheck = v.pos.y + 0.24;
           return (
@@ -2597,16 +2609,32 @@ export class VehicleSystem {
         v.speed = THREE.MathUtils.clamp(v.speed, -8, v.spec.maxSpeed * boost);
         v.yaw += steer * v.spec.turnRate * (0.35 + 0.65 * Math.min(1, Math.abs(v.speed) / 6)) * dt;
 
-        const bounds = isInLianLakeXZ(v.pos.x, v.pos.z) ? LIAN_LAKE_BOUNDS : POND_BOUNDS;
         const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
-        const nx = THREE.MathUtils.clamp(v.pos.x + fx * v.speed * dt, bounds.minX + 4, bounds.maxX - 4);
-        const nz = THREE.MathUtils.clamp(v.pos.z + fz * v.speed * dt, bounds.minZ + 4, bounds.maxZ - 4);
-        const blocked = this.collider?.blocked(nx, WATER_Y + 0.35, nz, 1.2, 1.35);
-        if (!blocked) {
-          v.pos.x = nx;
-          v.pos.z = nz;
+        let nx = v.pos.x + fx * v.speed * dt;
+        let nz = v.pos.z + fz * v.speed * dt;
+        const inCanal = isInDanyangCanalXZ(v.pos.x, v.pos.z);
+        if (inCanal) {
+          nx = THREE.MathUtils.clamp(nx, DANYANG_BOUNDS.minX + 12, DANYANG_BOUNDS.maxX - 12);
+          nz = THREE.MathUtils.clamp(nz, DANYANG_BOUNDS.minZ + 12, DANYANG_BOUNDS.maxZ - 12);
+          const waterOk = isInWaterXZ(nx, nz) && isInsideDanyangBounds(nx, nz);
+          const blocked = !waterOk || this.collider?.blocked(nx, WATER_Y + 0.35, nz, 1.2, 1.35);
+          if (!blocked) {
+            v.pos.x = nx;
+            v.pos.z = nz;
+          } else {
+            v.speed *= -0.3;
+          }
         } else {
-          v.speed *= -0.3;
+          const bounds = isInLianLakeXZ(v.pos.x, v.pos.z) ? LIAN_LAKE_BOUNDS : POND_BOUNDS;
+          nx = THREE.MathUtils.clamp(nx, bounds.minX + 4, bounds.maxX - 4);
+          nz = THREE.MathUtils.clamp(nz, bounds.minZ + 4, bounds.maxZ - 4);
+          const blocked = !isInWaterXZ(nx, nz) || this.collider?.blocked(nx, WATER_Y + 0.35, nz, 1.2, 1.35);
+          if (!blocked) {
+            v.pos.x = nx;
+            v.pos.z = nz;
+          } else {
+            v.speed *= -0.3;
+          }
         }
         const t = performance.now() * 0.0022;
         v.pos.y = WATER_Y + Math.sin(t + v.pos.x * 0.25) * 0.065;
@@ -2660,7 +2688,7 @@ export class VehicleSystem {
         let nextY = Math.min(SPACE_STATION_Y + 450, v.pos.y + v.vel.y * dt);
         let nextZ = v.pos.z + v.vel.z * dt;
 
-        if (this.collider && Math.min(v.pos.y, nextY) < 48) {
+        if (this.collider && Math.min(v.pos.y, nextY) < 70) {
           const horizMove = Math.hypot(v.vel.x * dt, v.vel.z * dt);
           let airBlocked = false;
           if (horizMove > 1e-4) {

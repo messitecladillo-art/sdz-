@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WATER_Y, LIAN_LAKE_BOUNDS } from '../CampusCoords.js';
+import { WATER_Y, LIAN_LAKE_BOUNDS, isInDanyangCanalXZ, isInLianLakeXZ } from '../CampusCoords.js';
 
 function makeUrbanTexture(kind) {
   if (typeof document === 'undefined') {
@@ -199,7 +199,8 @@ export function buildFullMapUrbanRing(clockUniform) {
     addFloorRect(cx, cz, w, d, y, 'stone');
   }
 
-  // Smooth ground apron outside the campus plinth so players/vehicles can traverse anywhere in [-680, 680]
+  // Smooth ground apron outside the campus plinth so players/vehicles can traverse anywhere in [-680, 680],
+  // V8.0: automatically carving out Jiandu River (简渎河) & Lian Lake so canals stay deeply navigable!
   const aprons = [
     [0, 440, 1400, 470, -0.78],     // South apron (wz: 205..675)
     [0, -445, 1400, 460, -0.78],    // North apron (wz: -675..-215)
@@ -207,7 +208,26 @@ export function buildFullMapUrbanRing(clockUniform) {
     [-225, 0, 52, 430, -0.78],      // West lakeside bank strip (wx: -251..-199)
   ];
   for (const [cx, cz, w, d, y] of aprons) {
-    addFloorRect(cx, cz, w, d, y, 'stone');
+    const x0 = cx - w * 0.5, x1 = cx + w * 0.5;
+    const z0 = cz - d * 0.5, z1 = cz + d * 0.5;
+    // Subdivide aprons overlapping Jiandu River or Lian Lake into 16m tiles skipping water corridors!
+    const touchesCanal = (x1 > 240 && z1 > 110 && z0 < 400) || (x0 < -250 && z1 > -820 && z0 < 370);
+    if (!touchesCanal) {
+      addFloorRect(cx, cz, w, d, y, 'stone');
+    } else {
+      const sub = 16;
+      for (let sx = x0; sx < x1; sx += sub) {
+        const sx1 = Math.min(x1, sx + sub);
+        const scx = (sx + sx1) * 0.5;
+        for (let sz = z0; sz < z1; sz += sub) {
+          const sz1 = Math.min(z1, sz + sub);
+          const scz = (sz + sz1) * 0.5;
+          if (!isInDanyangCanalXZ(scx, scz) && !isInLianLakeXZ(scx, scz)) {
+            addFloorRect(scx, scz, sx1 - sx, sz1 - sz, y, 'stone');
+          }
+        }
+      }
+    }
   }
 
   // 2. Iconic Dreamcore Landmark: 新民西路「省丹中站 · 16:40」公交候车亭 (clean curb placement facing South Gate!)
@@ -424,6 +444,11 @@ export function buildFullMapUrbanRing(clockUniform) {
         if (x > -210 && x < 210 && zz < -280 && zz > -465) continue;
         // Keep clear of Lian Lake
         if (x < -235 && zz > -340 && zz < 365) continue;
+        // V8.0: Keep clear of Xiaodongmen Historic Plaza, Kaitai Bridge, Jiandu River, Danfeng Park & Yunyang Rd / Xinmin Mid Rd
+        if (Math.hypot(x - 528.69, zz - 138.0) < 105) continue;
+        if (Math.hypot(x - 462.6, zz - -354.85) < 88) continue;
+        if (Math.abs(x - 378) < 34 || Math.abs(zz - -66.53) < 34) continue;
+        if (isInDanyangCanalXZ(x, zz)) continue;
         const w = 24 + rnd() * 22;
         const d = 16 + rnd() * 16;
         const h = 14 + Math.floor(rnd() * 8) * 3.4;
@@ -493,6 +518,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     root,
     waterMesh,
     towerBeacon,
+    asphaltTex,
     collidableBoxes,
     floorRects,
     buildingCount: bldgList.length,

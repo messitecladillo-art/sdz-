@@ -1,0 +1,18 @@
+{
+  "version": "8.0.0",
+  "file": "danyang_phase1_heroes.glb",
+  "sizeBytes": 1210576,
+  "sha256": "dfe8ae190f6754d37926cbdfabba2ed39d80a0d391df63fb9bfa2fa21e6f2b50",
+  "meshes": 23,
+  "triangles": 11068,
+  "landmarks": [
+    "wanshan_pagoda_7f_climbable",
+    "wanshan_bridge_dual_layer",
+    "xiaodongmen_kaitai_bridge",
+    "danyang_hospital_15f_helipad",
+    "danyang_glasses_city_atrium",
+    "danyang_station_crh_hub",
+    "danfeng_park_pavilion",
+    "jiuqu_canal_sluice"
+  ]
+}

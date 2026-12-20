@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {
   ORIGIN_X, ORIGIN_Y, WATER_Y, SPACE_STATION_Y, TACTICAL_STOPS,
-  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE,
-  isInsideOpenZone, isInWaterXZ, isInLianLakeXZ,
+  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, CANAL_DRAGON_SHRINE,
+  GRAND_CANAL_POLYLINE, JIUQU_CANAL_POLYLINE, JIANDU_RIVER_POLYLINE,
+  isInsideOpenZone, isInWaterXZ, isInLianLakeXZ, isInGrandCanalXZ,
 } from '../engine/CampusCoords.js';
 import { CampusWorld } from '../engine/CampusWorld.js';
 import { AtmosphereSystem } from '../engine/render/AtmosphereAndSpace.js';
@@ -55,7 +56,7 @@ const isSoftwareGpu = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
 
 const scene = new THREE.Scene();
 // Near plane 0.022 works seamlessly with logarithmicDepthBuffer: true so 3D PiP scope optics never clip!
-const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, window.innerHeight), 0.022, 7200);
+const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, window.innerHeight), 0.022, 9600);
 scene.add(camera);
 
 // True Picture-in-Picture (PiP) Dual-Render Optical Scope Camera & RenderTarget (Tarkov / Delta Force style!)
@@ -165,6 +166,8 @@ const player = {
   _vaultPromptAcc: 0,
   canVaultAhead: false,
   canMantleAhead: false,
+  canWaterClimbAhead: false,
+  waterClimbBlockSec: 0,
   _slideFxCd: 0,
   inWater: false,
   swimming: false,
@@ -234,7 +237,7 @@ let uiPaused = false;
 let selectedMode = params.get('mode') || 'hazard';
 let noticeTimeout = 0;
 let activeLootBox = null;
-let mapZoomMode = 'full'; // 'full' (1.4km) | 'campus'
+let mapZoomMode = 'city'; // 'city' (3.6km Danyang Phase 1) | 'full' (1.4km) | 'campus' (480m)
 let voiceSubTimeout = 0;
 let lastVoiceSubtitle = '';
 let lastVehicleExitSide = 'none';
@@ -2278,6 +2281,46 @@ function tryStartPlayerVault(forceProbe = null) {
   return { ok: true, kind: probe.kind, crestY: +probe.crestY.toFixed(2), endY: +probe.endY.toFixed(2), surface: probe.surface, fromSlide, glassBreached: glassAhead };
 }
 
+function tryStartWaterClimb(dirX = null, dirZ = null) {
+  if (!world?.collider || player.vehicle || player.vaultState || player.downed || !player.alive) return null;
+  if (!player.swimming && !player.inWater) return null;
+  if (player.pos.y < WATER_Y - 1.95) return null;
+  let probe = null;
+  if (Number.isFinite(dirX) && Number.isFinite(dirZ) && Math.hypot(dirX, dirZ) > 0.05) {
+    probe = world.collider.probeWaterEdgeClimb(player.pos, dirX, dirZ);
+  }
+  if (!probe) {
+    const fx = -Math.sin(player.yaw);
+    const fz = -Math.cos(player.yaw);
+    probe = world.collider.probeWaterEdgeClimb(player.pos, fx, fz);
+  }
+  if (!probe) return null;
+  player.vaultState = {
+    ...probe,
+    duration: probe.duration || 0.42,
+    t: 0,
+    handWorld: new THREE.Vector3(probe.handX, probe.handY, probe.handZ),
+  };
+  player.mantleCount++;
+  player.swimming = false;
+  player.inWater = false;
+  player.diving = false;
+  player.waterClimbBlockSec = 0;
+  player.slideTimer = 0;
+  player.grounded = false;
+  player.vel.set(0, 0, 0);
+  player.canVaultAhead = false;
+  player.canMantleAhead = false;
+  player.canWaterClimbAhead = false;
+  weapons?.addJumpImpulse?.(1.15);
+  audio.playVaultMantle(true, probe.surface || 'stone', 0);
+  audio.playWaterStroke(0);
+  world.pond?.addRipple?.(player.pos.x, player.pos.z, 1.15);
+  vfx.spawnFootContact(player.vaultState.handWorld, 'water', 1.1);
+  hudAcc = 1.0;
+  return { ok: true, kind: 'water_climb', endY: +probe.endY.toFixed(2), surface: probe.surface };
+}
+
 function triggerJumpOrParachute(fromBuffer = false) {
   if (player.vehicle) return false;
   if (player.vaultState) return false;
@@ -2288,8 +2331,18 @@ function triggerJumpOrParachute(fromBuffer = false) {
     return true;
   }
   if (player.swimming) {
-    // V7.6 3-State Water Interaction: Space surfaces upward / breaches water smoothly!
-    player.vel.y = Math.max(player.vel.y, 3.0);
+    // V8.0 P0 Fix: Near any shoreline/dock/bank at surface, Space IMMEDIATELY climbs smoothly out of water onto dry land!
+    const fwdInW = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) - (touchHud?.joy?.y || 0);
+    const latInW = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + (touchHud?.joy?.x || 0);
+    const cW = Math.cos(player.yaw), sW = Math.sin(player.yaw);
+    const moveDirX = latInW * cW - fwdInW * sW;
+    const moveDirZ = -latInW * sW - fwdInW * cW;
+    if (player.pos.y >= WATER_Y - 1.95 && tryStartWaterClimb(moveDirX, moveDirZ)) {
+      player.jumpBufferTimer = 0;
+      return true;
+    }
+    // Otherwise surface upward / dolphin surface hop in open water
+    player.vel.y = Math.max(player.vel.y, player.pos.y >= WATER_Y - 1.48 ? 4.2 : 3.5);
     player.jumpBufferTimer = 0;
     audio.playWaterStroke(0);
     world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.85);
@@ -2297,6 +2350,10 @@ function triggerJumpOrParachute(fromBuffer = false) {
   }
   const canTakeoff = player.grounded || player.coyoteTimer > 0 || player.inWater;
   if (canTakeoff) {
+    if (player.inWater && tryStartWaterClimb()) {
+      player.jumpBufferTimer = 0;
+      return true;
+    }
     // V7.6 Anti-Clip Vault Intent Guard: only vault on Space if player is actively pushing forward (KeyW / stick forward)!
     const pushingForward = keys.has('KeyW') || keys.has('ArrowUp') || (touchHud?.joy?.y < -0.25);
     if (!fromBuffer && pushingForward && tryStartPlayerVault()) {
@@ -2959,7 +3016,13 @@ function deployVehiclePreset(code) {
   if (code === 'boat_lake') {
     const boat = vehicles.spawn('boat', new THREE.Vector3(-315, WATER_Y, 128), Math.PI * 0.5);
     enterVehicle(boat);
-    showNotice('已部署至 680m 练湖开阔水域 · 高速快艇就绪！');
+    showNotice('已部署至 练湖生态湿地开阔水域 · 高速快艇就绪！');
+    return;
+  }
+  if (code === 'boat_canal') {
+    const boat = vehicles.spawn('boat', new THREE.Vector3(1836, WATER_Y, 48), 0.24);
+    enterVehicle(boat);
+    showNotice('已部署至 京杭大运河 · 万善塔畔航道，可自由穿行万善大桥桥洞与九曲河闸！');
     return;
   }
   const existing = vehicles.vehicles.find(
@@ -3370,43 +3433,111 @@ function drawFullMapCanvas() {
   ctx.fillStyle = '#0d1620';
   ctx.fillRect(0, 0, w, h);
 
-  const span = mapZoomMode === 'full' ? 1400 : 480; // meters across canvas
-  const toCanvas = (wx, wz) => [((wx + span * 0.5) / span) * w, ((wz + span * 0.5) / span) * h];
+  const span = mapZoomMode === 'city' ? 3600 : mapZoomMode === 'full' ? 1400 : 480; // meters across canvas
+  const centerX = mapZoomMode === 'city' ? 420 : 0;
+  const centerZ = mapZoomMode === 'city' ? -280 : 0;
+  const toCanvas = (wx, wz) => [(((wx - centerX) + span * 0.5) / span) * w, (((wz - centerZ) + span * 0.5) / span) * h];
 
-  // Outer 1.4km Urban Roads & Lian Lake when in full-map zoom
-  if (mapZoomMode === 'full') {
+  // Outer 1.4km & Danyang City Phase 1 Waterways, Railways & Arterials
+  if (mapZoomMode === 'full' || mapZoomMode === 'city') {
     // Lian Lake basin
     const [lx0, lz0] = toCanvas(LIAN_LAKE_BOUNDS.minX, LIAN_LAKE_BOUNDS.minZ);
     const [lx1, lz1] = toCanvas(LIAN_LAKE_BOUNDS.maxX, LIAN_LAKE_BOUNDS.maxZ);
     ctx.fillStyle = '#184452';
     ctx.fillRect(lx0, lz0, lx1 - lx0, lz1 - lz0);
     ctx.fillStyle = '#7ad4e6';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('练湖水域', (lx0 + lx1) * 0.5 - 24, (lz0 + lz1) * 0.5);
+    ctx.font = 'bold 11px "Claude Sans", sans-serif';
+    ctx.fillText('练湖湿地', (lx0 + lx1) * 0.5 - 24, (lz0 + lz1) * 0.5);
 
-    // Outer 4-ring arterial avenues
-    ctx.strokeStyle = '#334150';
-    ctx.lineWidth = 7;
-    for (const [ax, az, bx, bz] of [
-      [-660, 214, 660, 214], [-660, 440, 660, 440],
+    // V8.0 Danyang Canals (京杭大运河 58m + 九曲河 34m + 简渎河 22m)
+    const drawWaterPoly = (pts, widthM, col) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(2.5, (widthM / span) * w);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach(([px, pz], idx) => {
+        const [cx, cy] = toCanvas(px, pz);
+        if (idx === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+    };
+    drawWaterPoly(GRAND_CANAL_POLYLINE, 58, '#1a5a68');
+    drawWaterPoly(JIUQU_CANAL_POLYLINE, 34, '#1d5d6b');
+    drawWaterPoly(JIANDU_RIVER_POLYLINE, 22, '#226470');
+
+    // High-Speed Railway Corridor (京沪铁路 + 沪宁城际高铁)
+    if (mapZoomMode === 'city') {
+      ctx.save();
+      ctx.strokeStyle = '#9aa8b8';
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([7, 5]);
+      const [rx0, ry0] = toCanvas(-980, -1412);
+      const [rx1, ry1] = toCanvas(2100, -1412);
+      ctx.beginPath(); ctx.moveTo(rx0, ry0); ctx.lineTo(rx1, ry1); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Arterial Avenues (Provincial Campus 1.4km Ring + Danyang Phase 1 Arterials!)
+    ctx.strokeStyle = '#394858';
+    ctx.lineWidth = mapZoomMode === 'city' ? 4.2 : 7;
+    const roadSegs = [
+      [-660, 214, 1710, 214], [-660, 440, 660, 440],
       [-660, -256, 660, -256], [-660, -480, 660, -480],
       [248, -630, 248, 630], [485, -610, 485, 610], [-228, -630, -228, 630],
-    ]) {
+      // V8.0 Danyang Main City Arterials
+      [248, -66.53, 2110, -66.53],     // 新民中路—新民东路—万善大桥
+      [378, -1520, 378, 960],          // 云阳路南北主轴
+      [1140, -1480, 1140, 220],        // 丹桂路—车站路
+      [378, -1315, 1360, -1315],       // 站前大道
+      [378, -1020, 1280, -1020],       // 眼镜城联络路
+      [1662, -70, 1662, 60],           // 万善公园大道
+      [1965, -500, 1965, 780],         // 运河东岸开发大道
+    ];
+    for (const [ax, az, bx, bz] of roadSegs) {
       const [x0, y0] = toCanvas(ax, az);
       const [x1, y1] = toCanvas(bx, bz);
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     }
 
-    // District labels
-    ctx.fillStyle = 'rgba(210,226,240,0.65)';
-    ctx.font = '11px sans-serif';
-    for (const [label, wx, wz] of [
-      ['新民西路商业街 · 16:40', -20, 268],
-      ['北环运河货运堆场', -10, -370],
-      ['东环高架停机坪', 365, -20],
-    ]) {
+    // Highlight Wanshan Bridge & Kaitai Bridge in warm antique gold
+    ctx.strokeStyle = '#e8c474';
+    ctx.lineWidth = mapZoomMode === 'city' ? 5 : 8;
+    for (const [bx0, bz0, bx1, bz1] of [[1730, -66.53, 1896, -66.53], [528.69, 132, 528.69, 172]]) {
+      const [x0, y0] = toCanvas(bx0, bz0);
+      const [x1, y1] = toCanvas(bx1, bz1);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+
+    // Editorial District & Landmark Labels
+    ctx.fillStyle = 'rgba(232,238,242,0.82)';
+    ctx.font = 'bold 10.5px "Claude Sans", sans-serif';
+    const labels = mapZoomMode === 'city'
+      ? [
+          ['省丹中核心', -20, 18],
+          ['小东门 · 开泰桥', 528, 178],
+          ['丹凤公园', 462, -372],
+          ['人民医院 (58m)', 878, -210],
+          ['丹阳站 · 高铁枢纽', 1076, -1425],
+          ['中国丹阳国际眼镜城', 1227, -1045],
+          ['万善塔 (46.7m)', 1661, 118],
+          ['万善大桥 · 大运河', 1812, -98],
+          ['九曲河闸', 2020, -585],
+        ]
+      : [
+          ['新民西路商业街 · 16:40', -20, 268],
+          ['北环运河货运堆场', -10, -370],
+          ['东环高架停机坪', 365, -20],
+          ['小东门 · 开泰古桥', 528, 148],
+        ];
+    for (const [label, wx, wz] of labels) {
       const [x, y] = toCanvas(wx, wz);
-      ctx.fillText(label, x - 45, y);
+      if (x > 8 && x < w - 8 && y > 12 && y < h - 8) {
+        const tw = ctx.measureText(label).width;
+        const tx = Math.max(6, Math.min(w - tw - 6, x - tw * 0.5));
+        ctx.fillText(label, tx, y);
+      }
     }
   }
 
@@ -3584,14 +3715,19 @@ function triggerDragonKingPower(powerId) {
     audio.playArmorPlate?.();
     showNotice('【龙王敕令 · 镇海玄甲】Lv.4 金钟重甲+全弹药满充，赐「东海夜明珠」+₩288,000！', 3400);
   } else if (powerId === 'shrimp_guard') {
-    const bankAnchor = isInLianLakeXZ(player.pos.x, player.pos.z)
+    const bankAnchor = isInGrandCanalXZ(player.pos.x, player.pos.z)
+      ? new THREE.Vector3(1748, -0.5, 58)
+      : isInLianLakeXZ(player.pos.x, player.pos.z)
       ? new THREE.Vector3(-266, 0.2, 128)
       : siteToWorld(102.0, 232.0, 0.15);
     const spawned = director?.spawnDragonGuardSquad?.(bankAnchor) || [];
     showNotice(`【龙王敕令 · 虾兵护法】${spawned.length} 名高甲龙宫护法已登岸护驾！`, 3200);
   } else if (powerId === 'dragon_boat') {
+    const inCanal = isInGrandCanalXZ(player.pos.x, player.pos.z);
     const inLian = isInLianLakeXZ(player.pos.x, player.pos.z);
-    const spawnPos = inLian
+    const spawnPos = inCanal
+      ? new THREE.Vector3(CANAL_DRAGON_SHRINE.x + 8, WATER_Y, CANAL_DRAGON_SHRINE.z + 8)
+      : inLian
       ? new THREE.Vector3(LIAN_DRAGON_SHRINE.x + 8, WATER_Y, LIAN_DRAGON_SHRINE.z)
       : new THREE.Vector3(POND_DRAGON_SHRINE.x + 14, WATER_Y, POND_DRAGON_SHRINE.z + 10);
     const boat = vehicles.spawn('boat', spawnPos, player.yaw);
@@ -3601,13 +3737,15 @@ function triggerDragonKingPower(powerId) {
     showNotice('【龙王敕令 · 蛟龙快艇】满血双联重机枪武装快艇已破水而出，随时开火！', 3200);
   } else if (powerId === 'water_portal') {
     const inLian = isInLianLakeXZ(player.pos.x, player.pos.z);
-    const dst = inLian ? POND_DRAGON_SHRINE : LIAN_DRAGON_SHRINE;
+    const inCanal = isInGrandCanalXZ(player.pos.x, player.pos.z);
+    // V8.0 3-Node Ancient Waterway Portal Cycle: 砚池 -> 练湖 -> 京杭大运河 -> 砚池!
+    const dst = inCanal ? POND_DRAGON_SHRINE : inLian ? CANAL_DRAGON_SHRINE : LIAN_DRAGON_SHRINE;
     player.pos.set(dst.x, dst.y + 1.15, dst.z + 2.2);
     player.vel.set(0, 0, 0);
     player.oxygen = player.maxOxygen;
     player.waterBreathingTimer = Math.max(player.waterBreathingTimer, 30);
     playerAvatar.root.position.copy(player.pos);
-    showNotice(`【龙王敕令 · 古水脉潜渡】已穿行千年水脉抵达「${inLian ? '砚池水底玄玉坛' : '练湖水底龙王分坛'}」！`, 3200);
+    showNotice(`【龙王敕令 · 古水脉潜渡】已穿行千年水脉抵达「${dst.name}」！`, 3200);
   }
   hudAcc = 1.0;
   return { ok: true, powerId, invocations: player.dragonKingInvocations };
@@ -3924,10 +4062,12 @@ function buildMapUI() {
     const rect = fullMapCanvas.getBoundingClientRect();
     const cx = ((e.clientX - rect.left) / rect.width) * fullMapCanvas.width;
     const cy = ((e.clientY - rect.top) / rect.height) * fullMapCanvas.height;
-    const span = mapZoomMode === 'full' ? 1400 : 480;
-    const wx = (cx / fullMapCanvas.width) * span - span * 0.5;
-    const wz = (cy / fullMapCanvas.height) * span - span * 0.5;
-    let bestIdx = -1, bestD = 32;
+    const span = mapZoomMode === 'city' ? 3600 : mapZoomMode === 'full' ? 1400 : 480;
+    const centerX = mapZoomMode === 'city' ? 420 : 0;
+    const centerZ = mapZoomMode === 'city' ? -280 : 0;
+    const wx = (cx / fullMapCanvas.width) * span - span * 0.5 + centerX;
+    const wz = (cy / fullMapCanvas.height) * span - span * 0.5 + centerZ;
+    let bestIdx = -1, bestD = mapZoomMode === 'city' ? 82 : 32;
     TACTICAL_STOPS.forEach((s, idx) => {
       const d = Math.hypot((s.x - ORIGIN_X) - wx, (s.y - ORIGIN_Y) - wz);
       if (d < bestD) { bestD = d; bestIdx = idx; }
@@ -3996,18 +4136,16 @@ if ($('btnMapClearNav')) {
   };
 }
 
-$('btnMapZoomFull').onclick = () => {
-  mapZoomMode = 'full';
-  $('btnMapZoomFull').classList.add('active');
-  $('btnMapZoomCampus').classList.remove('active');
+const setMapZoomMode = (mode) => {
+  mapZoomMode = mode;
+  $('btnMapZoomCity')?.classList.toggle('active', mode === 'city');
+  $('btnMapZoomFull')?.classList.toggle('active', mode === 'full');
+  $('btnMapZoomCampus')?.classList.toggle('active', mode === 'campus');
   drawFullMapCanvas();
 };
-$('btnMapZoomCampus').onclick = () => {
-  mapZoomMode = 'campus';
-  $('btnMapZoomCampus').classList.add('active');
-  $('btnMapZoomFull').classList.remove('active');
-  drawFullMapCanvas();
-};
+if ($('btnMapZoomCity')) $('btnMapZoomCity').onclick = () => setMapZoomMode('city');
+$('btnMapZoomFull').onclick = () => setMapZoomMode('full');
+$('btnMapZoomCampus').onclick = () => setMapZoomMode('campus');
 
 $('btnMap').onclick = $('radarBox').onclick = () => toggleModal('mapModal');
 $('closeMapBtn').onclick = closeAllModals;
@@ -4868,6 +5006,9 @@ function updatePlayerLocomotion(dt) {
     if (u >= 1) {
       player.pos.set(vs.endX, vs.endY, vs.endZ);
       player.grounded = true;
+      player.swimming = false;
+      player.inWater = false;
+      player.diving = false;
       player.vel.y = 0;
       if (vs.mustCrouch) player.crouch = true;
       player.vaultState = null;
@@ -5008,11 +5149,14 @@ function updatePlayerLocomotion(dt) {
     }
   }
 
+  const preMoveX = player.pos.x;
   const preMoveY = player.pos.y;
+  const preMoveZ = player.pos.z;
   const swimSpeedBoost = player.swimming && player.waterBreathingTimer > 0 ? 1.50 : 1.0;
   const res = world.collider.moveCharacter(player.pos, player.vel.x * swimSpeedBoost * dt, player.vel.z * swimSpeedBoost * dt, {
     crouch: player.crouch || player.slideTimer > 0,
     airborne: !player.grounded,
+    swimming: player.swimming,
   });
   player.inWater = res.inWater;
   player.swimming = !!res.swimming;
@@ -5091,10 +5235,25 @@ function updatePlayerLocomotion(dt) {
       player.vel.y = THREE.MathUtils.lerp(player.vel.y, 0.18, Math.min(1, dt * 5));
     }
     const minBedY = Math.min(res.groundY + 0.08, WATER_Y - 1.35);
-    player.pos.y = THREE.MathUtils.clamp(player.pos.y + player.vel.y * dt, minBedY, WATER_Y - 0.68);
+    player.pos.y = THREE.MathUtils.clamp(player.pos.y + player.vel.y * dt, minBedY, WATER_Y - 0.56);
     player.grounded = false;
     player.parachute = false;
     player.diving = (player.pos.y + 1.35) < WATER_Y;
+
+    // V8.0 P0 Auto-Shore-Climb: pushing W/stick continuously against a seawall/bank at surface climbs right out onto shore!
+    const movedHorizSwim = Math.hypot(player.pos.x - preMoveX, player.pos.z - preMoveZ);
+    const intentHorizSwim = Math.hypot(player.vel.x, player.vel.z) * swimSpeedBoost * dt;
+    if (!wantDive && player.pos.y >= WATER_Y - 1.62 && moveInputMag > 0.30 && intentHorizSwim > 0.008 && movedHorizSwim < intentHorizSwim * 0.32) {
+      player.waterClimbBlockSec = (player.waterClimbBlockSec || 0) + dt;
+      if (player.waterClimbBlockSec >= 0.12) {
+        if (tryStartWaterClimb(player.vel.x, player.vel.z)) {
+          return;
+        }
+        player.waterClimbBlockSec = 0.04;
+      }
+    } else {
+      player.waterClimbBlockSec = 0;
+    }
     if (player.diving && player.waterBreathingTimer <= 0) {
       player.oxygen = Math.max(0, player.oxygen - dt * 4.5);
       if (player.oxygen <= 0 && !player.assistMode) {
@@ -5237,11 +5396,18 @@ function updatePlayerLocomotion(dt) {
   player._vaultPromptAcc += dt;
   if (player._vaultPromptAcc >= 0.085) {
     player._vaultPromptAcc = 0;
-    if (player.grounded && !player.swimming && !player.downed && !player.ads) {
+    if (player.swimming && !player.downed && player.pos.y >= WATER_Y - 1.80) {
+      const wcAhead = world.collider.probeWaterEdgeClimb(player.pos, fx, fz);
+      player.canWaterClimbAhead = Boolean(wcAhead);
+      player.canVaultAhead = Boolean(wcAhead);
+      player.canMantleAhead = Boolean(wcAhead);
+    } else if (player.grounded && !player.swimming && !player.downed && !player.ads) {
       const vpAhead = world.collider.probeVaultOrMantle(player.pos, fx, fz);
+      player.canWaterClimbAhead = false;
       player.canVaultAhead = Boolean(vpAhead);
       player.canMantleAhead = Boolean(vpAhead && vpAhead.kind === 'mantle');
     } else {
+      player.canWaterClimbAhead = false;
       player.canVaultAhead = false;
       player.canMantleAhead = false;
     }
@@ -5739,7 +5905,14 @@ function updateHUD(stats) {
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
   } else if (!player.vehicle && !uiPaused && !player.vaultState && player.canVaultAhead) {
-    setCachedText('interactPrompt', player.canMantleAhead ? '按 Space 攀爬上台' : '按 Space 战术翻越障碍');
+    setCachedText(
+      'interactPrompt',
+      player.canWaterClimbAhead
+        ? '按 Space 撑岸上岸（或向岸推 W 自动攀上）'
+        : player.canMantleAhead
+        ? '按 Space 攀爬上台'
+        : '按 Space 战术翻越障碍'
+    );
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
   } else {
@@ -6545,9 +6718,17 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V7.6)
+  // Expose deterministic QA & visual inspection API (SDZGTA V8.0)
   window.__SDZGTA__ = {
-    version: '7.6.0',
+    version: '8.0.0',
+    tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
+    getDanyangSummary: () => ({
+      chunks: world.danyangCity?.chunks?.length || 0,
+      activeChunks: world.danyangCity?.getActiveChunkCount?.() || 0,
+      districtBuildings: world.danyangCity?.buildingCount || 0,
+      heroesLoaded: Boolean(world.danyangHeroes),
+      stopsTotal: TACTICAL_STOPS.length,
+    }),
     getNetPerfSnapshot: () => ({
       fps: governor.fps,
       drawCalls: lastWorldStats.calls,
@@ -6950,7 +7131,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '7.6.0',
+      version: '8.0.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7241,7 +7422,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '7.6.0',
+      version: '8.0.0',
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

@@ -10,6 +10,7 @@ import { loadNatureAssets, attachCampusNature } from './render/CampusNature.js';
 import { makeCampusPond } from './render/CampusPond.js';
 import { WorldPartitionHLOD } from './render/PerformanceOptimizer.js';
 import { buildFullMapUrbanRing } from './world/FullMapUrbanRing.js';
+import { buildDanyangCityStreamer } from './world/DanyangCityStreamer.js';
 import { UnderwaterDragonShrine } from '../game/world/UnderwaterDragonShrine.js';
 import { DestructibleSceneSystem } from '../game/world/DestructibleSceneSystem.js';
 
@@ -672,13 +673,13 @@ export class CampusWorld {
     this.scene.add(campusGroup);
     this.scene.add(this.interiorsGroup);
 
-    // Wide recessed distant apron beneath outer ring (below deepened -4.60m Pond/Lian Lake Dragon King beds so zero water/shrine Z-fighting!)
+    // Wide recessed distant apron beneath Danyang City Phase 1 (below -4.65m canal/lake beds so zero Z-fighting!)
     const plinth = new THREE.Mesh(
-      new THREE.PlaneGeometry(4200, 4200),
+      new THREE.PlaneGeometry(9600, 9600),
       new THREE.MeshStandardMaterial({ color: 0xa6a89e, roughness: 0.96, metalness: 0.0 })
     );
     plinth.rotation.x = -Math.PI / 2;
-    plinth.position.set(0, -5.65, 5);
+    plinth.position.set(420, -5.65, -240);
     plinth.receiveShadow = true;
     this.scene.add(plinth);
 
@@ -689,20 +690,54 @@ export class CampusWorld {
     this.scenery = makeScenery();
     this.scene.add(this.scenery);
 
-    onProgress(93, '正在构建 1.4km 丹阳老城外环、练湖水域与货运撤离区…');
+    onProgress(90, '正在构建 1.4km 省丹中外环与练湖生态湿地…');
     this.urbanRing = buildFullMapUrbanRing(this.breezeUniform);
     this.scene.add(this.urbanRing.root);
     this.collider.ingestUrbanRing(this.urbanRing);
-    this.stats.outerBuildings = this.urbanRing.buildingCount;
 
-    // V7.6 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m) + Destructible Campus Scene Props (92 cars, 18 fuel drums, 18 barricades)
+    onProgress(94, '正在流式展开 7.86km² 丹阳主城一期（万善塔 · 京杭大运河 · 万善大桥 · 丹阳站 · 国际眼镜城）…');
+    this.danyangCity = buildDanyangCityStreamer(this.breezeUniform, this.urbanRing.asphaltTex);
+    this.scene.add(this.danyangCity.root);
+    this.collider.ingestUrbanRing(this.danyangCity);
+    this.stats.outerBuildings = this.urbanRing.buildingCount + this.danyangCity.buildingCount;
+    this.stats.danyangChunks = this.danyangCity.chunks.length;
+
+    // Load V8.0 Danyang Phase 1 Hero Landmarks GLB (1.09 MB quantized vertex-colored PBR meshes)
+    this.danyangHeroes = null;
+    try {
+      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb');
+      const heroGltf = await this.loader.parseAsync(heroBuf, '');
+      const heroRoot = heroGltf.scene;
+      heroRoot.name = 'SDZ_DanyangPhase1_Heroes';
+      heroRoot.traverse((ch) => {
+        if (ch.isMesh) {
+          ch.castShadow = /pagoda_brick|bridge_arch|hospital_tower|station_steel|glasses_city_aluminum/i.test(ch.name);
+          ch.receiveShadow = true;
+          if (ch.material) {
+            ch.material.vertexColors = true;
+            if (/glass/i.test(ch.name)) {
+              ch.material.roughness = 0.14;
+              ch.material.metalness = 0.35;
+            }
+          }
+        }
+      });
+      heroRoot.updateMatrixWorld(true);
+      this.scene.add(heroRoot);
+      this.collider.ingestDanyangHeroes(heroRoot);
+      this.danyangHeroes = heroRoot;
+    } catch (err) {
+      console.warn('[SDZGTA V8.0] danyang_phase1_heroes.glb load warning:', err);
+    }
+
+    // V7.6+V8.0 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m & 京杭大运河 -4.50m) + Destructibles
     this.dragonShrine = new UnderwaterDragonShrine(this.scene);
     this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
 
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, '省丹中 V7.6 全校 1.4km 梦核开放世界演训场就绪！');
+    onProgress(100, 'SDZGTA V8.0 · 省丹中×丹阳主城 7.86km² 开放世界演训场就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {
@@ -749,6 +784,12 @@ export class CampusWorld {
     if (this.urbanRing) {
       this.urbanRing.root.visible = alt < 1350;
       this.urbanRing.update(nowMs);
+    }
+    if (this.danyangCity) {
+      this.danyangCity.update(cam);
+    }
+    if (this.danyangHeroes) {
+      this.danyangHeroes.visible = alt < 1850;
     }
     if (this.nature) this.nature.update(cam, governor.nearTrees);
     if (this.dragonShrine) this.dragonShrine.update(dt, nowMs * 0.001, cam.position);

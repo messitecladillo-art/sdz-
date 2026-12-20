@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT, isInsideOpenZone, isInWaterXZ, isInLianLakeXZ, isInPondXZ, pondBasinBedY } from '../CampusCoords.js';
+import {
+  ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT,
+  DANYANG_BOUNDS, isInsideDanyangBounds, isInsideOpenZone, isInWaterXZ, isInLianLakeXZ, isInPondXZ, pondBasinBedY,
+} from '../CampusCoords.js';
 
 const CELL = 4;
 const RADIUS = 0.28;
@@ -471,6 +474,7 @@ const F_OUTDOOR = 1;
 const F_HILLSIDE = 2;
 const F_INTERIOR = 4;
 const F_STAIR = 8;
+const F_BRIDGE = 16;
 
 const ROLE_BYTE_TO_AUDIO = [
   'stone', 'stone', 'stone', 'stone', 'stone', 'stone', 'grass', 'glass',
@@ -506,7 +510,7 @@ export class CampusCollider {
         const id = cellKey(i, j);
         let bucket = this.cells.get(id);
         if (!bucket) {
-          bucket = { floor: [], wall: [], shell: [], proxy: [], ray: [] };
+          bucket = { floor: [], wall: [], shell: [], proxy: [], ray: [], water: [] };
           this.cells.set(id, bucket);
         }
         bucket[category].push(face);
@@ -779,8 +783,41 @@ export class CampusCollider {
     const p = g?.attributes?.position;
     if (!p) return;
     const matName = mesh.material?.name || '';
-    if (/Water375845|砚池.*@|@375845/i.test(matName)) return;
-    if (ownerName.startsWith('v75_skipcol_') || ownerName.startsWith('v75_water_')) return;
+    if (/Water375845|砚池.*@|@375845/i.test(matName) || ownerName.startsWith('v75_water_')) {
+      // Index true V7.5 pond water polygon triangles into bucket.water so we know exact shoreline vs Bijiashan hill!
+      const xyzW = new Float32Array(p.count * 3);
+      const ew = mesh.matrixWorld.elements;
+      for (let i = 0; i < p.count; i++) {
+        const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+        xyzW[3 * i] = ew[0] * px + ew[4] * py + ew[8] * pz + ew[12];
+        xyzW[3 * i + 1] = ew[1] * px + ew[5] * py + ew[9] * pz + ew[13];
+        xyzW[3 * i + 2] = ew[2] * px + ew[6] * py + ew[10] * pz + ew[14];
+      }
+      const idsW = g.index;
+      const idxW = idsW?.array;
+      const cntW = idsW?.count ?? p.count;
+      for (let i = 0; i < cntW; i += 3) {
+        const ia = (idxW ? idxW[i] : i) * 3;
+        const ib = (idxW ? idxW[i + 1] : i + 1) * 3;
+        const ic = (idxW ? idxW[i + 2] : i + 2) * 3;
+        const ax = xyzW[ia], ay = xyzW[ia + 1], az = xyzW[ia + 2];
+        const bx = xyzW[ib], by = xyzW[ib + 1], bz = xyzW[ib + 2];
+        const cx = xyzW[ic], cy = xyzW[ic + 1], cz = xyzW[ic + 2];
+        const x1 = bx - ax, y1 = by - ay, z1 = bz - az;
+        const x2 = cx - ax, y2 = cy - ay, z2 = cz - az;
+        const ny = z1 * x2 - x1 * z2;
+        if (Math.abs(ny) < 1e-6) continue;
+        this._store({
+          v: [ax, ay, az, bx, by, bz, cx, cy, cz],
+          minX: Math.min(ax, bx, cx), maxX: Math.max(ax, bx, cx),
+          minZ: Math.min(az, bz, cz), maxZ: Math.max(az, bz, cz),
+          lo: Math.min(ay, by, cy), hi: Math.max(ay, by, cy),
+          ny, inv: -1 / ny,
+        }, 'water');
+      }
+      return;
+    }
+    if (ownerName.startsWith('v75_skipcol_')) return;
 
     const isHillside = ownerName.startsWith('v75_hillside_');
     const isBridgeHill = isHillside || ownerName.startsWith('v75_bridgehill_');
@@ -916,7 +953,7 @@ export class CampusCollider {
     root.updateMatrixWorld(true);
     for (const owner of root.children) {
       const name = owner.userData?.name || owner.name || '';
-      if (name.startsWith('v75_skipcol_') || name.startsWith('v75_water_')) continue;
+      if (name.startsWith('v75_skipcol_')) continue;
       const type = /^~?(cam[012]|cedar|willow|gold)(?:[.\d_]|$)/i.test(name)
         ? 'tree'
         : /^~?car[0-9]/i.test(name)
@@ -987,6 +1024,35 @@ export class CampusCollider {
       addQuadFloor(r.minX, r.maxX, r.minZ, r.maxZ, r.y, r.role);
     }
 
+    // V8.0 Sloped bridge decks & hydrophilic canal steps (raw triangles stored directly into floor + ray!)
+    for (const st of urbanRing.slopedTris || []) {
+      const v = st.v;
+      const e1x = v[3] - v[0], e1y = v[4] - v[1], e1z = v[5] - v[2];
+      const e2x = v[6] - v[0], e2y = v[7] - v[1], e2z = v[8] - v[2];
+      let nx = e1y * e2z - e1z * e2y;
+      let ny = e1z * e2x - e1x * e2z;
+      let nz = e1x * e2y - e1y * e2x;
+      if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const len = Math.hypot(nx, ny, nz);
+      if (len < 1e-6) continue;
+      const face = {
+        v: ny === (e1z * e2x - e1x * e2z) ? v : [v[0], v[1], v[2], v[6], v[7], v[8], v[3], v[4], v[5]],
+        minX: Math.min(v[0], v[3], v[6]), maxX: Math.max(v[0], v[3], v[6]),
+        minZ: Math.min(v[2], v[5], v[8]), maxZ: Math.max(v[2], v[5], v[8]),
+        lo: Math.min(v[1], v[4], v[7]), hi: Math.max(v[1], v[4], v[7]),
+        nx, ny, nz,
+        inv: Math.abs(ny) > 1e-8 ? -1 / ny : 0,
+        naturalSlope: false,
+        flags: (st.isBridge ? F_BRIDGE : 0) | (st.isStair ? F_STAIR : 0),
+        role: st.role || 'stone',
+        rayStamp: 0,
+      };
+      this._store(face, 'floor');
+      this._store(face, 'ray');
+      this.floorCount++;
+      this.faceCount++;
+    }
+
     for (const b of urbanRing.collidableBoxes || []) {
       const proxy = {
         x: b.cx, z: b.cz,
@@ -1040,7 +1106,130 @@ export class CampusCollider {
     }
   }
 
-  floorAt(x, z, limit = Infinity, min = -Infinity, hint = undefined) {
+  /**
+   * V8.0 丹阳主城六大地标量化 GLB 碰撞建树（支持万善塔 7F 46.7m 攀登楼梯、万善大桥/开泰桥立体水陆桥面、医院 58m 停机坪、丹阳站与眼镜城可步入中庭）
+   */
+  ingestDanyangHeroes(heroRoot) {
+    if (!heroRoot) return;
+    heroRoot.updateMatrixWorld(true);
+    heroRoot.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      const g = mesh.geometry;
+      const p = g?.attributes?.position;
+      if (!p) return;
+      const name = `${mesh.name || ''} ${mesh.parent?.name || ''}`;
+      if (/skipcol|water|spire|canopy_trim|sign_text|train_glass/i.test(name)) return;
+      const isBridge = /bridge|deck|ramp|arch/i.test(name);
+      const isStair = /stair|step|pagoda_floor|balcony/i.test(name);
+      const isFloorOnly = /walk|floor|pad|deck|ramp|stair|step|plaza|platform/i.test(name);
+      const role = /wood|timber|pagoda_rail/i.test(name)
+        ? 'wood'
+        : /steel|truss|rail|train|sluice/i.test(name)
+        ? 'metal'
+        : /glass|curtain/i.test(name)
+        ? 'glass'
+        : 'stone';
+
+      const xyz = new Float32Array(p.count * 3);
+      const e = mesh.matrixWorld.elements;
+      for (let i = 0; i < p.count; i++) {
+        const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+        xyz[3 * i] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+        xyz[3 * i + 1] = e[1] * px + e[5] * py + e[9] * pz + e[13];
+        xyz[3 * i + 2] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+      }
+      const ids = g.index;
+      const indices = ids?.array;
+      const count = ids?.count ?? p.count;
+      for (let i = 0; i < count; i += 3) {
+        const ia = (indices ? indices[i] : i) * 3;
+        const ib = (indices ? indices[i + 1] : i + 1) * 3;
+        const ic = (indices ? indices[i + 2] : i + 2) * 3;
+        const ax = xyz[ia], ay = xyz[ia + 1], az = xyz[ia + 2];
+        const bx = xyz[ib], by = xyz[ib + 1], bz = xyz[ib + 2];
+        const cx = xyz[ic], cy = xyz[ic + 1], cz = xyz[ic + 2];
+        const lo = Math.min(ay, by, cy);
+        const hi = Math.max(ay, by, cy);
+        if (hi < -2.2 || lo > 64.0) continue;
+        const x1 = bx - ax, y1 = by - ay, z1 = bz - az;
+        const x2 = cx - ax, y2 = cy - ay, z2 = cz - az;
+        const nx = y1 * z2 - z1 * y2;
+        const ny = z1 * x2 - x1 * z2;
+        const nz = x1 * y2 - y1 * x2;
+        const area = Math.hypot(nx, ny, nz);
+        if (area < 0.008) continue;
+        const up = ny / area;
+        const isFloor = up > 0.54;
+        const isWall = !isFloorOnly && ((Math.abs(up) < 0.56 && hi - lo > 0.14) || (up < -0.58 && !isBridge && hi > 0.4));
+        if (!isFloor && !isWall) continue;
+        const face = {
+          v: [ax, ay, az, bx, by, bz, cx, cy, cz],
+          minX: Math.min(ax, bx, cx), maxX: Math.max(ax, bx, cx),
+          minZ: Math.min(az, bz, cz), maxZ: Math.max(az, bz, cz),
+          lo, hi,
+          nx, ny, nz,
+          inv: Math.abs(ny) > 1e-8 ? -1 / ny : 0,
+          naturalSlope: false,
+          flags: (isBridge ? F_BRIDGE : 0) | (isStair ? F_STAIR : 0) | F_INTERIOR,
+          role,
+          rayStamp: 0,
+        };
+        this.faceCount++;
+        if (isFloor) {
+          this._store(face, 'floor');
+          this.floorCount++;
+        }
+        if (isWall) {
+          this._store(face, 'wall', RADIUS);
+          this.wallCount++;
+        }
+        if (area > 0.04) this._store(face, 'ray');
+      }
+    });
+  }
+
+  /** 查询当前点是否存在高于水面的自然山体/干陆地面（用于严格区分笔架山陆地与真正水面，绝不误判水底！） */
+  findHillSurfaceAbove(x, z, refY, maxRise = 7.2) {
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return null;
+    let best = -Infinity;
+    const floors = bucket.floor;
+    for (let i = 0; i < floors.length; i++) {
+      const f = floors[i];
+      if (!f.naturalSlope && !(f.flags & F_HILLSIDE)) continue;
+      if (f.hi < refY - 0.05 || f.lo > refY + maxRise) continue;
+      const y = atXZ(f, x, z);
+      if (y !== null && y >= refY - 0.05 && y <= refY + maxRise && y > best) {
+        best = y;
+      }
+    }
+    return best === -Infinity ? null : best;
+  }
+
+  /** 判断 (x,z) 是否为真正可入水的开放水域（排除笔架山山体与干陆台基，但保留拱桥/跨河桥下方通航水域！） */
+  isOpenWaterAt(x, z, refY = WATER_Y) {
+    if (!isInWaterXZ(x, z)) return false;
+    // In Yan Pond, if a solid hillside surface exists above WATER_Y, it is dry Bijiashan land, NEVER water!
+    if (isInPondXZ(x, z)) {
+      const hill = this.findHillSurfaceAbove(x, z, WATER_Y - 0.25, 9.5);
+      if (hill !== null && hill > WATER_Y + 0.08) return false;
+      const bucket = this._cellAt(x, z);
+      if (bucket && bucket.water && bucket.water.length > 0) {
+        let onWaterTri = false;
+        for (let i = 0; i < bucket.water.length; i++) {
+          if (atXZ(bucket.water[i], x, z) !== null) { onWaterTri = true; break; }
+        }
+        if (!onWaterTri) {
+          // If no actual pond water triangle covers (x, z) AND there's dry ground above waterline, it's dry shore/plaza!
+          const dryY = this.floorAt(x, z, WATER_Y + 4.0, WATER_Y + 0.05, undefined, false);
+          if (dryY !== null && refY >= WATER_Y - 0.35) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  floorAt(x, z, limit = Infinity, min = -Infinity, hint = undefined, forbidSteepSlope = false) {
     const bucket = this._cellAt(x, z);
     if (!bucket) {
       this._lastFloorFlags = 0;
@@ -1053,7 +1242,7 @@ export class CampusCollider {
     const floors = bucket.floor;
     for (let i = 0; i < floors.length; i++) {
       const f = floors[i];
-      if (f.naturalSlope && f.hi > limit + 1e-4) {
+      if (forbidSteepSlope && f.naturalSlope && f.hi > limit + 1e-4) {
         const top = atXZ(f, x, z);
         if (top !== null && top > limit + 1e-4) {
           this._lastFloorFlags = 0;
@@ -1222,6 +1411,98 @@ export class CampusCollider {
       }
     }
     return best;
+  }
+
+  /**
+   * V8.0 全水域丝滑撑岸上岸探测器（砚池 / 练湖 / 京杭大运河 / 简渎河）：
+   * 相对水面高度 WATER_Y（而非沉水脚底）前向扇形探测 0.48~2.25m 内的干陆岸堤、码头、石阶或桥沿，
+   * 严格验证上岸点无墙体/头顶穿模，生成丝滑两段式撑岸攀爬轨迹！
+   */
+  probeWaterEdgeClimb(pos, fwdX, fwdZ) {
+    const fLen = Math.hypot(fwdX, fwdZ);
+    if (!pos || fLen < 1e-4) return null;
+    // Must be near water surface (floating or surfacing, not deep on the -4.3m seabed)
+    if (pos.y < WATER_Y - 1.95) return null;
+    const baseFx = fwdX / fLen;
+    const baseFz = fwdZ / fLen;
+    const yawOffsets = [0, 0.36, -0.36, 0.72, -0.72];
+    const probeDists = [0.50, 0.80, 1.12, 1.48, 1.86, 2.22];
+
+    for (let ai = 0; ai < yawOffsets.length; ai++) {
+      const ang = yawOffsets[ai];
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const fx = baseFx * ca - baseFz * sa;
+      const fz = baseFx * sa + baseFz * ca;
+      const rx = -fz, rz = fx;
+
+      for (let pi = 0; pi < probeDists.length; pi++) {
+        const d = probeDists[pi];
+        const cx = pos.x + fx * d;
+        const cz = pos.z + fz * d;
+        // Look for any walkable dry bank / dock / stair / stone rim above waterline
+        const floorY = this.floorAt(cx, cz, WATER_Y + 2.50, WATER_Y - 0.38, WATER_Y + 0.95, false);
+        const proxyY = this.proxyTopAt(cx, cz, WATER_Y - 0.35, WATER_Y + 2.20);
+        const bankY = Math.max(floorY ?? -Infinity, proxyY ?? -Infinity);
+        if (!Number.isFinite(bankY)) continue;
+        // Target must actually be dry (above waterline or outside deep water!)
+        const targetOpenWater = this.isOpenWaterAt(cx, cz, bankY);
+        if (targetOpenWater && bankY < WATER_Y + 0.10) continue;
+
+        // Step 0.30m inland from the crest edge so player lands squarely on solid ground and never slides back into water
+        const landX = cx + fx * 0.30;
+        const landZ = cz + fz * 0.30;
+        const inlandY = this.floorAt(landX, landZ, bankY + 0.55, bankY - 0.45, bankY, false);
+        const finalY = inlandY !== null ? inlandY : bankY;
+        const finalX = inlandY !== null ? landX : cx;
+        const finalZ = inlandY !== null ? landZ : cz;
+
+        // Verify upper air path above the bank crest isn't blocked by a tall building wall
+        let wallBlocked = false;
+        _probeDir.set(fx, 0, fz);
+        for (const hOff of [0.35, 0.95]) {
+          _probeOrig.set(pos.x, finalY + hOff, pos.z);
+          const h = this.raycastWorld(_probeOrig, _probeDir, d + 0.25, _probeHitA);
+          if (h && h.role !== 'glass' && h.distance < d + 0.05) {
+            wallBlocked = true;
+            break;
+          }
+        }
+        if (wallBlocked) continue;
+
+        const mustCrouch = !this.canStandUp(finalX, finalY, finalZ);
+        const endHead = mustCrouch ? CROUCH_HEAD : STAND_HEAD;
+        if (this.blocked(finalX, finalY + 0.05, finalZ, endHead, RADIUS)) continue;
+        const endCeil = this.ceilingAt(finalX, finalY, finalZ, STAND_HEAD + 0.25);
+        if (endCeil !== null && endCeil < finalY + CROUCH_HEAD + 0.10) continue;
+
+        // Standoff in water right in front of the seawall so vertical pull-up never penetrates the stone bank
+        const standD = Math.max(0, d - 0.46);
+        const standoffX = pos.x + fx * standD;
+        const standoffZ = pos.z + fz * standD;
+        return {
+          kind: 'mantle',
+          fromWater: true,
+          startX: pos.x,
+          startY: pos.y,
+          startZ: pos.z,
+          standoffX,
+          standoffZ,
+          crestX: cx,
+          crestY: finalY,
+          crestZ: cz,
+          handX: cx - fx * 0.10 - rx * 0.16,
+          handY: finalY + 0.02,
+          handZ: cz - fz * 0.10 - rz * 0.16,
+          endX: finalX,
+          endY: finalY,
+          endZ: finalZ,
+          duration: 0.42,
+          mustCrouch,
+          surface: this.surfaceRoleAt(finalX, finalZ, finalY),
+        };
+      }
+    }
+    return null;
   }
 
   /**
@@ -1642,13 +1923,27 @@ export class CampusCollider {
    * V4.0 主动脱困（把被锐角栏杆/多面杂物困住的角色平滑移至同楼层最近开阔安全点，绝不穿层）
    */
   unstuckNearest(pos, headHeight = STAND_HEAD, radius = RADIUS) {
-    for (let r = 0.4; r <= 5.6; r += 0.4) {
+    const lowOrWater = pos.y < -0.15 || isInWaterXZ(pos.x, pos.z);
+    // If trapped under a hillside (e.g., Bijiashan), pop straight back onto the hillside surface!
+    const hillAbove = this.findHillSurfaceAbove(pos.x, pos.z, pos.y, 8.5);
+    if (hillAbove !== null && !this.blocked(pos.x, hillAbove + 0.04, pos.z, headHeight, radius)) {
+      pos.y = hillAbove;
+      return true;
+    }
+    const maxR = lowOrWater ? 14.0 : 5.6;
+    const upLim = lowOrWater ? 8.5 : 0.95;
+    for (let r = 0.4; r <= maxR; r += r < 4.0 ? 0.4 : 0.8) {
       for (let i = 0; i < 16; i++) {
         const ang = (Math.PI * 2 * i) / 16;
         const xx = pos.x + Math.cos(ang) * r;
         const zz = pos.z + Math.sin(ang) * r;
-        const fy = this.floorAt(xx, zz, pos.y + 0.95, pos.y - 1.25);
-        if (fy !== null && !this.blocked(xx, fy, zz, headHeight, radius) && this.countContacts(xx, fy, zz, headHeight, radius + 0.14) === 0) {
+        const fy = this.floorAt(xx, zz, pos.y + upLim, pos.y - 1.25, lowOrWater ? 0.25 : undefined, false);
+        if (
+          fy !== null &&
+          (!lowOrWater || fy > WATER_Y + 0.15) &&
+          !this.blocked(xx, fy, zz, headHeight, radius) &&
+          this.countContacts(xx, fy, zz, headHeight, radius + 0.14) === 0
+        ) {
           pos.x = xx;
           pos.y = fy;
           pos.z = zz;
@@ -1656,17 +1951,17 @@ export class CampusCollider {
         }
       }
     }
-    const safe = this.spawn(pos.x, pos.z, pos.y);
+    const safe = this.spawn(pos.x, pos.z, lowOrWater ? 0.4 : pos.y);
     pos.copy(safe);
     return true;
   }
 
   heightAt(x, z, maxY = Infinity) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-    const y = this.floorAt(x, z, maxY);
+    const y = this.floorAt(x, z, maxY, -Infinity, undefined, false);
     if (y !== null && !this.blocked(x, y, z)) return y;
-    // Allow water swimming surface inside Yan Pond & Lian Lake
-    if (isInWaterXZ(x, z)) return isInLianLakeXZ(x, z) ? LIAN_LAKE_BOUNDS.bedY : POND_BOUNDS.bedY;
+    // Allow water swimming surface inside Yan Pond, Lian Lake & Danyang Canals
+    if (this.isOpenWaterAt(x, z, WATER_Y)) return pondBasinBedY(x, z);
     return null;
   }
 
@@ -1701,10 +1996,11 @@ export class CampusCollider {
     const head = opts.crouch ? CROUCH_HEAD : STAND_HEAD;
     const radius = opts.radius ?? RADIUS;
     const airborne = !!opts.airborne;
+    const isSwimming = !!opts.swimming;
     if (!Number.isFinite(dx) || !Number.isFinite(dz)) return { grounded: !airborne, inWater: false };
 
     // V4.0 Auto-depenetrate before moving so characters NEVER stay frozen inside walls, corners or props!
-    if (!airborne) {
+    if (!airborne && !isSwimming) {
       this.depenetrateCharacter(pos, head, radius);
     }
 
@@ -1717,13 +2013,26 @@ export class CampusCollider {
       const tryStep = (ox, oz) => {
         const nx = pos.x + ox;
         const nz = pos.z + oz;
+        // V8.0 Surface swimming smooth walk-out onto hydrophilic stairs / gentle shallow slopes!
+        if (isSwimming && pos.y >= WATER_Y - 1.65) {
+          const stepOutY = this.floorAt(nx, nz, WATER_Y + 0.48, WATER_Y - 0.55, WATER_Y, false);
+          if (stepOutY !== null && !this.blocked(nx, stepOutY + 0.02, nz, head, radius)) {
+            pos.x = nx;
+            pos.y = stepOutY;
+            pos.z = nz;
+            return true;
+          }
+        }
         if (airborne) {
+          // Guard against horizontal tunneling straight into a solid hillside while jumping/swimming!
+          const hillBlock = this.findHillSurfaceAbove(nx, nz, pos.y + STEP_HEIGHT, 6.5);
+          if (hillBlock !== null && !isInsideOpenZone(nx, pos.y, nz)) return false;
           if (this.blocked(nx, pos.y, nz, head, radius)) return false;
           pos.x = nx;
           pos.z = nz;
           return true;
         }
-        let y = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, pos.y - 0.55);
+        let y = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, pos.y - 0.55, undefined, true);
         // V7.5 ±7mm bevelled stair riser gap bridging (upstream terrain.js)
         if (y === null || y < pos.y - 0.065) {
           const savedFlags = this._lastFloorFlags;
@@ -1731,10 +2040,10 @@ export class CampusCollider {
           for (let di = 0; di < 2; di++) {
             const d = di === 0 ? 0 : 0.007;
             const h = 0.007 - d;
-            const a = this.floorAt(nx - d, nz - h, pos.y + 0.205, pos.y - 0.205);
+            const a = this.floorAt(nx - d, nz - h, pos.y + 0.205, pos.y - 0.205, undefined, true);
             const af = this._lastFloorFlags;
             if (a === null || !(af & F_STAIR)) continue;
-            const b = this.floorAt(nx + d, nz + h, pos.y + 0.205, pos.y - 0.205);
+            const b = this.floorAt(nx + d, nz + h, pos.y + 0.205, pos.y - 0.205, undefined, true);
             if (b === null || !(this._lastFloorFlags & F_STAIR) || Math.abs(a - b) > 0.205) continue;
             if (y !== null && Math.max(a, b) <= y + 0.004) continue;
             y = Math.max(a, b);
@@ -1749,9 +2058,9 @@ export class CampusCollider {
           for (let di = 0; di < 2; di++) {
             const d = di === 0 ? 0 : 0.045;
             const h = 0.045 - d;
-            const back = this.floorAt(nx - d, nz - h, pos.y + 0.048, pos.y - 0.048);
+            const back = this.floorAt(nx - d, nz - h, pos.y + 0.048, pos.y - 0.048, undefined, true);
             if (back === null) continue;
-            const front = this.floorAt(nx + d, nz + h, pos.y + 0.048, pos.y - 0.048);
+            const front = this.floorAt(nx + d, nz + h, pos.y + 0.048, pos.y - 0.048, undefined, true);
             if (front !== null) {
               y = (back + front) * 0.5;
               break;
@@ -1765,17 +2074,21 @@ export class CampusCollider {
           pos.z = nz;
           return true;
         }
-        // Check drop off ledge or entering Yan Pond / Lian Lake water
-        const lowerY = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, -2.6);
-        const inWaterZone = isInWaterXZ(nx, nz);
+        // V8.0 P0 Fix: NEVER allow stepping horizontally underneath a steep hillside (e.g. Bijiashan!) into subterranean water!
+        const steepHillAhead = this.findHillSurfaceAbove(nx, nz, pos.y + STEP_HEIGHT, 6.8);
+        if (steepHillAhead !== null) return false;
+
+        // Check drop off ledge or entering true open water (Yan Pond / Lian Lake / Grand Canal / Jiandu River)
+        const lowerY = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, -2.6, undefined, false);
+        const inWaterZone = this.isOpenWaterAt(nx, nz, pos.y);
         if ((lowerY !== null && lowerY < pos.y - 0.55) || inWaterZone) {
           if (this.blocked(nx, pos.y, nz, head, radius)) return false;
           pos.x = nx;
           pos.z = nz;
           return true;
         }
-        // Outside campus plinth: 1.4 km Danyang full-map urban ring
-        if (!this._cellAt(nx, nz) && Math.abs(nx) < FULLMAP_LIMIT && Math.abs(nz) < FULLMAP_LIMIT) {
+        // Outside campus plinth: V8.0 Danyang City Phase 1 (~7.86 km²) open world
+        if (!this._cellAt(nx, nz) && isInsideDanyangBounds(nx, nz)) {
           pos.x = nx;
           pos.z = nz;
           pos.y = Math.max(-0.78, pos.y);
@@ -1811,10 +2124,18 @@ export class CampusCollider {
       }
     }
 
-    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -5.2);
-    const waterZone = isInWaterXZ(pos.x, pos.z);
+    // V8.0 P0 Hillside Anti-Tunneling Recovery Guard: if player ever ends up underneath Bijiashan or any naturalSlope mesh, pop back onto hill surface!
+    if (!isInsideOpenZone(pos.x, pos.y, pos.z)) {
+      const hillAbove = this.findHillSurfaceAbove(pos.x, pos.z, pos.y + 0.02, 7.2);
+      if (hillAbove !== null && hillAbove > pos.y + 0.02) {
+        pos.y = hillAbove;
+      }
+    }
+
+    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -5.2, undefined, false);
+    const waterZone = this.isOpenWaterAt(pos.x, pos.z, pos.y);
     const waterBed = waterZone ? pondBasinBedY(pos.x, pos.z) : -0.78;
-    // Inside Yan Pond / Lian Lake deep basin (below waterline), use smooth bowl bed so players can wade -> float -> dive to Dragon King Shrine!
+    // Inside true open water basin (below waterline & NOT on a bridge deck!), use smooth bowl bed for wade -> float -> dive!
     const useBasinBed = waterZone && (supportY === null || supportY < WATER_Y - 0.16);
     const groundY = useBasinBed ? waterBed : (supportY !== null ? supportY : -0.78);
     const waterDepth = waterZone ? Math.max(0, WATER_Y - groundY) : 0;

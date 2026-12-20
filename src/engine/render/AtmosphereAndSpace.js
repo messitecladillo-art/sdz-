@@ -520,10 +520,11 @@ export class AtmosphereSystem {
         this.scene.background = entry.bgTex;
         this.scene.environment = entry.envTex;
       }
-      this.fog.density = alt > 48 ? 0.00038 : p.fogNearDensity;
+      const cityFar = Math.hypot(camPos.x, camPos.z) > 360;
+      this.fog.density = alt > 64 ? 0.00032 : cityFar ? p.fogNearDensity * 0.42 : p.fogNearDensity;
     }
 
-    const nearMode = alt < 55 ? 'near' : 'far';
+    const nearMode = alt < 75 ? 'near' : 'far';
     const needsNearSnap =
       nearMode === 'near' &&
       Math.hypot(camPos.x - this._lastFocus.x, camPos.z - this._lastFocus.z) > 48;
@@ -531,7 +532,7 @@ export class AtmosphereSystem {
       this._lastMode = nearMode;
       const sx = nearMode === 'near' ? Math.round(camPos.x / 8) * 8 : 0;
       const sz = nearMode === 'near' ? Math.round(camPos.z / 8) * 8 : 5;
-      this._lastFocus.set(sx, 6, sz);
+      this._lastFocus.set(sx, Math.max(6, Math.min(58, alt)), sz);
       const radius = nearMode === 'near' ? (this.isMobile ? 84 : 118) : 340;
       this.key.position.copy(this._lastFocus).addScaledVector(p.sunDir, 520);
       this.key.target.position.copy(this._lastFocus);

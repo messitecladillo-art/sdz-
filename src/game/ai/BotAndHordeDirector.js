@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TACTICAL_STOPS, siteToWorld, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, isInWaterXZ, isInLianLakeXZ } from '../../engine/CampusCoords.js';
+import { TACTICAL_STOPS, siteToWorld, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, DANYANG_BOUNDS, isInWaterXZ, isInLianLakeXZ, isInDanyangCanalXZ } from '../../engine/CampusCoords.js';
 import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
 import { buildRealisticLootProp, HIDDEN_LOOT_SPOTS, resolveSpotWorldPos } from '../world/RealisticLootProps.js';
 
@@ -748,19 +748,43 @@ export class BotAndHordeDirector {
 
     const startIn = this.isInsideCampusWalls(start.x, start.z);
     const destIn = this.isInsideCampusWalls(dest.x, dest.z);
-    if (startIn === destIn) return [start, dest];
-
-    // Pick South Gate (Xinmin West Rd) or North Gate (North Ring Ave) portal for clean campus exit/entry!
-    const useSouth = destIn ? (start.z >= 0) : (dest.z >= 0);
-    const gateInner = useSouth ? siteToWorld(123.5, 360.0, 0.1) : siteToWorld(143.5, 68.0, 0.1);
-    const gateOuter = useSouth ? new THREE.Vector3(-26.5, -0.4, 212.0) : new THREE.Vector3(-6.5, -0.4, -248.0);
-    return startIn ? [start, gateInner, gateOuter, dest] : [start, gateOuter, gateInner, dest];
+    const pts = [start];
+    if (startIn !== destIn) {
+      // Pick South Gate (Xinmin West Rd) or North Gate (North Ring Ave) portal for clean campus exit/entry!
+      const useSouth = destIn ? (start.z >= 0) : (dest.z >= 0);
+      const gateInner = useSouth ? siteToWorld(123.5, 360.0, 0.1) : siteToWorld(143.5, 68.0, 0.1);
+      const gateOuter = useSouth ? new THREE.Vector3(-26.5, -0.4, 212.0) : new THREE.Vector3(-6.5, -0.4, -248.0);
+      if (startIn) pts.push(gateInner, gateOuter);
+      else pts.push(gateOuter, gateInner);
+    }
+    // V8.0 Smart Grand Canal Bridge Routing: if crossing Grand Canal (~wx=1812), route ground vehicles cleanly over 万善大桥!
+    const lastPt = pts[pts.length - 1];
+    const startWest = lastPt.x < 1785;
+    const destEast = dest.x > 1842;
+    const startEast = lastPt.x > 1842;
+    const destWest = dest.x < 1785;
+    if ((startWest && destEast) || (startEast && destWest)) {
+      const bridgeW = new THREE.Vector3(1716.0, -0.58, -66.53);
+      const bridgeMid = new THREE.Vector3(1812.65, 6.62, -66.53);
+      const bridgeE = new THREE.Vector3(1910.0, -0.58, -66.53);
+      if (startWest && destEast) pts.push(bridgeW, bridgeMid, bridgeE);
+      else pts.push(bridgeE, bridgeMid, bridgeW);
+    }
+    pts.push(dest);
+    return pts;
   }
 
   resolveChauffeurTarget(v) {
     if (!this.navWaypoint?.active || !v) return null;
     const dest = this.navWaypoint.pos;
     if (v.domain === 'water') {
+      if (isInDanyangCanalXZ(v.pos.x, v.pos.z)) {
+        return new THREE.Vector3(
+          THREE.MathUtils.clamp(dest.x, DANYANG_BOUNDS.minX + 20, DANYANG_BOUNDS.maxX - 20),
+          WATER_Y,
+          THREE.MathUtils.clamp(dest.z, DANYANG_BOUNDS.minZ + 20, DANYANG_BOUNDS.maxZ - 20)
+        );
+      }
       const b = isInLianLakeXZ(v.pos.x, v.pos.z) ? LIAN_LAKE_BOUNDS : POND_BOUNDS;
       return new THREE.Vector3(
         THREE.MathUtils.clamp(dest.x, b.minX + 8, b.maxX - 8),
@@ -770,22 +794,19 @@ export class BotAndHordeDirector {
     }
     if (v.domain === 'air' || v.domain === 'space') {
       const hd = Math.hypot(dest.x - v.pos.x, dest.z - v.pos.z);
-      const cruiseY = hd > 22 ? Math.max(38, (dest.y || 0) + 34) : Math.max(2.0, (dest.y || 0) + 2.2);
+      const cruiseY = hd > 22 ? Math.max(66, (dest.y || 0) + 34) : Math.max(2.0, (dest.y || 0) + 2.2);
       return new THREE.Vector3(dest.x, cruiseY, dest.z);
     }
     const pts = this.getNavRoutePoints(v.pos, 'ground');
     if (pts.length <= 2) return dest.clone();
-    // pts = [v.pos, gateA, gateB, dest]
-    const gateA = pts[1];
-    const gateB = pts[2];
-    if (Math.hypot(gateA.x - v.pos.x, gateA.z - v.pos.z) > 13.5) {
-      // Only route to gateA if we haven't already passed closer to gateB than gateA is
-      if (Math.hypot(gateB.x - v.pos.x, gateB.z - v.pos.z) > Math.hypot(gateB.x - gateA.x, gateB.z - gateA.z) - 4) {
-        return gateA;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const wp = pts[i];
+      const nextWp = pts[i + 1];
+      if (Math.hypot(wp.x - v.pos.x, wp.z - v.pos.z) > 15.0) {
+        if (Math.hypot(nextWp.x - v.pos.x, nextWp.z - v.pos.z) > Math.hypot(nextWp.x - wp.x, nextWp.z - wp.z) - 4) {
+          return wp;
+        }
       }
-    }
-    if (Math.hypot(gateB.x - v.pos.x, gateB.z - v.pos.z) > 15.5) {
-      return gateB;
     }
     return dest.clone();
   }

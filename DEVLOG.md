@@ -606,3 +606,30 @@
 ### 5. V7.6 全链路验收结果
 - **无头 CLI QA (`npm run test:sim`)**：**41/41 PASS（`2.89s`）**。
 - **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：180 帧综合 **`103.6 FPS`（`p99 20.8ms / max 20.9ms`）**、`hipfirePan = 120.0 FPS`、`walkAcrossTrees = 121.0 FPS`、`pipAdsFiring = 80.9 FPS`、`postQuality = 0.85`、`drawCalls = 458`、`fboResizes = 0`、`errors = []`、`runJumpLift = 1.13m`、奔跑射击 `viewModelRotY = 0.0494 / sprintBlend = 0 / runGunBlend = 0.988`；目视逐张核验 `v76_east_lot_zero_clip.png`、`v76_pond_dragon_king_shrine.png`、`v76_dragon_king_menu.png`、`v76_realistic_concealed_loot.png` 与 `v76_running_shoot_aligned.png` 全部达标；实机浏览器纯键鼠复验 `http://localhost:3000/`（奔跑转抵肩射击 + 奔跑跳跃 + 砚池深潜至水底龙王坛 + `E` 打开龙王菜单触发「镇海玄甲 + 夜明珠」获取 `Lv.4 金钟甲` & `+₩288,000`）`0` 报错通过。
+
+---
+
+## V8.0 P0 笔架山防穿模与全水域丝滑上岸 × 丹阳主城一期 `7.86 km²` 无缝开放世界拓展（45/45 QA / 南门 458 DC 77.3 FPS / 丹阳城 142–240 FPS）
+
+### 1. P0 笔架山穿模掉水底与落水无法上岸根因定位与彻底修复（`CampusCoords.js`, `CampusCollider.js`, `main.js`）
+- **根因诊断**：① 旧 `POND_BOUNDS` 矩形包围盒直接覆盖整个笔架山陆地半岛，在单面坡体陡面行走时 `floorAt` 遇 `f.naturalSlope` 返回 `null` 后，`tryStep` 的 `|| inWaterZone` 分支穿透坡面表皮，令 `useBasinBed` 接管并将角色拉入 `-4.35m` 山底空腔水域；② 进入 `player.swimming` 后角色高度被锁在 `WATER_Y - 0.68`（`-1.874m`）且 `tryStartPlayerVault()` 在游泳态早退，`Space` 无法翻越 `~0.0m` 驳岸。
+- **彻底修复**：
+  1. `CampusCoords.js` 新增 `isOnBijiashanHillCore(wx, wz)` 精准从 `isInPondXZ` 中排除笔架山半岛核心；`CampusCollider.js` 新增 `F_BRIDGE = 16`、`bucket.water`、`findHillSurfaceAbove()` 与 `isOpenWaterAt()`（脚下存在高于 `WATER_Y + 0.08` 的实心山体时拒绝水区判定）。
+  2. `floorAt(..., forbidSteepSlope = false)` 将陡坡拦截严格限定于水平 `tryStep` 探测，垂直支承与落点查询不再被 `naturalSlope` 置空；移除 `tryStep` 对 `inWaterZone` 的陡坡放行，并在 `moveCharacter` 末尾加入笔架山防隧穿纠偏护栏，杜绝任何方向落入山底。
+  3. 新增 `probeWaterEdgeClimb(pos, fwdX, fwdZ)` 扇形扫测（`[0, ±0.36, ±0.72] rad` × `[0.50..2.22]m`），在 `main.js` 落地 **双通道上岸**（近岸按 `Space` 撑岸攀上 + 水面向岸推 `W` ≥ `0.12s` 自动撑岸攀上），复用二段防穿模翻越轨迹稳落陆面 `0.30m` 处并提示「`按 Space 撑岸上岸（或向岸推 W 自动攀上）`」；同步升级 `unstuckNearest()` 水下/山底一键上提至干燥陆面。
+
+### 2. 丹阳主城一期 `7.86 km²` 无缝拓展、地标 GLB 与 `256m×256m` 流式分块（`scripts/danyang/build_danyang_phase1_glb.py`, `DanyangCityStreamer.js`, `FullMapUrbanRing.js`, `CampusWorld.js`, `AtmosphereAndSpace.js`）
+- **100% 无损保留校园底座**：6 个 `campus_v75_s0..s5.glb` 扇区（`12,299,412` 三角面）SHA-256 零改动；坐标域扩至 `DANYANG_BOUNDS`（`wx ∈ [-1280, 2120], wz ∈ [-1620, 1060]`，总面积 `7.86 km²`），练湖西扩至 `minX = -1220`（保持东岸 `-252m` 与码头/龙王坛不变），接入 **京杭大运河（58m 宽）**、**九曲河（34m）** 与 **简渎河（22m）** 三条实测折线水系。
+- **6 大核心地标 GLB (`public/assets/danyang_phase1_heroes.glb`, `1.15 MB`, 23 网格 / 11,068 面)**：明崇祯十年 **万善塔（46.7m，1F–7F 可徒步登顶 `+31.75m` 狙击平座 + 斗拱飞檐 + 铸铁塔刹）**、**万善大桥（`+6.6m` 四车道系杆拱桥，支持地面车过桥与快艇穿洞水陆双层通行）**、**小东门历史广场 · 普宁寺碑亭 · 开泰古石拱桥**、**丹阳市人民医院（15F + `+58.0m` 屋顶可降落直升机停机坪）**、**中国丹阳国际眼镜城（6F 弧形蓝灰幕墙 + 可步入光学中庭）**、**丹阳站高铁枢纽（波浪钢网架雨棚 + 铝合竖挺 Low-E 幕墙 + 入口雨棚 + 128m CRH 动车组）**、**丹凤公园**与**九曲河交汇船闸**；已注册进 `scripts/restore_assets.py` 一键校验链。
+- **`256m×256m` 流式分块与视觉打磨 (`DanyangCityStreamer.js`)**：构建 **`98` 个 256m 视锥+距离流式分块（`449` 栋苏南/江南/商贸建筑）**，省丹中南门自动剔除 `>90%`（仅 `9/98` 活跃）；首次截屏审查后补齐河道开槽苏南石材铺装地表、青石运河驳岸、万善/丹凤/站前公园绿带、实例化樟柳树阵（校内自动剔除保持低 DC）、16:40 暖金倒影翡翠运河水色与丹阳站铝合竖挺幕墙。
+
+### 3. 全图玩法闭环升级（`VehicleSystem.js`, `UnderwaterDragonShrine.js`, `RealisticLootProps.js`, `BotAndHordeDirector.js`, `public/index.html`, `server/index.mjs`）
+- **跨桥与运河载具**：`VehicleSystem.js` 新增 `hasBridgeDeck` 令地面车畅行万善大桥/开泰桥/练湖桥，开放京杭大运河/九曲河/简渎河快艇航道，抬升飞行器碰撞上限至 `70m` 适配 58m 医院停机坪，并在默认舰队新增京杭大运河武装快艇、万善公园 SUV、丹阳站轿跑、眼镜城 SUV 与医院 58m 停机坪 MH-6；AI 代驾 `getNavRoutePoints()` 跨运河自动走万善大桥。
+- **三节点龙王水脉与 34 处隐秘物资**：新增京杭大运河 `-4.50m` **镇水龙王行宫**（`x=1838, z=38`），与砚池、练湖构成 3 节点古水脉闭环；新增 6 处丹阳城专属 1:1 隐秘物资（全图总计 `34` 处）；`M` 舆图升级 **丹阳主城 `8km²` / 外环 `1.4km` / 校园核心** 三档缩放（含右边缘防裁边标签）与 **40 处战术据点**；全端及服务端升级至 `8.0.0`。
+
+### 4. V8.0 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**45/45 PASS（`5.56s`）**（新增 Check 42–45 覆盖笔架山 24 向陡坡零穿模 + 四大水系上岸、丹阳 6 大地标/中庭/58m 停机坪、万善塔 1–7F + 万善大桥水陆双层通行 + 运河龙王 + 256m 空间分块剔除）。
+- **RTX 4060 实机 1080p 回归 + V8.0 五张高清视觉验收 (`docs/qa_v35_perf_report.json` & `scripts/qa_v80_danyang_visual.mjs`)**：
+  - 省丹中南门 1080p 满画质：`drawCalls = 458`、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`overall180 = 77.3 FPS`（`hipfirePan 88.9 FPS` / `walkAcrossTrees 86.2 FPS` / `pipAdsFiring 62.6 FPS` / `p99 20.9ms` / `runJumpLift 1.12m`），手机 `844×390` `overlaps = []`。
+  - 丹阳城五张 1080p 视觉图全绿目检：`v80_bijiashan_water_climb_fixed.png`（砚池上岸 `112 FPS / 341 DC`）、`v80_wanshan_pagoda_and_grand_canal.png`（万善大桥望 46.7m 万善塔 `142 FPS / 406 DC`）、`v80_wanshan_7f_sniper_view.png`（万善塔 7F 狙击平座 `177–182 FPS / 124 DC`）、`v80_danyang_station_and_glasses_city.png`（丹阳站幕墙与 CRH 动车 `231–240 FPS / 104 DC`）与 `v80_xiaodongmen_and_danyang_map.png`（三档 `7.86 km²` 舆图零裁边）。
+  - 真机浏览器纯键鼠实测 `http://localhost:3000/`：笔架山行走稳守 `站立`（`53 FPS / 237 DC` 零穿模）、砚池落水→`Space` 攀爬上岸恢复 `站立`、`M` 舆图传送万善塔（`57–60 FPS / 100 DC`），**0 控制台/页面报错**。
