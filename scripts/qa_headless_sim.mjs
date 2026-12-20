@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.8.0', `Expected server version 5.8.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.9.0', `Expected server version 5.9.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.8.0', `Server /api/health must report version 5.8.0 (got ${health52.version})`);
+      assert.equal(health52.version, '5.9.0', `Server /api/health must report version 5.9.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1847,7 +1847,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '5.8.0', `/api/rooms must report version 5.8.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '5.9.0', `/api/rooms must report version 5.9.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1872,7 +1872,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V5.8'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V5.9'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2073,7 +2073,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V5.8'), 'index.html must declare SDZGTA V5.8');
+      assert.ok(html57.includes('SDZGTA V5.9'), 'index.html must declare SDZGTA V5.9');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2205,7 +2205,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '5.8.0'"), 'main.js must report version 5.8.0');
+      assert.ok(mainSrc58.includes("version: '5.9.0'"), 'main.js must report version 5.9.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -2219,8 +2219,105 @@ async function run() {
     }
   })();
 
+  // 23. V5.9 Karambit 5-State CS2 Choreography (0.42s Ring-Whip Draw, 3-Combo + Heavy Slash, Zero-Idle-DC Crescent Trail, Open-Finger Inspect & F-Spam Loop, 3P Slash Arc)
+  (() => {
+    const t37 = performance.now();
+    try {
+      const sc59 = new THREE.Scene();
+      const cam59 = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 500);
+      cam59.position.set(0, 1.6, 0);
+      const vfx59 = new VFXPool(sc59);
+      const aud59 = new ProceduralAudio();
+      const wpn59 = new WeaponSystem(sc59, cam59, collider, vfx59, aud59);
+
+      // 23a. 0.42s CS:GO Finger-Ring Whip Draw + Open Catch Fingers + Audio + Instant Draw-Cancel into Attack
+      wpn59.equip('karambit');
+      assert.equal(wpn59.drawDuration, 0.42, 'Karambit drawDuration must be 0.42s for index-ring whip-out');
+      assert.ok(aud59.getAcousticDiagnostics().knifeDrawCount >= 1, 'Equipping Karambit must play playKnifeDraw foley');
+      const ud59 = wpn59.viewMesh.userData;
+      assert.ok(ud59.knifePivot && ud59.karambitFingers && ud59.slashTrail, 'Karambit viewmodel must expose knifePivot, karambitFingers & slashTrail');
+      wpn59.updateViewModel(0.14, true, false, false, 0, false, {});
+      assert.ok(ud59.knifePivot.rotation.x < -1.0, `Mid-draw Karambit must whip-spin around index ring (rot.x=${ud59.knifePivot.rotation.x})`);
+      assert.ok(Math.abs(ud59.karambitFingers.rotation.y) > 0.35, `Mid-draw Karambit must open catch fingers (rot.y=${ud59.karambitFingers.rotation.y})`);
+      assert.equal(ud59.slashTrail.visible, false, 'Karambit crescent slashTrail MUST stay hidden (0 DC) when idle/drawing');
+
+      // 23b. 3-Stage Light Combo (0 -> 1 -> 2 -> 0), Instant Draw-Cancel, Independent Left Parry Hand & Zero-Idle-DC Crescent Trail
+      wpn59.fireCooldown = 0;
+      const combosSeen = [];
+      for (let c = 0; c < 4; c++) {
+        wpn59.fireCooldown = 0;
+        const mRes = wpn59.meleeAttack(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 0, -1), [], null, null, { heavy: false });
+        assert.ok(mRes, `Combo slash ${c} must execute cleanly`);
+        assert.equal(wpn59.drawTimer, 0, 'meleeAttack must instant-cancel drawTimer for 0ms combat delay');
+        combosSeen.push(wpn59.meleeCombo);
+      }
+      assert.deepEqual(combosSeen, [0, 1, 2, 0], `Light attacks within combo window must cycle 0->1->2->0 (got ${JSON.stringify(combosSeen)})`);
+
+      wpn59.setMeleePreviewProgress(0.28, false, 1);
+      wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+      assert.equal(ud59.slashTrail.visible, true, 'Karambit crescent slashTrail must illuminate during strike apex (p=0.28)');
+      assert.ok(Math.abs(ud59.leftHandGroup.position.x) > 0.01, 'Left CQB parry hand must counter-move independently during right-hand slash');
+      wpn59.setMeleePreviewProgress(-1, false, 0);
+      wpn59.meleeSwingTimer = 0;
+      wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+      assert.equal(ud59.slashTrail.visible, false, 'Karambit crescent slashTrail must hide immediately after swing (0 idle DC)');
+
+      // 23c. 3-Act Open-Finger Inspect (Zero Finger Clipping) + CS2 Continuous F-Spam Ring Flourish Loop
+      wpn59.setInspectPreviewProgress(0.22);
+      wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+      assert.ok(ud59.knifePivot.rotation.x > 4.0, 'Act 1 Karambit inspect must spin >4 rad around index ring');
+      assert.ok(Math.abs(ud59.karambitFingers.rotation.y) > 0.40, `Act 1 inspect must open catch fingers to avoid clipping (rot.y=${ud59.karambitFingers.rotation.y})`);
+      wpn59.setInspectPreviewProgress(0.96);
+      wpn59.updateViewModel(0.016, true, false, false, 0, false, {});
+      assert.ok(Math.abs(ud59.karambitFingers.rotation.y) < 0.05, 'Act 3 inspect catch must snap fingers shut onto G10 grip');
+      wpn59.setInspectPreviewProgress(-1);
+      wpn59.startInspect();
+      wpn59.inspectTimer = wpn59.inspectDuration * 0.65; // simulate mid-inspect p=0.35
+      const fSpamOk = wpn59.startInspect();
+      assert.equal(fSpamOk, true, 'Mid-inspect F-spam must re-trigger continuous Karambit ring flourish');
+      assert.ok(wpn59._karambitSpinLoop >= 1, 'Mid-inspect F-spam must advance _karambitSpinLoop');
+
+      // 23d. 3P Avatar Karambit Cross-Body Slash Arc & High-Guard Left Hand
+      const av59 = new TacticalAvatar({ team: 'alpha', operatorId: 'student', weaponId: 'karambit' });
+      const mkB59 = (n, x, y, z, p) => { const b = new THREE.Bone(); b.name = n; b.position.set(x, y, z); p.add(b); return b; };
+      const root59 = new THREE.Group();
+      const pel59 = mkB59('Pelvis', 0, 0.92, 0, root59);
+      const sp1 = mkB59('Spine1', 0, 0.14, 0, pel59);
+      const sp2 = mkB59('Spine2', 0, 0.16, 0, sp1);
+      const ch59 = mkB59('Chest', 0, 0.18, 0, sp2);
+      const nk59 = mkB59('Neck', 0, 0.16, 0, ch59);
+      mkB59('Head', 0, 0.14, 0, nk59);
+      for (const [sd, sx] of [['L', 1], ['R', -1]]) {
+        const cl = mkB59(`Clavicle_${sd}`, sx * 0.08, 0.12, 0, ch59);
+        const ua = mkB59(`UpperArm_${sd}`, sx * 0.12, 0, 0, cl);
+        const fa = mkB59(`ForeArm_${sd}`, 0, -0.26, 0, ua);
+        const tw = mkB59(`ForeArmTwist_${sd}`, 0, -0.12, 0, fa);
+        mkB59(`Hand_${sd}`, 0, -0.12, 0, tw);
+      }
+      root59.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ name: 'Jacket' })));
+      const mkC59 = (n) => new THREE.AnimationClip(n, 0.8, [new THREE.VectorKeyframeTrack('Pelvis.position', [0, 0.4, 0.8], [0, 0.92, 0, 0, 0.93, 0, 0, 0.92, 0])]);
+      av59._mountSkinnedAsset('student', { scene: root59, animations: ['Idle', 'Walk', 'Run', 'CrouchIdle', 'CrouchWalk', 'Jump'].map(mkC59) });
+      sc59.add(av59.root);
+      av59.updateAnimation(0.016, { speed: 0, pitch: 0, nearCamera: true });
+      const rotYRest = av59.skinnedWeaponMount.rotation.y;
+      av59.triggerFireKick(1.0);
+      av59.updateAnimation(0.016, { speed: 0, pitch: 0, nearCamera: true });
+      const rotYSlash = av59.skinnedWeaponMount.rotation.y;
+      assert.ok(Math.abs(rotYSlash - rotYRest) > 0.35, `3P Karambit fireKick must sweep weapon mount across slash arc (delta=${(rotYSlash - rotYRest).toFixed(3)})`);
+
+      report.passed++;
+      report.checks.push({ name: 'V5.9 Karambit 5-state CS2 choreography (0.42s ring-whip draw, 3-combo+heavy, zero-idle-DC trail, open-finger inspect/F-spam, 3P slash)', ok: true, ms: +(performance.now() - t37).toFixed(1) });
+      console.log(`  [PASS] V5.9 Karambit 5-state CS2 choreography (0.42s ring-whip draw, 3-combo+heavy, zero-idle-DC trail, open-finger inspect/F-spam, 3P slash) (${(performance.now() - t37).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed = (report.failed || 0) + 1;
+      report.checks.push({ name: 'V5.9 check 37', ok: false, error: err.message });
+      console.error('  [FAIL] V5.9 check 37:', err.message);
+      throw err;
+    }
+  })();
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.8 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.9 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

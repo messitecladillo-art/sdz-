@@ -907,59 +907,125 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
   };
 
   // =========================================================================
-  // 1. Right Trigger Hand (locked to weapon GripSocket!)
+  // 1. Right Trigger / Reverse-Grip Karambit Hand (locked to weapon GripSocket!)
   // =========================================================================
   const rGroup = new THREE.Group();
-  const gP = gripPos || new THREE.Vector3(0, -0.082, isSmg ? 0.07 : 0.095);
-  const rPalmPos = new THREE.Vector3(gP.x + 0.020, gP.y + 0.002, gP.z + 0.012);
-  const rWristPos = rPalmPos.clone().add(new THREE.Vector3(0.044, -0.052, 0.086));
-  const rElbowPos = rWristPos.clone().add(new THREE.Vector3(0.095, -0.105, 0.205));
+  let karambitFingers = null;
+  if (mode === 'karambit') {
+    // V5.9 Authentic CS:GO / CS2 Reverse-Grip Karambit Right Hand:
+    // - Index finger threads coaxially through the top brass retention ring (0.012, 0.022, 0.010)
+    // - Middle/Ring/Pinky + Thumb live inside `karambitFingers` sub-group so they OPEN cleanly during 360° ring-spins!
+    const rPalmPos = new THREE.Vector3(0.030, -0.032, 0.026);
+    const rWristPos = new THREE.Vector3(0.072, -0.088, 0.112);
+    const rElbowPos = new THREE.Vector3(0.215, -0.295, 0.540);
 
-  const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.036, 8, 14), gloveMat);
-  rPalm.scale.set(0.94, 1.0, 1.14);
-  rPalm.position.copy(rPalmPos);
-  rGroup.add(rPalm);
-  const rKnuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.044, 5, 12), knuckleMat);
-  rKnuckle.rotation.z = Math.PI / 2;
-  rKnuckle.position.set(rPalmPos.x + 0.006, rPalmPos.y + 0.024, rPalmPos.z - 0.014);
-  rGroup.add(rKnuckle);
-  // 3-phalanx trigger index finger curved onto trigger!
-  addThreePhalanxFinger(
-    rGroup,
-    new THREE.Vector3(rPalmPos.x + 0.008, rPalmPos.y + 0.026, rPalmPos.z - 0.018),
-    new THREE.Vector3(rPalmPos.x + 0.005, rPalmPos.y + 0.032, rPalmPos.z - 0.046),
-    new THREE.Vector3(rPalmPos.x - 0.008, rPalmPos.y + 0.028, rPalmPos.z - 0.062),
-    new THREE.Vector3(rPalmPos.x - 0.018, rPalmPos.y + 0.022, rPalmPos.z - 0.058),
-    0.0082
-  );
-  // Middle, Ring, Pinky curled tightly around pistol grip
-  for (let f = 0; f < 3; f++) {
-    const fy = rPalmPos.y + 0.010 - f * 0.0175;
+    const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.038, 8, 14), gloveMat);
+    rPalm.rotation.set(0.22, 0.15, -0.18);
+    rPalm.scale.set(0.92, 1.04, 1.06);
+    rPalm.position.copy(rPalmPos);
+    rGroup.add(rPalm);
+
+    const rKnuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.010, 0.044, 5, 12), knuckleMat);
+    rKnuckle.rotation.set(0.16, 0.10, 0.12);
+    rKnuckle.position.set(rPalmPos.x + 0.008, rPalmPos.y + 0.008, rPalmPos.z - 0.016);
+    rGroup.add(rKnuckle);
+
+    // Fixed 3-phalanx Index Finger hooked coaxially THROUGH the brass ring (hole along X at (0.012, 0.022, 0.010))
     addThreePhalanxFinger(
       rGroup,
-      new THREE.Vector3(rPalmPos.x + 0.006, fy, rPalmPos.z - 0.014),
-      new THREE.Vector3(rPalmPos.x - 0.016, fy - 0.002, rPalmPos.z - 0.028),
-      new THREE.Vector3(rPalmPos.x - 0.034, fy - 0.004, rPalmPos.z - 0.018),
-      new THREE.Vector3(rPalmPos.x - 0.032, fy - 0.004, rPalmPos.z - 0.002),
-      0.0080 - f * 0.0005
+      new THREE.Vector3(0.032, 0.018, 0.022),
+      new THREE.Vector3(0.012, 0.022, 0.010),
+      new THREE.Vector3(-0.006, 0.018, 0.004),
+      new THREE.Vector3(-0.006, 0.004, 0.006),
+      0.0082
     );
-  }
-  // Opposable thumb wrapping over grip backstrap
-  addOrientedLimb(rGroup, new THREE.Vector3(rPalmPos.x - 0.010, rPalmPos.y + 0.014, rPalmPos.z + 0.012),
-    new THREE.Vector3(rPalmPos.x - 0.026, rPalmPos.y + 0.024, rPalmPos.z - 0.002), 0.0096, 0.0086, gloveMat, true);
-  addOrientedLimb(rGroup, new THREE.Vector3(rPalmPos.x - 0.026, rPalmPos.y + 0.024, rPalmPos.z - 0.002),
-    new THREE.Vector3(rPalmPos.x - 0.034, rPalmPos.y + 0.020, rPalmPos.z - 0.022), 0.0084, 0.0070, skinMat, true);
 
-  addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.030, 0.036, cuffMat, false);
-  addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.044, sleeveMat, true);
-  if (!isXiaoyizi) {
-    for (const off of [-0.009, 0.009]) {
-      addOrientedLimb(
-        rGroup,
-        rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
-        rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
-        0.0046, 0.0046, stripeMat, false
+    // Articulated Catch Fingers Pivot (Middle / Ring / Pinky / Thumb open outward when ring-spinning!)
+    karambitFingers = new THREE.Group();
+    const kfOrigin = new THREE.Vector3(0.030, -0.030, 0.016);
+    karambitFingers.position.copy(kfOrigin);
+    const rel = (x, y, z) => new THREE.Vector3(x - kfOrigin.x, y - kfOrigin.y, z - kfOrigin.z);
+    for (let f = 0; f < 3; f++) {
+      const fy = -0.008 - f * 0.018;
+      const fz = 0.014 + f * 0.003;
+      addThreePhalanxFinger(
+        karambitFingers,
+        rel(0.028, fy, fz + 0.006),
+        rel(0.014, fy - 0.002, fz - 0.018),
+        rel(-0.004, fy - 0.003, fz - 0.012),
+        rel(0.002, fy - 0.003, fz + 0.002),
+        0.0080 - f * 0.0004
       );
+    }
+    // Opposable thumb capping the upper spine right under the retention ring
+    addOrientedLimb(karambitFingers, rel(0.018, -0.004, 0.030), rel(0.002, 0.004, 0.022), 0.0094, 0.0084, gloveMat, true);
+    addOrientedLimb(karambitFingers, rel(0.002, 0.004, 0.022), rel(-0.006, 0.000, 0.006), 0.0082, 0.0068, skinMat, true);
+    rGroup.add(karambitFingers);
+
+    addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.030, 0.036, cuffMat, false);
+    addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.044, sleeveMat, true);
+    if (!isXiaoyizi) {
+      for (const off of [-0.009, 0.009]) {
+        addOrientedLimb(
+          rGroup,
+          rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
+          rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
+          0.0046, 0.0046, stripeMat, false
+        );
+      }
+    }
+  } else {
+    const gP = gripPos || new THREE.Vector3(0, -0.082, isSmg ? 0.07 : 0.095);
+    const rPalmPos = new THREE.Vector3(gP.x + 0.020, gP.y + 0.002, gP.z + 0.012);
+    const rWristPos = rPalmPos.clone().add(new THREE.Vector3(0.044, -0.052, 0.086));
+    const rElbowPos = rWristPos.clone().add(new THREE.Vector3(0.095, -0.105, 0.205));
+
+    const rPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.036, 8, 14), gloveMat);
+    rPalm.scale.set(0.94, 1.0, 1.14);
+    rPalm.position.copy(rPalmPos);
+    rGroup.add(rPalm);
+    const rKnuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.044, 5, 12), knuckleMat);
+    rKnuckle.rotation.z = Math.PI / 2;
+    rKnuckle.position.set(rPalmPos.x + 0.006, rPalmPos.y + 0.024, rPalmPos.z - 0.014);
+    rGroup.add(rKnuckle);
+    // 3-phalanx trigger index finger curved onto trigger!
+    addThreePhalanxFinger(
+      rGroup,
+      new THREE.Vector3(rPalmPos.x + 0.008, rPalmPos.y + 0.026, rPalmPos.z - 0.018),
+      new THREE.Vector3(rPalmPos.x + 0.005, rPalmPos.y + 0.032, rPalmPos.z - 0.046),
+      new THREE.Vector3(rPalmPos.x - 0.008, rPalmPos.y + 0.028, rPalmPos.z - 0.062),
+      new THREE.Vector3(rPalmPos.x - 0.018, rPalmPos.y + 0.022, rPalmPos.z - 0.058),
+      0.0082
+    );
+    // Middle, Ring, Pinky curled tightly around pistol grip
+    for (let f = 0; f < 3; f++) {
+      const fy = rPalmPos.y + 0.010 - f * 0.0175;
+      addThreePhalanxFinger(
+        rGroup,
+        new THREE.Vector3(rPalmPos.x + 0.006, fy, rPalmPos.z - 0.014),
+        new THREE.Vector3(rPalmPos.x - 0.016, fy - 0.002, rPalmPos.z - 0.028),
+        new THREE.Vector3(rPalmPos.x - 0.034, fy - 0.004, rPalmPos.z - 0.018),
+        new THREE.Vector3(rPalmPos.x - 0.032, fy - 0.004, rPalmPos.z - 0.002),
+        0.0080 - f * 0.0005
+      );
+    }
+    // Opposable thumb wrapping over grip backstrap
+    addOrientedLimb(rGroup, new THREE.Vector3(rPalmPos.x - 0.010, rPalmPos.y + 0.014, rPalmPos.z + 0.012),
+      new THREE.Vector3(rPalmPos.x - 0.026, rPalmPos.y + 0.024, rPalmPos.z - 0.002), 0.0096, 0.0086, gloveMat, true);
+    addOrientedLimb(rGroup, new THREE.Vector3(rPalmPos.x - 0.026, rPalmPos.y + 0.024, rPalmPos.z - 0.002),
+      new THREE.Vector3(rPalmPos.x - 0.034, rPalmPos.y + 0.020, rPalmPos.z - 0.022), 0.0084, 0.0070, skinMat, true);
+
+    addOrientedLimb(rGroup, rPalmPos, rWristPos, 0.030, 0.036, cuffMat, false);
+    addOrientedLimb(rGroup, rWristPos, rElbowPos, 0.037, 0.044, sleeveMat, true);
+    if (!isXiaoyizi) {
+      for (const off of [-0.009, 0.009]) {
+        addOrientedLimb(
+          rGroup,
+          rWristPos.clone().add(new THREE.Vector3(0.028, 0.024 + off, 0)),
+          rElbowPos.clone().add(new THREE.Vector3(0.033, 0.026 + off, 0)),
+          0.0046, 0.0046, stripeMat, false
+        );
+      }
     }
   }
   hands.add(rGroup);
@@ -985,7 +1051,9 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
     : mode === 'grenade'
     ? lPalmPos.clone().add(new THREE.Vector3(-0.068, -0.056, 0.082))
     : lPalmPos.clone().add(new THREE.Vector3(-0.066, -0.064, 0.078));
-  const lElbowPos = lWristPos.clone().add(new THREE.Vector3(-0.148, -0.146, 0.185));
+  const lElbowPos = mode === 'karambit'
+    ? lWristPos.clone().add(new THREE.Vector3(-0.185, -0.210, 0.360))
+    : lWristPos.clone().add(new THREE.Vector3(-0.148, -0.146, 0.185));
 
   const lPalm = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.040, 8, 14), gloveMat);
   if (mode === 'pistol') {
@@ -1155,7 +1223,7 @@ function buildFirstPersonHands(tex, isSmg, gripPos = null, forePos = null, verti
   }
   hands.add(lGroup);
 
-  return { group: hands, leftGroup: lGroup, rightGroup: rGroup };
+  return { group: hands, leftGroup: lGroup, rightGroup: rGroup, karambitFingers };
 }
 
 /**
@@ -1367,60 +1435,89 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
       color: 0x62d6dc,
       map: tex.gunmetal || null,
       emissive: 0x0d3640,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.26,
       metalness: 0.92,
-      roughness: 0.16,
+      roughness: 0.15,
     });
-    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xeaf7ff, metalness: 0.96, roughness: 0.10 });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xeef9ff, metalness: 0.96, roughness: 0.09 });
+    const fullerMat = new THREE.MeshStandardMaterial({ color: 0x18323e, metalness: 0.85, roughness: 0.28 });
     const g10Mat = new THREE.MeshStandardMaterial({ color: 0x1b2128, map: tex.nylon || null, roughness: 0.62, metalness: 0.18 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xdcb252, metalness: 0.90, roughness: 0.20 });
 
-    // V5.1 Pivot centered cleanly at the brass index retention ring so CS2 whip-spins stay locked on the index finger!
+    // V5.9 Authentic CS:GO/CS2 Reverse-Grip Karambit:
+    // Pivot sits coaxially at the top brass index-finger retention ring (0.012, 0.022, 0.010)
+    // so knifePivot.rotation.x whips the entire knife cleanly around the index finger!
     const knifePivot = new THREE.Group();
-    knifePivot.position.set(0.004, -0.020, 0.036);
-    const ringZ = 0.056;
-    // Ergonomic curved G10 grip handle + finger notches + 3 brass Torx screws + index retention ring at pivot origin (0,0,0)
-    for (let i = 0; i < 4; i++) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.032), g10Mat);
-      seg.position.set(0, -0.004 - i * 0.014, (0.028 - ringZ) - i * 0.024);
-      seg.rotation.x = 0.26 - i * 0.14;
-      knifePivot.add(seg);
-    }
-    for (let s = 0; s < 3; s++) {
-      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.016, 8), brassMat);
-      screw.rotation.z = Math.PI / 2;
-      screw.position.set(0, -0.008 - s * 0.012, (0.018 - ringZ) - s * 0.022);
-      knifePivot.add(screw);
-    }
-    const fingerRing = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0044, 8, 18), brassMat);
+    knifePivot.position.set(0.012, 0.022, 0.010);
+
+    // 1. Top Brass Retention Ring + Pommel Spur at pivot origin (0,0,0)
+    const fingerRing = new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0042, 10, 22), brassMat);
     fingerRing.rotation.y = Math.PI / 2;
     fingerRing.position.set(0, 0, 0);
     knifePivot.add(fingerRing);
+    const ringSpur = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.009, 0.011), brassMat);
+    ringSpur.position.set(0, 0.016, 0.012);
+    ringSpur.rotation.x = -0.45;
+    knifePivot.add(ringSpur);
 
-    // Sculpted curved titanium hawkbill blade (6 tapered segments + razor inner bevel + fuller spine!)
-    const bladeCurve = [
-      { y: -0.032, z: -0.054 - ringZ, len: 0.042, h: 0.028, rx: 0.10 },
-      { y: -0.028, z: -0.088 - ringZ, len: 0.042, h: 0.026, rx: 0.34 },
-      { y: -0.014, z: -0.118 - ringZ, len: 0.040, h: 0.023, rx: 0.62 },
-      { y: 0.010,  z: -0.142 - ringZ, len: 0.036, h: 0.019, rx: 0.92 },
-      { y: 0.038,  z: -0.156 - ringZ, len: 0.032, h: 0.014, rx: 1.24 },
-      { y: 0.064,  z: -0.160 - ringZ, len: 0.026, h: 0.008, rx: 1.52 },
-    ];
-    for (const seg of bladeCurve) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.0042, seg.h, seg.len), bladeMat);
-      b.position.set(0, seg.y, seg.z);
-      b.rotation.x = seg.rx;
+    // 2. Downward Reverse-Grip Contoured G10 Handle + Full-Tang Titanium Liner + 3 Brass Torx Screws + Pinky Bolster
+    for (let i = 0; i < 4; i++) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.0145, 0.023, 0.027), g10Mat);
+      seg.position.set(0, -0.025 - i * 0.019, 0.004 + Math.sin(i * 0.85) * 0.007);
+      seg.rotation.x = -0.12 - i * 0.05;
+      knifePivot.add(seg);
+    }
+    const tangLiner = new THREE.Mesh(new THREE.BoxGeometry(0.0048, 0.076, 0.0295), bladeMat);
+    tangLiner.position.set(0, -0.054, 0.008);
+    tangLiner.rotation.x = -0.18;
+    knifePivot.add(tangLiner);
+    for (let s = 0; s < 3; s++) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0165, 8), brassMat);
+      screw.rotation.z = Math.PI / 2;
+      screw.position.set(0, -0.030 - s * 0.022, 0.007 + s * 0.0025);
+      knifePivot.add(screw);
+    }
+    const bolster = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.011, 0.031), g10Mat);
+    bolster.position.set(0, -0.092, 0.012);
+    bolster.rotation.x = -0.28;
+    knifePivot.add(bolster);
+
+    // 3. Analytical C1-Tangent Circular-Arc Hawkbill Titanium Claw Blade (emerging from pinky side, curving forward & up!)
+    const arcCy = -0.048;
+    const arcCz = -0.048;
+    const arcR = 0.074;
+    const segCount = 8;
+    for (let k = 0; k < segCount; k++) {
+      const u = k / (segCount - 1);
+      const theta = -0.62 + u * 1.84; // -0.62 -> +1.22 rad
+      const by = arcCy - arcR * Math.cos(theta);
+      const bz = arcCz - arcR * Math.sin(theta);
+      const segLen = 0.0265 - u * 0.006;
+      const segH = 0.0265 * (1 - u * 0.74);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.0044, segH, segLen), bladeMat);
+      b.position.set(0, by, bz);
+      b.rotation.x = theta;
       knifePivot.add(b);
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.0018, 0.004, seg.len * 1.02), edgeMat);
-      edge.position.set(0, seg.y + seg.h * 0.48, seg.z);
-      edge.rotation.x = seg.rx;
+
+      // Gleaming silver inner concave razor bevel along local +Y
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.0018, 0.0042, segLen * 1.04), edgeMat);
+      edge.position.set(0, by + Math.cos(theta) * (segH * 0.48), bz + Math.sin(theta) * (segH * 0.48));
+      edge.rotation.x = theta;
       knifePivot.add(edge);
+
+      // Machined dark titanium fuller groove along first 5 segments
+      if (k < 5) {
+        const fl = new THREE.Mesh(new THREE.BoxGeometry(0.0052, segH * 0.24, segLen * 0.84), fullerMat);
+        fl.position.set(0, by - Math.cos(theta) * (segH * 0.06), bz - Math.sin(theta) * (segH * 0.06));
+        fl.rotation.x = theta;
+        knifePivot.add(fl);
+      }
     }
     g.add(knifePivot);
 
     if (!isViewModel) {
       const batched = mergeGroupByMaterial(g);
-      batched.userData = { muzzleZ: -0.16, gripSockets: WEAPON_GRIP_SOCKETS.karambit };
+      batched.userData = { muzzleZ: -0.14, gripSockets: WEAPON_GRIP_SOCKETS.karambit };
       WEAPON_3P_CACHE.set(cacheKey3P, batched);
       return batched.clone();
     }
@@ -1428,17 +1525,59 @@ export function buildWeaponMesh(weaponId, isViewModel = false, operatorId = 'stu
     const builtHands = buildFirstPersonHands(
       tex,
       true,
-      new THREE.Vector3(0.006, -0.044, 0.026),
-      new THREE.Vector3(-0.155, -0.088, -0.042),
+      new THREE.Vector3(0.012, -0.032, 0.016),
+      new THREE.Vector3(-0.245, -0.115, -0.020),
       false,
       operatorId,
       'karambit'
     );
     g.add(builtHands.group);
 
+    // Pre-allocated Zero-Idle-DC 1P Crescent Blade Slash Ribbon in XZ Forward Cutting Plane (visible ONLY during whip apex!)
+    const trailSteps = 14;
+    const tPos = new Float32Array((trailSteps + 1) * 2 * 3);
+    const tIdx = [];
+    for (let i = 0; i <= trailSteps; i++) {
+      const u = i / trailSteps;
+      const ang = -0.92 + u * 1.84;
+      const taper = Math.sin(u * Math.PI);
+      const rOut = 0.25;
+      const rIn = rOut - 0.044 * taper;
+      const s = Math.sin(ang), c = Math.cos(ang);
+      tPos[i * 6 + 0] = s * rIn;
+      tPos[i * 6 + 1] = 0;
+      tPos[i * 6 + 2] = -c * rIn;
+      tPos[i * 6 + 3] = s * rOut;
+      tPos[i * 6 + 4] = 0;
+      tPos[i * 6 + 5] = -c * rOut;
+      if (i < trailSteps) {
+        const a = i * 2, b = a + 1, cc = a + 2, d = a + 3;
+        tIdx.push(a, b, cc, b, d, cc);
+      }
+    }
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+    trailGeo.setIndex(tIdx);
+    const slashTrailMat = new THREE.MeshBasicMaterial({
+      color: 0x7ef6ff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const slashTrail = new THREE.Mesh(trailGeo, slashTrailMat);
+    slashTrail.position.set(-0.02, -0.035, -0.02);
+    slashTrail.visible = false;
+    g.add(slashTrail);
+
     g.userData = {
-      muzzleZ: -0.16,
+      muzzleZ: -0.14,
       knifePivot,
+      karambitFingers: builtHands.karambitFingers,
+      slashTrail,
+      slashTrailMat,
       gripMode: 'karambit',
       leftHandGroup: builtHands.leftGroup,
       rightHandGroup: builtHands.rightGroup,

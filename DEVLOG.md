@@ -522,3 +522,21 @@
 ### 4. V5.8 全链路验收结果
 - **无头 CLI QA (`npm run test:sim`)**：**36/36 PASS（`5.87s`）**（Check 35 + Check 36 全面验证 44 骨生物力学、翻越/攀爬/灌木/架枪、联机 Bits 5..8、浅角跳弹反射 vs 垂直终止、伴战潜行同步、腿伤跛行、稳频毛刺免疫及静态零 `shadowBlur` 守卫）。
 - **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态降至历史新低 **`390 DC`（`postQuality = 0.85` 满画质、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，180 帧综合 **`78.3 FPS`（`hipfirePan = 86.2 FPS`、`walkAcrossTrees = 88.9 FPS / max 16.5ms`、`pipAdsFiring = 64.6 FPS / max 24.8ms`、`p50 = 12.5ms`、`p95 = 16.8ms`、`p99 = 21.0ms`、`max = 24.8ms`）**；视觉复查 `v57_parkour_vault_and_biomechanics.png`（1P 翻越无缝零穿帮、`翻越` 姿态标签与 44 骨队友同框）、`v56_night_heli_searchlight_and_lights.png`（`224 FPS · 92 DC` 夜间 `135` 强光机腹探照灯）及 `844×390` 移动端步战/主驾全绿 **`overlaps: []`**；实机浏览器纯键鼠操作验收 `SDZGTA V5.8`、`W/Space/C` 动作与 `Esc` 总卷 `生涯撤离` 遥测条 `0` 报错通过；字库重建 `4,263` 码位，全仓合规与 `< 45 MB` 体积守卫全通过。
+
+---
+
+## V5.9 战术爪刀五态 CS2 动作彻底重做 × 反握食指穿环开合手指组 × 零闲置 DC 3D 月牙刀光 × 3P/联机跨身挥砍（383 DC / 86.1 FPS）
+
+### 1. 反握虎爪 1:1 重建、独立开合握指骨骼与视锥防断层前臂（`WeaponDefs.js`）
+- 废弃原手枪扳机握持，为 `mode === 'karambit'` 单独建制 CS:GO/CS2 经典**反握虎爪右手**：固定 3 指节食指沿 `X` 轴同轴穿过顶部黄铜保护环（`knifePivot` 锚定在 `(0.012, 0.022, 0.010)`），中指/无名指/小指与拇指独立编组为 `karambitFingers` 关节组，在转刀瞬间向外张开避让手柄、接刀瞬间干脆合拢。
+- 重建 `knifePivot` 内部 32 部件反握爪刀（黄铜保护环 + 尾刺、4 段向下人体工学 G10 握柄、青钛全龙骨内衬、3 枚黄铜星形螺钉、8 段 `C¹` 解析圆弧青钛曲刃 + 内凹银刃 + 暗钛血槽）；将 1P 双前臂延展过相机近裁剪面并将左手 CQB 招架位拉开至 `(-0.245, -0.115, -0.020)`，首次复拍后修正高角度横斩袖口露出并重构 `XZ` 水平斜切面预分配 `slashTrail` 3D 月牙刀光（闲置严格 `visible = false`、`0 DC`）。
+
+### 2. 五态 1P 爪刀动作编排、长按连斩、3P 挥砍与多段拟音（`WeaponSystem.js`, `ProceduralAudio.js`, `HumanoidBiomechanics.js`, `TacticalAvatar.js`, `main.js`）
+- **0.42s 出刀指环 360° 飞旋**：`equip('karambit')` 触发开指 `-2π` 穿环甩出、拍柄震动与 `ProceduralAudio.playKnifeDraw`（金属滑轨 + 转环 + G10 拍柄三层拟音），发起攻击立即清零 `drawTimer` 保持 `0ms` 响应。
+- **长按三段轻挥连斩 (`LMB`) + 重击蓄力背刺 (`RMB`)**：解除 `main.js` 近战连发禁令，支持按住左/右键连续挥砍；三段轻斩（`① 反手外挂横撩 → ② 正手回环横割 → ③ 指环旋腕挑劈`）与重击蓄力反手下扎采用「蓄力 → 爆发甩腕 → 阻尼回位」非对称曲线，将剧烈刀身翻转放于独立 `knifePivot` 以保持前臂自然出画，同步驱动左手独立招架反平衡、1P 镜头微震与三段差异化 `playMeleeSwing` / 背刺共振和弦。
+- **三幕开指检视 + CS2 连按 `F` 无限花式转环**：Act 1 开指 `+4π` 双圈飞旋（`ringSpin`）→ Act 2 侧刃逆光鉴赏 → Act 3 开指 `-2π` 反旋合指锁握（`knifeCatch`）；检视中途再按 `F` 无缝衔接连续转环循环。
+- **3P 与联机同步**：修正 3P 爪刀左手高位贴胸招架，挥砍时 `HumanoidBiomechanics` 沿 `_vFwd`/`_vRight` 驱动右臂交替跨身斜斩，经既有 `fire` 通道实时广播至全房并播放空间挥刀风声。
+
+### 3. V5.9 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**37/37 PASS（`5.68s`）**（新增 Check 37 完整校验 0.42s 出刀飞旋与 `0ms` 攻断、三段连斩 `0→1→2→0`、左手独立招架、`slashTrail` 挥砍点亮/闲置 `0 DC`、开指检视与 `F` 无限转环及 3P 跨身挥砍）。
+- **RTX 4060 实机 1080p + `844×390` 手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态刷新新低 **`383 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，180 帧综合 **`86.1 FPS`**（`hipfirePan 99.3 FPS / max 16.6ms`、`walkAcrossTrees 95.4 FPS / max 16.6ms`、`pipAdsFiring 69.9 FPS`、`p50 12.4ms`、`p95 16.7ms`）；复拍并肉眼逐帧复检 `v59_karambit_slash_and_ring_spin.png` 与 `v59_karambit_inspect_open_fingers.png` 确认水平斜切月牙刀光、反握食指穿环青锋与无断层双臂完全达标；实机浏览器纯键鼠检验 `SDZGTA V5.9`、`3` 切爪刀、三连轻斩、重刺与 `F` 转环检视 `0` 报错通过。

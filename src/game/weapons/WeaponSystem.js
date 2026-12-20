@@ -43,9 +43,12 @@ export class WeaponSystem {
     this.plateInsertTimer = 0;
     this.plateInsertDuration = 1.05;
     this.meleeSwingTimer = 0;
-    this.meleeSwingDuration = 0.28;
+    this.meleeSwingDuration = 0.30;
     this.meleeCombo = 0;
+    this.meleeComboResetTimer = 0;
     this.meleeHeavy = false;
+    this._karambitSpinLoop = 0;
+    this._qaMeleeProgress = -1;
     this.throwbackCount = 0;
     this.wallbangShots = 0;
     this.ricochetShots = 0;
@@ -154,7 +157,7 @@ export class WeaponSystem {
     if (WEAPON_DEFS[weaponId].slot <= 5) {
       this.primaryId = weaponId;
     }
-    this.fireCooldown = Math.min(this.fireCooldown, 0.14);
+    this.fireCooldown = Math.min(this.fireCooldown, weaponId === 'karambit' ? 0.10 : 0.14);
     this.reloading = false;
     this.reloadTimer = 0;
     this.reloadStage = 0;
@@ -166,6 +169,8 @@ export class WeaponSystem {
     this._curInspectPos.set(0, 0, 0);
     this._curInspectRot.set(0, 0, 0);
     this.meleeSwingTimer = 0;
+    this._qaMeleeProgress = -1;
+    this._karambitSpinLoop = 0;
     this.throwCookActive = false;
     this.throwCookBlend = 0;
     this.throwPinPulled = false;
@@ -173,8 +178,9 @@ export class WeaponSystem {
     this.throwCookFuse = 0;
     this._overcookTriggered = false;
     this.throwAnimTimer = 0;
-    this.drawDuration = weaponId === 'qsz92' ? 0.15 : (weaponId === 'karambit' || weaponId === 'throwable') ? 0.18 : 0.26;
+    this.drawDuration = weaponId === 'qsz92' ? 0.15 : weaponId === 'karambit' ? 0.42 : weaponId === 'throwable' ? 0.18 : 0.26;
     this.drawTimer = this.drawDuration;
+    if (weaponId === 'karambit') this.audio?.playKnifeDraw?.();
     this.sprayCount = 0;
     this._rfAcc = 0.05;
     this.muzzleFlashVis = 0;
@@ -276,12 +282,41 @@ export class WeaponSystem {
 
   startInspect() {
     if (this.reloading) return false;
+    if (this.activeId === 'karambit') {
+      this.drawTimer = 0;
+      const curProg = this.inspectTimer > 0 ? (1 - this.inspectTimer / Math.max(0.1, this.inspectDuration)) : 0;
+      if (this.inspectTimer > 0 && curProg > 0.22) {
+        // CS2 Infinite F-Spam Ring-Spin Flourish Loop!
+        this.inspectTimer = this.inspectDuration * 0.92;
+        this.inspectStage = 0;
+        this._qaInspectProgress = -1;
+        this._karambitSpinLoop = (this._karambitSpinLoop + 1) % 4;
+        this.audio?.playInspectFoley?.('ringSpin');
+        return true;
+      }
+      this.inspectTimer = this.inspectDuration;
+      this.inspectStage = 0;
+      this._qaInspectProgress = -1;
+      this.audio?.playInspectFoley?.('ringSpin');
+      return true;
+    }
     this.inspectTimer = this.inspectDuration;
     this.inspectStage = 0;
     this._qaInspectProgress = -1;
     this.charmSwing = Math.min(0.70, this.charmSwing + 0.38);
-    this.audio?.playInspectFoley?.(this.activeId === 'karambit' ? 'spin' : 'cloth');
+    this.audio?.playInspectFoley?.('cloth');
     return true;
+  }
+
+  setMeleePreviewProgress(prog = -1, heavy = false, combo = 0) {
+    this._qaMeleeProgress = prog;
+    this.meleeHeavy = !!heavy;
+    this.meleeCombo = ((combo % 3) + 3) % 3;
+    if (prog >= 0) {
+      this.drawTimer = 0;
+      this.inspectTimer = 0;
+      this._qaInspectProgress = -1;
+    }
   }
 
   setInspectPreviewProgress(prog = -1) {
@@ -617,11 +652,14 @@ export class WeaponSystem {
     const heavy = !!opts.heavy;
     const ownerId = opts.ownerId || 'local';
     const team = opts.team || 'alpha';
-    this.fireCooldown = heavy ? 0.64 : 0.33;
-    this.meleeSwingDuration = heavy ? 0.44 : 0.28;
+    this.drawTimer = 0;
+    this.meleeCombo = (!heavy && this.meleeComboResetTimer > 0) ? ((this.meleeCombo + 1) % 3) : 0;
+    this.meleeComboResetTimer = 0.95;
+    this.fireCooldown = heavy ? 0.62 : 0.31;
+    this.meleeSwingDuration = heavy ? 0.46 : (this.meleeCombo === 2 ? 0.34 : 0.30);
     this.meleeSwingTimer = this.meleeSwingDuration;
     this.meleeHeavy = heavy;
-    this.meleeCombo = (this.meleeCombo + 1) & 1;
+    this._qaMeleeProgress = -1;
     this._cancelInspectSmooth();
 
     const range = heavy ? 2.65 : 2.45;
@@ -670,7 +708,7 @@ export class WeaponSystem {
       const baseDmg = isBackstab ? def.backstabDamage : heavy ? def.heavyDamage : def.damage;
       const rawDamage = hitZone === 'head' && !isBackstab ? baseDmg * def.headMult : baseDmg;
       this.vfx?.spawnImpact(hitPoint, dir.clone().negate(), isBackstab ? 'shield' : 'armor');
-      this.audio?.playMeleeSwing?.(heavy, 'armor');
+      this.audio?.playMeleeSwing?.(heavy, 'armor', this.meleeCombo, isBackstab);
       if (onActorHit) {
         onActorHit({
           attackerId: ownerId,
@@ -697,20 +735,20 @@ export class WeaponSystem {
         vHit.vehicle.hp = Math.max(0, vHit.vehicle.hp - (heavy ? 45 : 22));
       }
       this.vfx?.spawnImpact(vHit.point, vHit.normal, 'metal', 1.1);
-      this.audio?.playMeleeSwing?.(heavy, 'metal');
+      this.audio?.playMeleeSwing?.(heavy, 'metal', this.meleeCombo, false);
       return { hit: true, kind: 'vehicle', heavy, part: vHit.part || 'hull' };
     }
 
     const wHit = this.collider?.raycastWorld?.(origin, dir, range, _hit);
     if (wHit) {
       this.vfx?.spawnImpact(wHit.point, wHit.normal, wHit.role, 0.9);
-      this.audio?.playMeleeSwing?.(heavy, wHit.role);
+      this.audio?.playMeleeSwing?.(heavy, wHit.role, this.meleeCombo, false);
       if (wHit.role === 'glass') this.audio?.playGlassShatter?.(0.8);
       else if (wHit.role === 'door') this.audio?.playDoorSplinter?.(0.8);
       return { hit: true, kind: 'world', heavy, role: wHit.role };
     }
 
-    this.audio?.playMeleeSwing?.(heavy, null);
+    this.audio?.playMeleeSwing?.(heavy, null, this.meleeCombo, false);
     return { hit: false, kind: 'air', heavy };
   }
 
@@ -978,7 +1016,14 @@ export class WeaponSystem {
       ud.rightHandGroup.rotation.set(0, 0, 0);
     }
     if (ud?.knifePivot) {
-      ud.knifePivot.rotation.set(0, 0, 0);
+      ud.knifePivot.rotation.set(0, 0.18, 0);
+    }
+    if (ud?.karambitFingers) {
+      ud.karambitFingers.rotation.set(0, 0, 0);
+    }
+    if (ud?.slashTrail) {
+      ud.slashTrail.visible = false;
+      if (ud.slashTrailMat) ud.slashTrailMat.opacity = 0;
     }
     if (ud?.nadeMesh) {
       ud.nadeMesh.visible = true;
@@ -1113,12 +1158,13 @@ export class WeaponSystem {
     const adsTx = pipSpec ? -pipSpec.pos.x : (sightPos ? -sightPos.x : 0.0);
     const adsTy = pipSpec ? -pipSpec.pos.y : (sightPos ? -sightPos.y : -0.145);
     const adsTz = pipSpec ? pipSpec.adsZ : (reflexSpec ? reflexSpec.adsZ : -0.34);
-    let tx = THREE.MathUtils.lerp(0.235, adsTx, this.adsBlend);
-    let ty = THREE.MathUtils.lerp(-0.195, adsTy, this.adsBlend);
-    let tz = THREE.MathUtils.lerp(-0.445, adsTz, this.adsBlend) + this.kickZ;
-    let rx = THREE.MathUtils.lerp(0.012, 0.0, this.adsBlend) + this.kickZ * (isAds ? 1.05 : 2.1);
-    let ry = THREE.MathUtils.lerp(0.055, 0.0, this.adsBlend);
-    let rz = 0;
+    const isKarambit = def.id === 'karambit';
+    let tx = THREE.MathUtils.lerp(isKarambit ? 0.185 : 0.235, adsTx, this.adsBlend);
+    let ty = THREE.MathUtils.lerp(isKarambit ? -0.125 : -0.195, adsTy, this.adsBlend);
+    let tz = THREE.MathUtils.lerp(isKarambit ? -0.395 : -0.445, adsTz, this.adsBlend) + this.kickZ;
+    let rx = THREE.MathUtils.lerp(isKarambit ? 0.16 : 0.012, 0.0, this.adsBlend) + this.kickZ * (isAds ? 1.05 : 2.1);
+    let ry = THREE.MathUtils.lerp(isKarambit ? 0.30 : 0.055, 0.0, this.adsBlend);
+    let rz = isKarambit ? 0.14 * (1 - this.adsBlend) : 0;
 
     // V5.1 Organic 1P Weapon Holding Dynamics: Idle Respiratory Micro-Sway, Strafe Banking & Tactical Sprint Carry!
     this.idlePhase += dt * 1.65;
@@ -1133,7 +1179,23 @@ export class WeaponSystem {
     this.sprintBlend = THREE.MathUtils.lerp(this.sprintBlend, wantSprint ? 1 : 0, Math.min(1, dt * 9));
     if (this.sprintBlend > 0.005) {
       const sb = this.sprintBlend * (1 - this.adsBlend);
-      if (def.category === 'PISTOL' || def.category === 'MELEE' || def.category === 'THROWABLE') {
+      if (def.id === 'karambit') {
+        // V5.9 Agile CQB Reverse-Grip Knife Sprint with counter-phased two-hand athletic cadence!
+        const pump = Math.sin(this.walkPhase * 1.15);
+        tx -= 0.028 * sb;
+        ty -= 0.024 * sb - Math.abs(pump) * 0.010 * sb;
+        tz += 0.018 * sb;
+        rx += (0.22 + pump * 0.08) * sb;
+        ry += 0.24 * sb;
+        rz += (0.18 - pump * 0.06) * sb;
+        if (ud?.rightHandGroup) {
+          ud.rightHandGroup.position.set(0.008 * pump * sb, 0.012 * pump * sb, -0.018 * pump * sb);
+        }
+        if (ud?.leftHandGroup) {
+          ud.leftHandGroup.position.set(0.026 * sb, -0.014 * pump * sb, 0.024 * pump * sb - 0.016 * sb);
+          ud.leftHandGroup.rotation.set(-0.16 * pump * sb, 0.18 * sb, -0.14 * sb);
+        }
+      } else if (def.category === 'PISTOL' || def.category === 'THROWABLE') {
         ty += 0.022 * sb;
         rx += 0.20 * sb;
         rz += 0.14 * sb;
@@ -1220,14 +1282,39 @@ export class WeaponSystem {
       }
     }
 
-    // 0.26s CS:GO Flip-Up Weapon Draw Animation (damped cleanly when immediately snapping into ADS)
+    // 0.26s CS:GO Flip-Up Weapon Draw Animation (or 0.42s Iconic CS:GO Karambit 360° Finger-Ring Whip-Out!)
+    const smooth = (x) => { const c = THREE.MathUtils.clamp(x, 0, 1); return c * c * (3 - 2 * c); };
     if (this.drawTimer > 0) {
       this.drawTimer = Math.max(0, this.drawTimer - dt);
-      const d = this.drawTimer / this.drawDuration;
-      const ease = d * d * (1 - this.adsBlend * 0.72);
-      ty -= ease * 0.22;
-      rx -= ease * 0.62;
-      rz += ease * 0.28;
+      if (def.id === 'karambit') {
+        const dp = 1 - this.drawTimer / Math.max(0.05, this.drawDuration);
+        const rise = smooth(Math.min(1, dp / 0.52));
+        const invRise = 1 - rise;
+        const spinU = smooth(Math.min(1, dp / 0.80));
+        const catchJolt = dp > 0.74 ? Math.sin(Math.min(1, (dp - 0.74) / 0.20) * Math.PI) : 0;
+        tx += invRise * 0.085;
+        ty -= invRise * 0.185 + catchJolt * 0.016;
+        tz += invRise * 0.065;
+        rx += -invRise * 0.42 + Math.sin(spinU * Math.PI) * 0.24 - catchJolt * 0.09;
+        ry += -invRise * 0.28 + Math.sin(spinU * Math.PI) * 0.18;
+        rz += invRise * 0.34 - catchJolt * 0.12;
+        if (ud?.knifePivot) {
+          ud.knifePivot.rotation.x = -spinU * Math.PI * 2;
+        }
+        if (ud?.karambitFingers) {
+          const fOpen = dp < 0.76 ? Math.sin(Math.min(1, dp / 0.76) * Math.PI) : 0;
+          ud.karambitFingers.rotation.set(0, -0.82 * fOpen, 0.32 * fOpen);
+        }
+        if (ud?.leftHandGroup) {
+          ud.leftHandGroup.position.set(-0.04 * invRise, -0.09 * invRise, 0.03 * invRise);
+        }
+      } else {
+        const d = this.drawTimer / this.drawDuration;
+        const ease = d * d * (1 - this.adsBlend * 0.72);
+        ty -= ease * 0.22;
+        rx -= ease * 0.62;
+        rz += ease * 0.28;
+      }
     }
 
     if (isAds && this.inspectTimer > 0 && this._qaInspectProgress < 0) {
@@ -1237,7 +1324,6 @@ export class WeaponSystem {
     // =========================================================================
     // Multi-Stage 1P Tactical Reload Animation (Empty Reload w/ Bolt-Lock & Slap vs 0.82x Faster +1 Tactical Reload!)
     // =========================================================================
-    const smooth = (x) => { const c = THREE.MathUtils.clamp(x, 0, 1); return c * c * (3 - 2 * c); };
     let inspectingThisFrame = false;
     if (this.reloading || this._qaReloadProgress >= 0) {
       const fullEmptyReload = this._qaReloadProgress >= 0 || this.reloadFromEmpty;
@@ -1430,25 +1516,118 @@ export class WeaponSystem {
         const slide = Math.sin(Math.min(1, Math.max(0, (p - 0.25) / 0.55)) * Math.PI);
         ud.leftHandGroup.position.set(0.10 * env, 0.08 * slide, 0.06 * env);
       }
-    } else if (this.meleeSwingTimer > 0 && def.category === 'MELEE') {
-      // V4.0 Karambit Light Dual-Combo Slash & Heavy Forward Backstab Lunge!
-      this.meleeSwingTimer = Math.max(0, this.meleeSwingTimer - dt);
-      const p = 1 - this.meleeSwingTimer / Math.max(0.05, this.meleeSwingDuration);
-      const strike = Math.sin(Math.min(1, p * 1.35) * Math.PI);
+    } else if ((this.meleeSwingTimer > 0 || this._qaMeleeProgress >= 0) && def.category === 'MELEE') {
+      // V5.9 Authentic 3-Stage CQB Karambit Combo + Heavy Reverse-Hook Backstab Plunge + Zero-Idle-DC Crescent Slash Ribbon!
+      if (this._qaMeleeProgress < 0) {
+        this.meleeSwingTimer = Math.max(0, this.meleeSwingTimer - dt);
+      }
+      const p = this._qaMeleeProgress >= 0
+        ? this._qaMeleeProgress
+        : 1 - this.meleeSwingTimer / Math.max(0.05, this.meleeSwingDuration);
+      let rxTrail = 0, ryTrail = 0, rzTrail = 0;
+
       if (this.meleeHeavy) {
-        tz -= strike * 0.22;
-        tx -= strike * 0.14;
-        ty += strike * 0.05;
-        rx -= strike * 0.45;
-        ry += strike * 0.55;
-        rz -= strike * 0.72;
+        // Heavy Reverse-Hook Plunge: safe forearm bounds + explosive knifePivot claw plunge + left parry check!
+        const coil = smooth(Math.min(1, p / 0.24)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.22) / 0.12))));
+        const plunge = smooth(Math.min(1, Math.max(0, (p - 0.20) / 0.18))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.46) / 0.54))));
+        tx += coil * 0.060 - plunge * 0.115;
+        ty += coil * 0.060 - plunge * 0.032;
+        tz += coil * 0.055 - plunge * 0.155;
+        rx += coil * 0.24 + plunge * 0.04;
+        ry += -coil * 0.12 + plunge * 0.16;
+        rz += coil * 0.14 - plunge * 0.22;
+        if (ud?.rightHandGroup) {
+          ud.rightHandGroup.position.set(coil * 0.015 - plunge * 0.025, coil * 0.02 - plunge * 0.015, -plunge * 0.035);
+          ud.rightHandGroup.rotation.set(coil * 0.14 + plunge * 0.06, plunge * 0.12, -plunge * 0.18);
+        }
+        if (ud?.leftHandGroup) {
+          ud.leftHandGroup.position.set(0.020 * coil - 0.035 * plunge, 0.032 * coil - 0.030 * plunge, -0.065 * coil + 0.035 * plunge);
+          ud.leftHandGroup.rotation.set(-0.16 * coil + 0.12 * plunge, 0.20 * coil, 0.16 * coil);
+        }
+        if (ud?.knifePivot) {
+          ud.knifePivot.rotation.set(coil * 0.22 - plunge * 0.65, 0.18 + plunge * 0.26, -plunge * 0.24);
+        }
+        rxTrail = -0.32; ryTrail = 0.05; rzTrail = -1.08;
       } else {
-        const dirSign = this.meleeCombo === 0 ? 1 : -1;
-        tx -= dirSign * (p - 0.38) * 0.34 * strike;
-        ty -= strike * 0.06;
-        tz -= strike * 0.14;
-        ry += dirSign * strike * 0.92;
-        rz += dirSign * strike * 0.65;
+        // 3-Stage Light CQB Slash Combo (safe forearm angle bounds -> blade whip expressed on knifePivot & translation!)
+        const coil = smooth(Math.min(1, p / 0.16)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.15) / 0.12))));
+        const whip = smooth(Math.min(1, Math.max(0, (p - 0.13) / 0.17))) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.36) / 0.64))));
+        const combo = this.meleeCombo % 3;
+        if (combo === 0) {
+          // Stage 1: 反手外挂横撩 (Inward-left coil -> fast outward left-to-right reverse hook!)
+          tx += -coil * 0.085 + whip * 0.125;
+          ty += -coil * 0.020 + whip * 0.018;
+          tz += coil * 0.030 - whip * 0.115;
+          rx += coil * 0.04 + whip * 0.14;
+          ry += coil * 0.12 - whip * 0.28;
+          rz += coil * 0.14 - whip * 0.26;
+          if (ud?.rightHandGroup) {
+            ud.rightHandGroup.rotation.set(whip * 0.12, -whip * 0.16, -whip * 0.22);
+          }
+          if (ud?.leftHandGroup) {
+            ud.leftHandGroup.position.set(-0.032 * whip, -0.028 * whip, 0.030 * whip);
+            ud.leftHandGroup.rotation.set(0.10 * whip, -0.14 * whip, 0.14 * whip);
+          }
+          if (ud?.knifePivot) {
+            ud.knifePivot.rotation.set(-whip * 0.42, 0.18 - whip * 0.54, -whip * 0.32);
+          }
+          rxTrail = -0.26; ryTrail = 0.12; rzTrail = 0.28;
+        } else if (combo === 1) {
+          // Stage 2: 正手回环横割 (High-right coil -> snapping diagonal right-to-left rip!)
+          tx += coil * 0.070 - whip * 0.165;
+          ty += coil * 0.035 - whip * 0.035;
+          tz += coil * 0.035 - whip * 0.125;
+          rx += coil * 0.12 + whip * 0.10;
+          ry += -coil * 0.10 + whip * 0.18;
+          rz += -coil * 0.12 + whip * 0.20;
+          if (ud?.rightHandGroup) {
+            ud.rightHandGroup.rotation.set(whip * 0.08, whip * 0.14, whip * 0.18);
+          }
+          if (ud?.leftHandGroup) {
+            ud.leftHandGroup.position.set(-0.042 * whip, -0.038 * whip, 0.032 * whip);
+            ud.leftHandGroup.rotation.set(0.10 * whip, -0.16 * whip, 0.16 * whip);
+          }
+          if (ud?.knifePivot) {
+            ud.knifePivot.rotation.set(-whip * 0.36, 0.18 + whip * 0.62, whip * 0.34);
+          }
+          rxTrail = -0.28; ryTrail = -0.14; rzTrail = -0.32;
+        } else {
+          // Stage 3: 指环旋腕挑劈 (Wrist ring-flick flourish -> rising diagonal fang cut!)
+          const flick = Math.sin(Math.min(1, p / 0.55) * Math.PI);
+          tx += coil * 0.040 - whip * 0.115;
+          ty += -coil * 0.045 + whip * 0.055;
+          tz += coil * 0.035 - whip * 0.135;
+          rx += coil * 0.04 + whip * 0.22;
+          ry += -coil * 0.08 + whip * 0.14;
+          rz += coil * 0.12 - whip * 0.18;
+          if (ud?.knifePivot) {
+            ud.knifePivot.rotation.set(-flick * 0.82, 0.18 + whip * 0.34, -whip * 0.26);
+          }
+          if (ud?.karambitFingers) {
+            ud.karambitFingers.rotation.set(0, -0.32 * flick, 0.14 * flick);
+          }
+          if (ud?.leftHandGroup) {
+            ud.leftHandGroup.position.set(-0.030 * whip, -0.025 * whip, 0.025 * whip);
+            ud.leftHandGroup.rotation.set(0.10 * whip, -0.12 * whip, 0.12 * whip);
+          }
+          rxTrail = -0.30; ryTrail = -0.08; rzTrail = 0.68;
+        }
+      }
+
+      // Zero-Idle-DC Crescent Blade Slash Ribbon visible ONLY during the crisp whip apex!
+      if (ud?.slashTrail && ud.slashTrailMat) {
+        const tStart = this.meleeHeavy ? 0.22 : 0.14;
+        const tEnd = this.meleeHeavy ? 0.56 : 0.52;
+        if (p >= tStart && p <= tEnd) {
+          const tu = (p - tStart) / (tEnd - tStart);
+          const alpha = Math.sin(tu * Math.PI) * (this.meleeHeavy ? 0.78 : 0.62);
+          ud.slashTrail.visible = true;
+          ud.slashTrailMat.color.setHex(this.meleeHeavy ? 0xffd982 : 0x7ef6ff);
+          ud.slashTrailMat.opacity = alpha;
+          const sweepYaw = this.meleeCombo === 0 ? (0.35 - tu * 0.70) : (-0.35 + tu * 0.70);
+          ud.slashTrail.rotation.set(rxTrail, ryTrail + sweepYaw, rzTrail);
+          ud.slashTrail.scale.setScalar(this.meleeHeavy ? 1.15 : 1.0);
+        }
       }
     } else if (def.category === 'THROWABLE' && this.throwAnimTimer > 0) {
       // V5.1 3-Mode 1P Whipping Throw Release & Fresh Grenade Belt Draw!
@@ -1548,24 +1727,43 @@ export class WeaponSystem {
       const inEnv = smooth(Math.min(1, p / 0.14)) * smooth(Math.min(1, (1 - p) / 0.14));
 
       if (def.id === 'karambit') {
+        // V5.9 Authentic 3-Act Open-Finger CS2 Karambit Ring-Spin Inspect:
+        // Act 1 (0.00..0.36): Catch fingers OPEN -> +4π double forward index-ring whip-spin (ZERO finger clipping!)
+        // Act 2 (0.36..0.72): Fingers cradle G10 grip while blade tilts flat into 16:40 golden sunlight!
+        // Act 3 (0.72..1.00): Catch fingers OPEN -> -2π reverse whip-spin -> SNAP shut with tactile palm catch!
         const spin1 = smooth(Math.min(1, p / 0.36));
-        const hold2 = smooth(Math.min(1, Math.max(0, (p - 0.32) / 0.16))) * smooth(Math.min(1, Math.max(0, (0.78 - p) / 0.14)));
-        const snap3 = smooth(Math.min(1, Math.max(0, (p - 0.74) / 0.26)));
-        tx = THREE.MathUtils.lerp(tx, 0.065, inEnv);
-        ty = THREE.MathUtils.lerp(ty, -0.115, inEnv);
-        tz = THREE.MathUtils.lerp(tz, -0.34, inEnv);
-        ry += hold2 * 0.92 + Math.sin(p * Math.PI * 2) * 0.14 * inEnv;
-        rz -= hold2 * 0.38;
-        rx += hold2 * 0.22;
+        const hold2 = smooth(Math.min(1, Math.max(0, (p - 0.32) / 0.14))) * smooth(Math.min(1, Math.max(0, (0.76 - p) / 0.14)));
+        const snap3 = smooth(Math.min(1, Math.max(0, (p - 0.72) / 0.24)));
+        const open1 = p < 0.37 ? Math.sin(Math.min(1, p / 0.37) * Math.PI) : 0;
+        const open3 = (p > 0.70 && p < 0.93) ? Math.sin(Math.min(1, (p - 0.70) / 0.23) * Math.PI) : 0;
+        const fingerOpen = Math.max(open1, open3);
+        const catchDip = (p > 0.86 && p < 0.98) ? Math.sin(Math.min(1, (p - 0.86) / 0.12) * Math.PI) : 0;
+
+        tx = THREE.MathUtils.lerp(tx, 0.118, inEnv);
+        ty = THREE.MathUtils.lerp(ty, -0.105, inEnv) - catchDip * 0.018;
+        tz = THREE.MathUtils.lerp(tz, -0.365, inEnv);
+        ry += hold2 * 0.20 + Math.sin(p * Math.PI * 2) * 0.08 * inEnv;
+        rz -= hold2 * 0.18 + catchDip * 0.08;
+        rx += hold2 * 0.12 + open1 * 0.14;
         if (ud?.knifePivot) {
-          ud.knifePivot.rotation.x = spin1 * Math.PI * 4 - snap3 * Math.PI * 2;
+          ud.knifePivot.rotation.set(spin1 * Math.PI * 4 - snap3 * Math.PI * 2, 0.18 + hold2 * 0.64, -hold2 * 0.26);
+        }
+        if (ud?.karambitFingers) {
+          ud.karambitFingers.rotation.set(0, -0.86 * fingerOpen, 0.34 * fingerOpen);
+        }
+        if (ud?.rightHandGroup) {
+          ud.rightHandGroup.rotation.set(open1 * 0.10, hold2 * 0.10, -hold2 * 0.10);
         }
         if (ud?.leftHandGroup) {
-          ud.leftHandGroup.position.set(0.03 * hold2, 0.04 * hold2, 0.02 * hold2);
+          ud.leftHandGroup.position.set(-0.035 * inEnv, -0.032 * inEnv, 0.022 * inEnv);
+          ud.leftHandGroup.rotation.set(0.08 * inEnv, -0.10 * inEnv, 0.10 * inEnv);
         }
-        if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.86) {
+        if (this._qaInspectProgress < 0 && this.inspectStage < 1 && p >= 0.18) {
           this.inspectStage = 1;
-          this.audio?.playInspectFoley?.('check');
+          this.audio?.playInspectFoley?.('ringSpin');
+        } else if (this._qaInspectProgress < 0 && this.inspectStage < 2 && p >= 0.86) {
+          this.inspectStage = 2;
+          this.audio?.playInspectFoley?.('knifeCatch');
         }
       } else if (def.id === 'throwable') {
         const roll1 = smooth(Math.min(1, p / 0.36)) * (1 - smooth(Math.min(1, Math.max(0, (p - 0.38) / 0.12))));
@@ -1688,6 +1886,7 @@ export class WeaponSystem {
       this.sprayResetTimer = Math.max(0, this.sprayResetTimer - dt);
       if (this.sprayResetTimer === 0) this.sprayCount = 0;
     }
+    if (this.meleeComboResetTimer > 0) this.meleeComboResetTimer = Math.max(0, this.meleeComboResetTimer - dt);
     this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.068);
     this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, dt * 12));
     this.recoilYaw = THREE.MathUtils.lerp(this.recoilYaw, 0, Math.min(1, dt * 12));

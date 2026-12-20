@@ -411,7 +411,7 @@ function buildContactSheetCanvas() {
   ctx.font = '700 22px "Claude Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('省丹中 · SDZGTA V5.8 · 16:40 暗房结案战报底片', 24, 30);
+  ctx.fillText('省丹中 · SDZGTA V5.9 · 16:40 暗房结案战报底片', 24, 30);
 
   const opName = DREAMCORE_OPERATORS[player.operatorId]?.name || player.operatorId;
   const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)} · 生涯撤离 ${careerLedger.extractions} 次`;
@@ -3035,7 +3035,12 @@ function tryFireLocal(opts = {}) {
     if (mRes) {
       player.shotsFired++;
       player.lastFireTime = performance.now();
-      playerAvatar.triggerFireKick();
+      playerAvatar.triggerFireKick(opts.heavy ? 1.25 : 0.95);
+      // V5.9 Tactile 1P Karambit Slash & Impact Micro-Impulse + Multiplayer Slash Broadcast
+      const punch = mRes.hit ? (mRes.isBackstab ? 0.036 : 0.022) : 0.010;
+      player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch + (opts.heavy ? -punch : punch * 0.45), -0.09, 0.09);
+      player.hitPunchRoll = THREE.MathUtils.clamp(player.hitPunchRoll + (weapons.meleeCombo === 1 ? -1 : 1) * punch, -0.08, 0.08);
+      net?.sendFire?.('karambit', orig, dir);
     }
     return mRes;
   }
@@ -5361,6 +5366,8 @@ function animate(now) {
     if (localTurret) {
       if (player.ads && localTurret.spec.rotary) localTurret.spooling = true;
       if (mouseDownLeft || touchHud.firing) tryFireLocal({ dt });
+    } else if (weapons?.activeDef?.category === 'MELEE' && (mouseDownLeft || mouseDownRight || touchHud.firing)) {
+      tryFireLocal({ heavy: Boolean(mouseDownRight && !mouseDownLeft) });
     } else if (
       (mouseDownLeft || touchHud.firing) &&
       weapons?.activeState?.auto &&
@@ -5820,6 +5827,14 @@ async function boot() {
     onRemoteFire: (m) => {
       const orig = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
       const peer = net.peers.get(m.id);
+      if (m.weaponId === 'karambit') {
+        peer?.avatar?.triggerFireKick?.(1.15);
+        if (orig.distanceTo(camera.position) < 22) {
+          audio.playMeleeSwing(false, null, 0, false);
+        }
+        director.emitSound(orig, 'step');
+        return;
+      }
       const pVehId = peer?.state?.vehicleId || null;
       const pSeat = Number(peer?.state?.vehicleSeat ?? -1);
       if (pVehId && pSeat >= 0) {
@@ -5994,9 +6009,21 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.8)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.9)
   window.__SDZGTA__ = {
-    version: '5.8.0',
+    version: '5.9.0',
+    setMeleePreview: (prog = -1, heavy = false, combo = 0) => {
+      weapons.equip('karambit');
+      playerAvatar.setWeapon('karambit');
+      weapons.setMeleePreviewProgress(prog, heavy, combo);
+      weapons.updateViewModel(0.016, true, false, false, 0, false, { usePip: false });
+      return {
+        prog,
+        heavy: weapons.meleeHeavy,
+        combo: weapons.meleeCombo,
+        trailVisible: Boolean(weapons.viewMesh?.userData?.slashTrail?.visible),
+      };
+    },
     getCareerLedger: () => ({ ...careerLedger }),
     triggerVaultOrMantle: (forceProbe = null) => tryStartPlayerVault(forceProbe),
     probeVaultAhead: () => world.collider.probeVaultOrMantle(player.pos, -Math.sin(player.yaw), -Math.cos(player.yaw)),
@@ -6314,7 +6341,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.8.0',
+      version: '5.9.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -6604,7 +6631,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.8.0',
+      version: '5.9.0',
       vaulting: Boolean(player.vaultState),
       vaultCount: player.vaultCount || 0,
       mantleCount: player.mantleCount || 0,

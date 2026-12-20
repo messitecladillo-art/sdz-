@@ -1333,8 +1333,9 @@ export class TacticalAvatar {
     }
   }
 
-  triggerFireKick() {
-    this.fireKick = Math.min(1.0, this.fireKick + 0.72);
+  triggerFireKick(strength = 0.72) {
+    this.fireKick = Math.min(1.35, this.fireKick + strength);
+    this._knifeSlashSide = -(this._knifeSlashSide || 1);
   }
 
   triggerHitFlinch(zone = 'torso') {

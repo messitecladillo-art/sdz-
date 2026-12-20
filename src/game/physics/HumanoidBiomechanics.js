@@ -41,7 +41,7 @@ export const WEAPON_GRIP_SOCKETS = {
   s12k:      { grip: new THREE.Vector3(0, -0.086, 0.095), fore: new THREE.Vector3(0, -0.026, -0.245), verticalFore: false },
   mp5k:      { grip: new THREE.Vector3(0, -0.086, 0.064), fore: new THREE.Vector3(0, -0.066, -0.162), verticalFore: true  },
   qsz92:     { grip: new THREE.Vector3(0, -0.072, 0.048), fore: new THREE.Vector3(-0.014, -0.076, 0.032), verticalFore: true  },
-  karambit:  { grip: new THREE.Vector3(0, -0.048, 0.025), fore: new THREE.Vector3(-0.18, -0.08, -0.04), verticalFore: true  },
+  karambit:  { grip: new THREE.Vector3(0.012, -0.032, 0.016), fore: new THREE.Vector3(-0.14, 0.05, 0.08), verticalFore: true  },
   throwable: { grip: new THREE.Vector3(0, -0.042, 0.010), fore: new THREE.Vector3(-0.06, -0.02, -0.02), verticalFore: true  },
 };
 
@@ -384,15 +384,17 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     const baseX = isPistol ? -0.030 : isKnife ? -0.110 : isGrenade ? -0.060 : -0.095;
     const baseY = isPistol ? 0.145 : isKnife ? 0.090 : isGrenade ? 0.130 : 0.130;
     const baseRotY = isPistol ? (Math.PI + 0.18) : isKnife ? (Math.PI + 0.32) : (Math.PI + 0.42);
+    const kSlash = (isKnife && fireKick > 0.02) ? Math.sin(Math.min(1, fireKick) * Math.PI) : 0;
+    const kSide = avatar._knifeSlashSide || 1;
     wm.position.set(
-      baseX - fireKick * 0.012 + tuck * 0.035 - vaultBlend * 0.035,
-      baseY + tuck * 0.055 + vaultBlend * 0.042,
-      baseZ - fireKick * 0.036 - tuck * 0.13 - vaultBlend * 0.04
+      baseX - (isKnife ? 0 : fireKick * 0.012) + tuck * 0.035 - vaultBlend * 0.035,
+      baseY + tuck * 0.055 + vaultBlend * 0.042 + kSlash * 0.055,
+      baseZ - (isKnife ? -kSlash * 0.14 : fireKick * 0.036) - tuck * 0.13 - vaultBlend * 0.04
     );
     wm.rotation.set(
-      fireKick * 0.08 + tuck * 0.62 + vaultBlend * 0.22,
-      baseRotY - tuck * 0.28 - vaultBlend * 0.25,
-      tuck * 0.22 - vaultBlend * 0.18
+      (isKnife ? -kSlash * 0.36 : fireKick * 0.08) + tuck * 0.62 + vaultBlend * 0.22,
+      baseRotY + kSide * kSlash * 0.85 - tuck * 0.28 - vaultBlend * 0.25,
+      tuck * 0.22 - vaultBlend * 0.18 - kSide * kSlash * 0.38
     );
   }
 
@@ -430,6 +432,12 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
   // Save targets into module-level scratch vectors (zero GC; solveTwoBoneIK reuses _vA/_vB!)
   _gripWorldR.copy(targetR);
   _foreWorldL.copy(targetL);
+  if (weaponId === 'karambit' && fireKick > 0.02) {
+    const kSlash = Math.sin(Math.min(1, fireKick) * Math.PI);
+    const kSide = avatar._knifeSlashSide || 1;
+    _gripWorldR.addScaledVector(_vFwd, 0.26 * kSlash).addScaledVector(_vRight, kSide * 0.22 * kSlash);
+    _gripWorldR.y += 0.06 * kSlash;
+  }
 
   // V5.7 Parkour Vault / Mantle Left-Hand Obstacle Crest Plant IK OR 3P Chest-Pouch Tactical Reload IK!
   if (vaultBlend > 0.05 && extra?.vaultHandWorld) {

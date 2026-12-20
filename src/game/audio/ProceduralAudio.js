@@ -45,6 +45,7 @@ export class ProceduralAudio {
     this.coverMountCount = 0;
     this.waterStrokeCount = 0;
     this.ricochetCount = 0;
+    this.knifeDrawCount = 0;
     this._lastScreechAt = 0;
     this._lastFoliageAt = 0;
     this._lastWaterStrokeAt = 0;
@@ -838,40 +839,138 @@ export class ProceduralAudio {
   }
 
   /**
-   * V4.0 近战爪刀挥砍破风与命中金属/石墙铿锵声
+   * V5.9 爪刀出鞘指环甩旋 + G10 掌心扣握拟音
    */
-  playMeleeSwing(heavy = false, hitRole = null) {
+  playKnifeDraw() {
+    this.knifeDrawCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    // 1. Metallic titanium sheath/ring slide shimmer
+    const sh = this.ctx.createOscillator();
+    sh.type = 'sine';
+    sh.frequency.setValueAtTime(3100, t);
+    sh.frequency.exponentialRampToValueAtTime(5300, t + 0.075);
+    const shg = this.ctx.createGain();
+    shg.gain.setValueAtTime(0.0001, t);
+    shg.gain.exponentialRampToValueAtTime(0.11, t + 0.015);
+    shg.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    sh.connect(shg);
+    this._route(shg, 0.14);
+    sh.start(t);
+    sh.stop(t + 0.09);
+
+    // 2. Brass index-ring whip-spin whirr
+    const sp = this.ctx.createOscillator();
+    sp.type = 'triangle';
+    sp.frequency.setValueAtTime(2450, t + 0.06);
+    sp.frequency.exponentialRampToValueAtTime(1580, t + 0.22);
+    const spg = this.ctx.createGain();
+    spg.gain.setValueAtTime(0.0001, t + 0.06);
+    spg.gain.exponentialRampToValueAtTime(0.10, t + 0.11);
+    spg.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    sp.connect(spg);
+    this._route(spg, 0.12);
+    sp.start(t + 0.06);
+    sp.stop(t + 0.25);
+
+    // 3. Tactile G10 handle catch slap in palm
+    const ct = this.ctx.createOscillator();
+    ct.type = 'triangle';
+    ct.frequency.setValueAtTime(210, t + 0.30);
+    ct.frequency.exponentialRampToValueAtTime(92, t + 0.37);
+    const ctg = this.ctx.createGain();
+    ctg.gain.setValueAtTime(0.0001, t + 0.30);
+    ctg.gain.exponentialRampToValueAtTime(0.16, t + 0.312);
+    ctg.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    ct.connect(ctg);
+    this._route(ctg, 0.08);
+    ct.start(t + 0.30);
+    ct.stop(t + 0.39);
+  }
+
+  /**
+   * V4.0+V5.9 近战爪刀三段连斩 / 重击背刺破风与材质铿锵声
+   */
+  playMeleeSwing(heavy = false, hitRole = null, comboIdx = 0, isBackstab = false) {
     this.meleeSwingCount++;
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(heavy ? 640 : 980, t);
-    bp.frequency.exponentialRampToValueAtTime(heavy ? 1850 : 2400, t + (heavy ? 0.14 : 0.09));
-    bp.Q.value = 2.0;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(heavy ? 0.26 : 0.18, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + (heavy ? 0.19 : 0.12));
-    src.connect(bp).connect(g);
-    this._route(g, 0.15);
-    src.start(t);
-    src.stop(t + 0.22);
+    const comboF0 = comboIdx === 1 ? 1240 : comboIdx === 2 ? 880 : 1020;
+    const comboF1 = comboIdx === 1 ? 2920 : comboIdx === 2 ? 3250 : 2550;
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(heavy ? 580 : comboF0, t);
+      bp.frequency.exponentialRampToValueAtTime(heavy ? 1980 : comboF1, t + (heavy ? 0.15 : 0.095));
+      bp.Q.value = heavy ? 1.8 : 2.3;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(heavy ? 0.28 : 0.19, t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (heavy ? 0.21 : 0.125));
+      src.connect(bp).connect(g);
+      this._route(g, 0.15);
+      src.start(t);
+      src.stop(t + 0.23);
+    }
+
+    // Subtle titanium razor tip harmonic whistle on heavy lunge & 3rd combo flourish
+    if (heavy || comboIdx === 2) {
+      const wh = this.ctx.createOscillator();
+      wh.type = 'sine';
+      wh.frequency.setValueAtTime(heavy ? 3600 : 3200, t + 0.01);
+      wh.frequency.exponentialRampToValueAtTime(heavy ? 1850 : 2100, t + 0.13);
+      const wg = this.ctx.createGain();
+      wg.gain.setValueAtTime(0.0001, t + 0.01);
+      wg.gain.exponentialRampToValueAtTime(heavy ? 0.085 : 0.055, t + 0.03);
+      wg.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      wh.connect(wg);
+      this._route(wg, 0.16);
+      wh.start(t + 0.01);
+      wh.stop(t + 0.15);
+    }
 
     if (hitRole) {
       const o = this.ctx.createOscillator();
-      o.type = hitRole === 'armor' || hitRole === 'metal' ? 'triangle' : 'sine';
-      o.frequency.setValueAtTime(hitRole === 'armor' || hitRole === 'metal' ? 2450 : 540, t + 0.02);
-      o.frequency.exponentialRampToValueAtTime(hitRole === 'armor' || hitRole === 'metal' ? 1120 : 180, t + 0.11);
+      const isMet = hitRole === 'armor' || hitRole === 'metal';
+      o.type = isMet ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(isMet ? 2450 : 540, t + 0.02);
+      o.frequency.exponentialRampToValueAtTime(isMet ? 1120 : 180, t + 0.11);
       const hg = this.ctx.createGain();
-      hg.gain.setValueAtTime(0.28, t + 0.02);
-      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      hg.gain.setValueAtTime(isBackstab ? 0.34 : 0.28, t + 0.02);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
       o.connect(hg);
       this._route(hg, 0.25);
       o.start(t + 0.02);
-      o.stop(t + 0.13);
+      o.stop(t + 0.14);
+
+      if (isBackstab) {
+        // Resonant sub-impact + crystalline titanium chord on 210-dmg backstab!
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(145, t + 0.015);
+        sub.frequency.exponentialRampToValueAtTime(58, t + 0.16);
+        const sg = this.ctx.createGain();
+        sg.gain.setValueAtTime(0.32, t + 0.015);
+        sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        sub.connect(sg);
+        this._route(sg, 0.18);
+        sub.start(t + 0.015);
+        sub.stop(t + 0.19);
+
+        const chime = this.ctx.createOscillator();
+        chime.type = 'triangle';
+        chime.frequency.setValueAtTime(3850, t + 0.02);
+        chime.frequency.exponentialRampToValueAtTime(2200, t + 0.18);
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.14, t + 0.02);
+        cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+        chime.connect(cg);
+        this._route(cg, 0.26);
+        chime.start(t + 0.02);
+        chime.stop(t + 0.20);
+      }
     }
   }
 
@@ -1043,6 +1142,39 @@ export class ProceduralAudio {
         this._route(g, 0.10);
         o.start(t + delay);
         o.stop(t + delay + 0.06);
+      }
+      return;
+    }
+    if (kind === 'ringSpin') {
+      for (const [delay, f0, f1, amp] of [[0.0, 3200, 2150, 0.11], [0.075, 2900, 1920, 0.09]]) {
+        const o = this.ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f0, t + delay);
+        o.frequency.exponentialRampToValueAtTime(f1, t + delay + 0.075);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + delay);
+        g.gain.exponentialRampToValueAtTime(amp, t + delay + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.085);
+        o.connect(g);
+        this._route(g, 0.14);
+        o.start(t + delay);
+        o.stop(t + delay + 0.09);
+      }
+      return;
+    }
+    if (kind === 'knifeCatch') {
+      for (const [delay, f0, f1, amp] of [[0.0, 1850, 920, 0.13], [0.014, 220, 105, 0.18]]) {
+        const o = this.ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f0, t + delay);
+        o.frequency.exponentialRampToValueAtTime(f1, t + delay + 0.055);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(amp, t + delay);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.065);
+        o.connect(g);
+        this._route(g, 0.10);
+        o.start(t + delay);
+        o.stop(t + delay + 0.07);
       }
       return;
     }
@@ -1622,6 +1754,7 @@ export class ProceduralAudio {
       coverMountCount: this.coverMountCount,
       waterStrokeCount: this.waterStrokeCount,
       ricochetCount: this.ricochetCount,
+      knifeDrawCount: this.knifeDrawCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,
