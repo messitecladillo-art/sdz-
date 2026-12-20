@@ -10,6 +10,8 @@ import { loadNatureAssets, attachCampusNature } from './render/CampusNature.js';
 import { makeCampusPond } from './render/CampusPond.js';
 import { WorldPartitionHLOD } from './render/PerformanceOptimizer.js';
 import { buildFullMapUrbanRing } from './world/FullMapUrbanRing.js';
+import { UnderwaterDragonShrine } from '../game/world/UnderwaterDragonShrine.js';
+import { DestructibleSceneSystem } from '../game/world/DestructibleSceneSystem.js';
 
 const INTERIOR_MAT_CACHE = new Map();
 
@@ -496,6 +498,8 @@ export class CampusWorld {
     this.surfaces = null;
     this.nature = null;
     this.pond = null;
+    this.dragonShrine = null;
+    this.destructibles = null;
     this.interiorsLoaded = false;
     this.interiorsReady = null;
     this.v75Manifest = null;
@@ -668,13 +672,13 @@ export class CampusWorld {
     this.scene.add(campusGroup);
     this.scene.add(this.interiorsGroup);
 
-    // Wide recessed distant apron beneath outer ring (below Lian Lake bed so zero water Z-fighting!)
+    // Wide recessed distant apron beneath outer ring (below deepened -4.60m Pond/Lian Lake Dragon King beds so zero water/shrine Z-fighting!)
     const plinth = new THREE.Mesh(
       new THREE.PlaneGeometry(4200, 4200),
       new THREE.MeshStandardMaterial({ color: 0xa6a89e, roughness: 0.96, metalness: 0.0 })
     );
     plinth.rotation.x = -Math.PI / 2;
-    plinth.position.set(0, -2.85, 5);
+    plinth.position.set(0, -5.65, 5);
     plinth.receiveShadow = true;
     this.scene.add(plinth);
 
@@ -691,10 +695,14 @@ export class CampusWorld {
     this.collider.ingestUrbanRing(this.urbanRing);
     this.stats.outerBuildings = this.urbanRing.buildingCount;
 
+    // V7.6 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m) + Destructible Campus Scene Props (92 cars, 18 fuel drums, 18 barricades)
+    this.dragonShrine = new UnderwaterDragonShrine(this.scene);
+    this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
+
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, '省丹中 V7.5 全校 1.4km 三角洲梦核演训场就绪！');
+    onProgress(100, '省丹中 V7.6 全校 1.4km 梦核开放世界演训场就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {
@@ -743,6 +751,8 @@ export class CampusWorld {
       this.urbanRing.update(nowMs);
     }
     if (this.nature) this.nature.update(cam, governor.nearTrees);
+    if (this.dragonShrine) this.dragonShrine.update(dt, nowMs * 0.001, cam.position);
+    if (this.destructibles) this.destructibles.update(dt);
     if (this.interiorsLoaded) {
       this.hlod.update(cam, governor.microRange, Boolean(isInsideOpenZone(cam.position.x, cam.position.y, cam.position.z)));
     }

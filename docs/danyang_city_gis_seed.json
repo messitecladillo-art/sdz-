@@ -1,0 +1,605 @@
+{
+  "version": "7.6.0",
+  "generatedAt": "2026-12-20T19:47:08.263Z",
+  "anchor": {
+    "name": "江苏省丹阳高级中学（省丹中 · 新民西路138号）",
+    "lat": 31.9962,
+    "lon": 119.5742,
+    "elevationM": 7.2,
+    "siteOrigin": {
+      "x": 150,
+      "y": 213
+    },
+    "metersPerDegLat": 110890,
+    "metersPerDegLon": 94408.62626208265
+  },
+  "overpass": {
+    "source": "curated_danyang_geodetic_fallback",
+    "live": false,
+    "bbox": "31.965,119.535,32.030,119.625",
+    "note": "Overpass API unreachable or rate-limited in current network; using geodetically calibrated Danyang urban survey seed"
+  },
+  "landmarks": [
+    {
+      "id": "sdz_campus",
+      "district": "云阳老城核心",
+      "name": "江苏省丹阳高级中学（省丹中）",
+      "lat": 31.9962,
+      "lon": 119.5742,
+      "heightM": 22,
+      "stories": 5,
+      "role": "campus_anchor",
+      "material": "warm_tile_limestone",
+      "note": "现有 V7.5 1257万面高精度数字孪生零点底座，新民西路138号",
+      "world": [
+        0,
+        0,
+        0
+      ],
+      "site": [
+        150,
+        213,
+        0
+      ],
+      "distFromSdzM": 0
+    },
+    {
+      "id": "danyang_hospital",
+      "district": "云阳老城核心",
+      "name": "丹阳市人民医院（新民西路2号）",
+      "lat": 31.9978,
+      "lon": 119.5835,
+      "heightM": 58,
+      "stories": 15,
+      "role": "hospital_tower",
+      "material": "glass_curtain_beige_stone",
+      "note": "省丹中东侧约 880m 医疗综合楼与急诊广场",
+      "world": [
+        878,
+        0,
+        -177.42
+      ],
+      "site": [
+        1028,
+        35.58,
+        0
+      ],
+      "distFromSdzM": 896
+    },
+    {
+      "id": "xiaodongmen_puning",
+      "district": "云阳老城核心",
+      "name": "小东门广场 / 普宁寺遗址",
+      "lat": 31.9951,
+      "lon": 119.5798,
+      "heightM": 14.5,
+      "stories": 3,
+      "role": "historic_plaza",
+      "material": "grey_brick_wood_eaves",
+      "note": "省丹中东南约 540m 老城历史广场与骑楼商业街衔接节点",
+      "world": [
+        528.69,
+        0,
+        121.98
+      ],
+      "site": [
+        678.69,
+        334.98,
+        0
+      ],
+      "distFromSdzM": 543
+    },
+    {
+      "id": "wanshan_pagoda",
+      "district": "万善公园与古运河",
+      "name": "万善塔（明崇祯十年 · 1637）",
+      "lat": 31.9955,
+      "lon": 119.5918,
+      "heightM": 46.7,
+      "stories": 7,
+      "role": "octagonal_pagoda",
+      "material": "ming_grey_brick_timber_iron_spire",
+      "note": "高 46.65-47.76m，七层外八角内方形砖木楼阁式古塔，铁塔刹，万善公园核心制高点",
+      "world": [
+        1661.59,
+        0,
+        77.62
+      ],
+      "site": [
+        1811.59,
+        290.62,
+        0
+      ],
+      "distFromSdzM": 1663
+    },
+    {
+      "id": "wanshan_bridge",
+      "district": "万善公园与古运河",
+      "name": "万善大桥（跨京杭大运河）",
+      "lat": 31.9968,
+      "lon": 119.5934,
+      "heightM": 9.5,
+      "stories": 1,
+      "role": "canal_arch_bridge",
+      "material": "weathered_concrete_stone_railing",
+      "note": "跨越 55m 宽京杭大运河航道，连接老城东岸与开发区",
+      "world": [
+        1812.65,
+        0,
+        -66.53
+      ],
+      "site": [
+        1962.65,
+        146.47,
+        0
+      ],
+      "distFromSdzM": 1814
+    },
+    {
+      "id": "danyang_station",
+      "district": "丹阳站枢纽与眼镜城",
+      "name": "丹阳站（南普铁 + 北沪宁高铁贯通枢纽）",
+      "lat": 32.0086,
+      "lon": 119.5856,
+      "heightM": 24.5,
+      "stories": 3,
+      "role": "rail_hub",
+      "material": "steel_canopy_low_e_glass",
+      "note": "省丹中东北约 1.7km，南北双广场高架候车厅与公交枢纽",
+      "world": [
+        1076.26,
+        0,
+        -1375.04
+      ],
+      "site": [
+        1226.26,
+        -1162.04,
+        0
+      ],
+      "distFromSdzM": 1746
+    },
+    {
+      "id": "glasses_city",
+      "district": "丹阳站枢纽与眼镜城",
+      "name": "中国丹阳国际眼镜城",
+      "lat": 32.0059,
+      "lon": 119.5872,
+      "heightM": 32,
+      "stories": 6,
+      "role": "commercial_mall",
+      "material": "curved_blue_glass_aluminum_panel",
+      "note": "车站路核心弧形玻璃幕墙商业地标，丹阳城市名片",
+      "world": [
+        1227.31,
+        0,
+        -1075.63
+      ],
+      "site": [
+        1377.31,
+        -862.63,
+        0
+      ],
+      "distFromSdzM": 1632
+    },
+    {
+      "id": "lianhu_wetland",
+      "district": "练湖生态湿地新区",
+      "name": "练湖生态湿地公园核心水面",
+      "lat": 32.0095,
+      "lon": 119.5525,
+      "heightM": 0,
+      "stories": 0,
+      "role": "lake_basin",
+      "material": "jade_water_reed_boardwalk",
+      "note": "千年练湖遗址，核心水面 ~0.8 km²，与省丹中西侧外环无缝贯通",
+      "world": [
+        -2048.67,
+        0,
+        -1474.84
+      ],
+      "site": [
+        -1898.67,
+        -1261.84,
+        0
+      ],
+      "distFromSdzM": 2524
+    },
+    {
+      "id": "jiuqu_confluence",
+      "district": "万善公园与古运河",
+      "name": "九曲河—大运河交汇闸口",
+      "lat": 32.0012,
+      "lon": 119.596,
+      "heightM": 7.5,
+      "stories": 1,
+      "role": "water_lock",
+      "material": "concrete_steel_sluice",
+      "note": "通江干河九曲河与京杭大运河交汇处，可作为重型水上载具航道节点",
+      "world": [
+        2058.11,
+        0,
+        -554.45
+      ],
+      "site": [
+        2208.11,
+        -341.45,
+        0
+      ],
+      "distFromSdzM": 2131
+    },
+    {
+      "id": "golden_eagle",
+      "district": "开发区与齐梁文化区",
+      "name": "丹阳金鹰天地商业综合体",
+      "lat": 31.9892,
+      "lon": 119.6062,
+      "heightM": 96,
+      "stories": 24,
+      "role": "cbd_tower",
+      "material": "curtain_glass_champagne_metal",
+      "note": "约 36 万㎡ 现代商圈与超高层双塔，东南天际线锚点",
+      "world": [
+        3021.08,
+        0,
+        776.23
+      ],
+      "site": [
+        3171.08,
+        989.23,
+        0
+      ],
+      "distFromSdzM": 3119
+    },
+    {
+      "id": "nanshi_museum",
+      "district": "开发区与齐梁文化区",
+      "name": "丹阳市博物馆 / 齐梁石刻广场",
+      "lat": 31.9998,
+      "lon": 119.6048,
+      "heightM": 19.5,
+      "stories": 3,
+      "role": "cultural_museum",
+      "material": "dark_granite_bronze_relief",
+      "note": "南朝齐梁故里石刻文化地标（天禄/辟邪石兽广场）",
+      "world": [
+        2888.9,
+        0,
+        -399.2
+      ],
+      "site": [
+        3038.9,
+        -186.2,
+        0
+      ],
+      "distFromSdzM": 2916
+    },
+    {
+      "id": "danfeng_park",
+      "district": "云阳老城核心",
+      "name": "人民公园 / 丹凤公园",
+      "lat": 31.9994,
+      "lon": 119.5791,
+      "heightM": 12,
+      "stories": 2,
+      "role": "urban_park",
+      "material": "camphor_canopy_stone_pavilion",
+      "note": "老城林荫水景公园，连接省丹中与丹阳站步行轴线",
+      "world": [
+        462.6,
+        0,
+        -354.85
+      ],
+      "site": [
+        612.6,
+        -141.85,
+        0
+      ],
+      "distFromSdzM": 583
+    }
+  ],
+  "arterials": [
+    {
+      "name": "新民西路—新民中路—新民东路",
+      "tier": "primary",
+      "lanes": 4,
+      "widthM": 22,
+      "worldPolyline": [
+        [
+          -1718.24,
+          0,
+          22.18
+        ],
+        [
+          0,
+          0,
+          22.18
+        ],
+        [
+          925.2,
+          0,
+          -110.89
+        ],
+        [
+          2105.31,
+          0,
+          -88.71
+        ],
+        [
+          3568.65,
+          0,
+          -33.27
+        ]
+      ]
+    },
+    {
+      "name": "云阳路（老城南北主干道）",
+      "tier": "primary",
+      "lanes": 4,
+      "widthM": 24,
+      "worldPolyline": [
+        [
+          311.55,
+          0,
+          2239.98
+        ],
+        [
+          377.63,
+          0,
+          0
+        ],
+        [
+          453.16,
+          0,
+          -1363.95
+        ],
+        [
+          547.57,
+          0,
+          -2860.96
+        ]
+      ]
+    },
+    {
+      "name": "丹金路—东方路（东岸快速轴）",
+      "tier": "trunk",
+      "lanes": 6,
+      "widthM": 32,
+      "worldPolyline": [
+        [
+          2718.97,
+          0,
+          2461.76
+        ],
+        [
+          2832.26,
+          0,
+          742.96
+        ],
+        [
+          2907.79,
+          0,
+          -643.16
+        ],
+        [
+          2954.99,
+          0,
+          -2417.4
+        ]
+      ]
+    },
+    {
+      "name": "丹桂路—车站路（眼镜城枢纽环线）",
+      "tier": "secondary",
+      "lanes": 4,
+      "widthM": 20,
+      "worldPolyline": [
+        [
+          1066.82,
+          0,
+          -66.53
+        ],
+        [
+          1161.23,
+          0,
+          -1064.54
+        ],
+        [
+          1076.26,
+          0,
+          -1397.21
+        ],
+        [
+          1916.5,
+          0,
+          -1363.95
+        ]
+      ]
+    },
+    {
+      "name": "练湖大道（环湖生态景观路）",
+      "tier": "secondary",
+      "lanes": 4,
+      "widthM": 18,
+      "worldPolyline": [
+        [
+          -915.76,
+          0,
+          0
+        ],
+        [
+          -1246.19,
+          0,
+          -864.94
+        ],
+        [
+          -1907.05,
+          0,
+          -1807.51
+        ],
+        [
+          -2662.32,
+          0,
+          -2195.62
+        ]
+      ]
+    },
+    {
+      "name": "京沪铁路 + 沪宁城际高铁走廊",
+      "tier": "railway",
+      "lanes": 4,
+      "widthM": 28,
+      "worldPolyline": [
+        [
+          -2473.51,
+          0,
+          -2417.4
+        ],
+        [
+          -396.52,
+          0,
+          -1807.51
+        ],
+        [
+          1076.26,
+          0,
+          -1375.04
+        ],
+        [
+          3002.19,
+          0,
+          -809.5
+        ],
+        [
+          4890.37,
+          0,
+          -255.05
+        ]
+      ]
+    }
+  ],
+  "waterways": [
+    {
+      "name": "京杭大运河（丹阳城区段）",
+      "widthM": 58,
+      "depthM": 4.5,
+      "navigable": true,
+      "worldPolyline": [
+        [
+          358.75,
+          -1.2,
+          -3526.3
+        ],
+        [
+          1397.25,
+          -1.2,
+          -1752.06
+        ],
+        [
+          1812.65,
+          -1.2,
+          -66.53
+        ],
+        [
+          2246.93,
+          -1.2,
+          1352.86
+        ],
+        [
+          2907.79,
+          -1.2,
+          2905.32
+        ]
+      ]
+    },
+    {
+      "name": "九曲河",
+      "widthM": 34,
+      "depthM": 3.6,
+      "navigable": true,
+      "worldPolyline": [
+        [
+          2058.11,
+          -1.2,
+          -554.45
+        ],
+        [
+          3049.4,
+          -1.2,
+          -1363.95
+        ],
+        [
+          4323.92,
+          -1.2,
+          -2306.51
+        ]
+      ]
+    },
+    {
+      "name": "简渎河",
+      "widthM": 22,
+      "depthM": 2.8,
+      "navigable": false,
+      "worldPolyline": [
+        [
+          -585.33,
+          -1.2,
+          133.07
+        ],
+        [
+          358.75,
+          -1.2,
+          853.85
+        ],
+        [
+          1916.5,
+          -1.2,
+          1131.08
+        ]
+      ]
+    },
+    {
+      "name": "香草河",
+      "widthM": 26,
+      "depthM": 3,
+      "navigable": true,
+      "worldPolyline": [
+        [
+          -1151.79,
+          -1.2,
+          -2029.29
+        ],
+        [
+          169.94,
+          -1.2,
+          -2750.07
+        ],
+        [
+          1680.47,
+          -1.2,
+          -3249.08
+        ]
+      ]
+    }
+  ],
+  "chunkGrid": {
+    "worldExtentKm": 8.192,
+    "chunkSizeM": 256,
+    "gridDim": 32,
+    "activeRadiusChunks": 3,
+    "targetGlbPerChunkMB": "1.2 - 6.5 MB (KHR_mesh_quantization, strict < 35 MB cap)",
+    "phase1BoundsM": {
+      "minX": -1280,
+      "maxX": 1792,
+      "minZ": -1536,
+      "maxZ": 1024,
+      "areaKm2": 7.86
+    },
+    "phase2BoundsM": {
+      "minX": -2560,
+      "maxX": 3072,
+      "minZ": -2048,
+      "maxZ": 2048,
+      "areaKm2": 23.07
+    }
+  }
+}

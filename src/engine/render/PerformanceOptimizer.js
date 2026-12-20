@@ -153,6 +153,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
     uSunScreenPos: { value: new THREE.Vector3(0.5, 0.75, 0.0) }, // xy=screen UV, z=visibility [0..1]
     uSonarRadius: { value: -1.0 }, // >0 sweeps holographic Delta Sonar wave across depth!
     uDamageFlash: { value: 0.0 },
+    uUnderwater: { value: 0.0 },
     uTime: { value: 0.0 },
   };
 
@@ -167,7 +168,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
     fragmentShader: `
       uniform sampler2D hdr, zMap;
       uniform vec2 size, focal;
-      uniform float logFar, uAOStrength, uPostQuality, uAdsPip, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uTime;
+      uniform float logFar, uAOStrength, uPostQuality, uAdsPip, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uUnderwater, uTime;
       uniform vec3 uSunScreenPos;
       varying vec2 coord;
 
@@ -178,12 +179,22 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
 
       void main() {
         vec2 px = 1.0 / max(size, vec2(1.0));
-        vec3 c = texture2D(hdr, coord).rgb;
-        float rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
+        vec3 c;
+        float rawZ;
+        if (uUnderwater > 0.005) {
+          float wx = sin(coord.y * 22.0 + uTime * 2.6) * 0.0028 + cos(coord.x * 16.0 - uTime * 1.9) * 0.0018;
+          float wy = cos(coord.x * 20.0 + uTime * 2.2) * 0.0024;
+          vec2 sampleCoord = clamp(coord + vec2(wx, wy) * uUnderwater, vec2(0.002), vec2(0.998));
+          c = texture2D(hdr, sampleCoord).rgb;
+          rawZ = texture2D(zMap, sampleCoord).r;
+        } else {
+          c = texture2D(hdr, coord).rgb;
+          rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
+        }
         bool isSky = rawZ >= 0.9995;
 
-        // 1. AMD FidelityFX CAS (Zero-Loss Sky Skip: saves 4 HalfFloat fetches across ~40% sky pixels!)
-        if (!isSky && uCASStrength > 0.01) {
+        // 1. AMD FidelityFX CAS (Zero-Loss Sky Skip: direct varying coord preserves D3D11 hardware prefetch!)
+        if (!isSky && uCASStrength > 0.01 && uUnderwater <= 0.005) {
           vec3 nN = texture2D(hdr, coord + vec2(0.0, px.y)).rgb;
           vec3 nS = texture2D(hdr, coord - vec2(0.0, px.y)).rgb;
           vec3 nE = texture2D(hdr, coord + vec2(px.x, 0.0)).rgb;
@@ -308,6 +319,25 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
         float dist2 = dot(edge, edge);
         c *= 1.026 - 0.26 * dist2;
         c = mix(vec3(luma), c, 1.06);
+
+        // V7.6 Real-Time Underwater Jade-Aquamarine Absorption, Animated Caustics & Soft Depth Fog (0 extra DC!)
+        if (uUnderwater > 0.005) {
+          float uwDepth = isSky ? 26.0 : clamp(depth, 0.0, 32.0);
+          vec3 absorb = exp(-uwDepth * vec3(0.145, 0.052, 0.040));
+          vec3 deepJade = vec3(0.025, 0.165, 0.165);
+          float caust = pow(
+            0.5 + 0.5 * sin(P.x * 2.4 + uTime * 2.1 + sin(P.z * 1.9 - uTime * 1.5)) *
+            cos(P.z * 2.7 - uTime * 1.8 + sin(P.x * 1.6 + uTime * 1.3)),
+            3.0
+          );
+          float caustMask = isSky ? 0.0 : (1.0 - smoothstep(4.0, 22.0, uwDepth));
+          vec3 uwCol = c * mix(vec3(1.0), absorb * vec3(0.76, 1.04, 1.02), uUnderwater);
+          uwCol = mix(uwCol, deepJade, clamp(1.0 - exp(-uwDepth * 0.085), 0.0, 0.84) * uUnderwater);
+          uwCol += vec3(0.11, 0.25, 0.22) * caust * caustMask * uUnderwater;
+          float uwVig = smoothstep(0.24, 0.72, length(edge));
+          uwCol *= 1.0 - 0.26 * uwVig * uUnderwater;
+          c = uwCol;
+        }
 
         // Tactical shield/hit rim indicator (cyan-amber digital feedback, zero blood!)
         if (uDamageFlash > 0.005) {

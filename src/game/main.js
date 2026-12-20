@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {
   ORIGIN_X, ORIGIN_Y, WATER_Y, SPACE_STATION_Y, TACTICAL_STOPS,
-  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, isInsideOpenZone,
+  siteToWorld, campusAreaName, LIAN_LAKE_BOUNDS, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE,
+  isInsideOpenZone, isInWaterXZ, isInLianLakeXZ,
 } from '../engine/CampusCoords.js';
 import { CampusWorld } from '../engine/CampusWorld.js';
 import { AtmosphereSystem } from '../engine/render/AtmosphereAndSpace.js';
@@ -70,6 +71,7 @@ const _pipFrustum = new THREE.Frustum();
 const _pipProjMat = new THREE.Matrix4();
 const _pipSphere = new THREE.Sphere();
 const _pipHiddenBots = [];
+const _pipHiddenPeers = [];
 const _pipHiddenVehs = [];
 const _pipHiddenLoots = [];
 const _pipHiddenWorld = [];
@@ -135,6 +137,11 @@ const player = {
   lastFireTime: 0,
   freeLookYawOffset: 0,
   grounded: true,
+  coyoteTimer: 0,
+  jumpBufferTimer: 0,
+  justJumpedTimer: 0,
+  jumpCount: 0,
+  eyeHeightSmooth: 1.62,
   parachute: false,
   fastRoping: false,
   fastRopeCombatWindow: 0,
@@ -161,6 +168,12 @@ const player = {
   _slideFxCd: 0,
   inWater: false,
   swimming: false,
+  diving: false,
+  underwaterFactor: 0,
+  oxygen: 100,
+  maxOxygen: 100,
+  waterBreathingTimer: 0,
+  dragonKingInvocations: 0,
   surface: 'stone',
   breathHold: false,
   ceilingHitCount: 0,
@@ -746,7 +759,10 @@ function getPrimaryTacticalObjective() {
   const mode = director.mode;
   if (mode === 'hazard') {
     const steps = ['① 搜刮红箱', '② 破甲交锋', '③ 绿烟撤离'];
-    const nearBox = director.findNearestLootBox(player.pos, 420);
+    // V7.6 Concealed 1:1 Realistic Loot: do NOT reveal long-range loot positions until <= 7.5m or Sonar active!
+    const lootRevealDist = player.sonarTimer > 0 ? 140 : 7.5;
+    const nearBox = director.findNearestLootBox(player.pos, lootRevealDist);
+    const anyBoxLeft = director.lootBoxes.some((b) => !b.opened);
     let nearEz = null;
     let bestEzD = 1e9;
     if (director.extractionZones) {
@@ -766,7 +782,7 @@ function getPrimaryTacticalObjective() {
         if (d < bestHostileD) { bestHostileD = d; nearHostile = b; }
       }
     }
-    if ((director.bagValue >= 80000 && (player.kills > 0 || director.bagValue >= 160000)) || !nearBox) {
+    if ((director.bagValue >= 80000 && (player.kills > 0 || director.bagValue >= 160000)) || !anyBoxLeft) {
       return {
         stepIdx: 2,
         steps,
@@ -788,7 +804,7 @@ function getPrimaryTacticalObjective() {
       stepIdx: 0,
       steps,
       pos: nearBox ? nearBox.pos : null,
-      shortLabel: nearBox ? (nearBox.isVault ? '保险红箱' : '梦核物资') : '搜刮红箱',
+      shortLabel: nearBox ? nearBox.label : '搜寻隐秘物资 (X 声呐)',
       color: '#F4CD88',
     };
   }
@@ -2262,41 +2278,64 @@ function tryStartPlayerVault(forceProbe = null) {
   return { ok: true, kind: probe.kind, crestY: +probe.crestY.toFixed(2), endY: +probe.endY.toFixed(2), surface: probe.surface, fromSlide, glassBreached: glassAhead };
 }
 
-function triggerJumpOrParachute() {
-  if (player.vehicle) return;
-  if (player.vaultState) return;
-  if (!player.grounded && player.pos.y > 4.5 && !player.parachute) {
+function triggerJumpOrParachute(fromBuffer = false) {
+  if (player.vehicle) return false;
+  if (player.vaultState) return false;
+  if (!player.grounded && !player.swimming && player.coyoteTimer <= 0 && player.pos.y > 4.5 && !player.parachute) {
     player.parachute = true;
+    player.jumpBufferTimer = 0;
     showNotice('已展开战术降落伞！');
-    return;
+    return true;
   }
   if (player.swimming) {
-    // Realistic water treading upward stroke in deep water
-    player.vel.y = Math.min(3.2, player.vel.y + 3.0);
+    // V7.6 3-State Water Interaction: Space surfaces upward / breaches water smoothly!
+    player.vel.y = Math.max(player.vel.y, 3.0);
+    player.jumpBufferTimer = 0;
     audio.playWaterStroke(0);
-    world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.8);
-    return;
+    world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.85);
+    return true;
   }
-  if (player.grounded || player.inWater) {
-    // V5.7+V5.8 Priority-0 Parkour Hurdle Vault / High-Ledge Mantle (with Slide-Cancel momentum!)
-    if (tryStartPlayerVault()) return;
+  const canTakeoff = player.grounded || player.coyoteTimer > 0 || player.inWater;
+  if (canTakeoff) {
+    // V7.6 Anti-Clip Vault Intent Guard: only vault on Space if player is actively pushing forward (KeyW / stick forward)!
+    const pushingForward = keys.has('KeyW') || keys.has('ArrowUp') || (touchHud?.joy?.y < -0.25);
+    if (!fromBuffer && pushingForward && tryStartPlayerVault()) {
+      player.jumpBufferTimer = 0;
+      return true;
+    }
     const headRoom = world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y, 2.2);
     if (headRoom !== null && headRoom < player.pos.y + 1.88) {
+      player.jumpBufferTimer = 0;
       showNotice('头顶空间不足，无法起跳', 1000);
-      return;
+      return false;
     }
     if (player.slideTimer > 0.05) {
       player.vel.x *= 1.14;
       player.vel.z *= 1.14;
       player.slideCancelCount++;
+    } else {
+      // Athletic running-jump horizontal momentum carry (preserves sprinting speed cleanly!)
+      const hSpd = Math.hypot(player.vel.x, player.vel.z);
+      if (hSpd > 3.2 && hSpd < 6.4) {
+        const boost = Math.min(6.6, hSpd * 1.05) / hSpd;
+        player.vel.x *= boost;
+        player.vel.z *= boost;
+      }
     }
-    player.vel.y = 5.4;
+    player.vel.y = 5.45;
     player.grounded = false;
+    player.coyoteTimer = 0;
+    player.jumpBufferTimer = 0;
+    player.justJumpedTimer = 0.095;
+    player.jumpCount++;
     player.crouch = false;
     player.toggleCrouch = false;
     player.slideTimer = 0;
     weapons?.addJumpImpulse(1.6);
+    playerAvatar?.triggerJumpTakeoff?.(Math.hypot(player.vel.x, player.vel.z));
+    return true;
   }
+  return false;
 }
 
 function upgradeArmorTier(tier, refill = true) {
@@ -2719,9 +2758,19 @@ function summonSmartVehicle(preferAir = false) {
     return;
   }
   const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const fxS = -Math.sin(player.yaw), fzS = -Math.cos(player.yaw);
+  const isClear3Sphere = (p) => (
+    !world.collider.blocked(p.x, p.y + 0.35, p.z, 1.8, 0.96) &&
+    !world.collider.blocked(p.x + fxS * 1.35, p.y + 0.35, p.z + fzS * 1.35, 1.7, 0.94) &&
+    !world.collider.blocked(p.x - fxS * 1.30, p.y + 0.35, p.z - fzS * 1.30, 1.7, 0.94)
+  );
   let dropPos = player.pos.clone().addScaledVector(fwd, 5.2);
-  if (world.collider.blocked(dropPos.x, dropPos.y + 0.4, dropPos.z, 1.7, 1.1)) {
-    dropPos = player.pos.clone().addScaledVector(fwd, 2.8);
+  if (!isClear3Sphere(dropPos)) {
+    const candidates = [3.6, 2.4, -4.2];
+    for (const d of candidates) {
+      const cand = player.pos.clone().addScaledVector(fwd, d);
+      if (isClear3Sphere(cand)) { dropPos = cand; break; }
+    }
   }
   const v = vehicles.spawn('suv', dropPos, player.yaw);
   enterVehicle(v);
@@ -2835,6 +2884,12 @@ function triggerInteract(forceManualDrawer = false) {
     net?.sendGrenadeClaim?.(nearThrowback.grenade);
     player.throwbacks++;
     showNotice('以彼之道！已将活雷反投掷出！', 1900);
+    return;
+  }
+  // Priority 0.5 (V7.6): Underwater Dragon King Altar (砚池/练湖水底 · 龙王菜单!)
+  const nearShrine = world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8);
+  if (nearShrine) {
+    openDragonKingModal(nearShrine);
     return;
   }
   // Priority 1: Hazard Operations Dreamcore Supply Case
@@ -3032,6 +3087,8 @@ function tryFireLocal(opts = {}) {
       heavy: !!opts.heavy,
       ownerId: player.id,
       team: player.team,
+      destructibles: world.destructibles,
+      onDestructibleExplosion: handleDestructibleExplosion,
     });
     if (mRes) {
       player.shotsFired++;
@@ -3470,10 +3527,126 @@ function drawFullMapCanvas() {
 // =========================================================================
 // 6. Modals, Map List, Keyboard & Pointer Lock Listeners
 // =========================================================================
-const MODALS = ['mapModal', 'vehModal', 'lobbyModal', 'guideModal', 'buyModal'];
+const MODALS = ['mapModal', 'vehModal', 'lobbyModal', 'guideModal', 'buyModal', 'dragonKingModal'];
 function closeAllModals() {
-  for (const id of MODALS) $(id).hidden = true;
+  for (const id of MODALS) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
   uiPaused = false;
+}
+
+function openDragonKingModal(shrine = null) {
+  const titleEl = $('dkTitle');
+  const subEl = $('dkSubtitle');
+  const metaEl = $('dkStatusMeta');
+  if (titleEl) titleEl.textContent = shrine ? `龙王 · ${shrine.label}` : '龙王 · 砚池水府秘诏';
+  if (subEl) {
+    subEl.textContent = shrine?.id === 'lianhu_dragon_king'
+      ? '千年练湖水府龙王临渊赐福 · 执掌天象、重装、快艇与水脉潜渡'
+      : '砚池潭底玄玉坛 · 龙王亲授避水金睛、呼风唤雨、镇海重装与虾兵护法';
+  }
+  if (metaEl) metaEl.textContent = `肺活 ${Math.round(player.oxygen)}% · 已请诏 ${player.dragonKingInvocations} 次`;
+  toggleModal('dragonKingModal');
+}
+
+function triggerDragonKingPower(powerId) {
+  player.dragonKingInvocations++;
+  closeAllModals();
+  if (powerId === 'water_breathing') {
+    player.waterBreathingTimer = 180.0;
+    player.oxygen = player.maxOxygen;
+    player.sonarTimer = Math.max(player.sonarTimer, 16.0);
+    player.sonarRadius = 1.0;
+    director?.setSonarHighlightAll?.(true);
+    audio.playVoice?.('taunt', { force: false });
+    showNotice('【龙王敕令 · 避水金睛】180s 水下无限肺活量 + 1.5× 潜泳极速 + 全水底声呐透视！', 3400);
+  } else if (powerId === 'rain_storm') {
+    const nextW = atmosphere.presetIndex === 1 ? 4 : 1;
+    atmosphere.applyPreset(nextW);
+    $('btnWeather').textContent = atmosphere.currentPreset.label.split(' · ')[0];
+    if ($('optWeather')) $('optWeather').value = String(atmosphere.presetIndex);
+    for (let i = 0; i < 6; i++) {
+      world.pond?.addRipple?.(POND_DRAGON_SHRINE.x + (Math.random() - 0.5) * 16, POND_DRAGON_SHRINE.z + (Math.random() - 0.5) * 16, 1.45);
+    }
+    vfx.spawnStunFlash?.(new THREE.Vector3(POND_DRAGON_SHRINE.x, WATER_Y + 6, POND_DRAGON_SHRINE.z), 18);
+    audio.playExplosion?.(8);
+    showNotice(`【龙王敕令 · 呼风唤雨】丹阳天象已切换为「${atmosphere.currentPreset.label}」，砚池掀起十丈碧浪！`, 3400);
+  } else if (powerId === 'dragon_armor') {
+    upgradeArmorTier(4, true);
+    player.hp = player.maxHp;
+    for (const k of Object.keys(player.parts)) player.parts[k] = 100;
+    weapons?.resupplyAll?.();
+    if (director) {
+      director.bagValue = (director.bagValue || 0) + 288000;
+      director.bagItems?.push?.({ name: '龙宫赐宝 · 东海夜明珠', rarity: 'red', value: 288000, taken: true });
+    }
+    audio.playArmorPlate?.();
+    showNotice('【龙王敕令 · 镇海玄甲】Lv.4 金钟重甲+全弹药满充，赐「东海夜明珠」+₩288,000！', 3400);
+  } else if (powerId === 'shrimp_guard') {
+    const bankAnchor = isInLianLakeXZ(player.pos.x, player.pos.z)
+      ? new THREE.Vector3(-266, 0.2, 128)
+      : siteToWorld(102.0, 232.0, 0.15);
+    const spawned = director?.spawnDragonGuardSquad?.(bankAnchor) || [];
+    showNotice(`【龙王敕令 · 虾兵护法】${spawned.length} 名高甲龙宫护法已登岸护驾！`, 3200);
+  } else if (powerId === 'dragon_boat') {
+    const inLian = isInLianLakeXZ(player.pos.x, player.pos.z);
+    const spawnPos = inLian
+      ? new THREE.Vector3(LIAN_DRAGON_SHRINE.x + 8, WATER_Y, LIAN_DRAGON_SHRINE.z)
+      : new THREE.Vector3(POND_DRAGON_SHRINE.x + 14, WATER_Y, POND_DRAGON_SHRINE.z + 10);
+    const boat = vehicles.spawn('boat', spawnPos, player.yaw);
+    player.oxygen = player.maxOxygen;
+    player.diving = false;
+    enterVehicle(boat);
+    showNotice('【龙王敕令 · 蛟龙快艇】满血双联重机枪武装快艇已破水而出，随时开火！', 3200);
+  } else if (powerId === 'water_portal') {
+    const inLian = isInLianLakeXZ(player.pos.x, player.pos.z);
+    const dst = inLian ? POND_DRAGON_SHRINE : LIAN_DRAGON_SHRINE;
+    player.pos.set(dst.x, dst.y + 1.15, dst.z + 2.2);
+    player.vel.set(0, 0, 0);
+    player.oxygen = player.maxOxygen;
+    player.waterBreathingTimer = Math.max(player.waterBreathingTimer, 30);
+    playerAvatar.root.position.copy(player.pos);
+    showNotice(`【龙王敕令 · 古水脉潜渡】已穿行千年水脉抵达「${inLian ? '砚池水底玄玉坛' : '练湖水底龙王分坛'}」！`, 3200);
+  }
+  hudAcc = 1.0;
+  return { ok: true, powerId, invocations: player.dragonKingInvocations };
+}
+
+function handleDestructibleExplosion(evt) {
+  if (!evt?.center) return;
+  const distCam = camera.position.distanceTo(evt.center);
+  audio.playExplosion?.(distCam);
+  if (distCam < 26) {
+    const fall = Math.pow(1 - distCam / 26, 1.45);
+    player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch + fall * 0.095, -0.11, 0.11);
+    player.hitPunchRoll = THREE.MathUtils.clamp(player.hitPunchRoll + (Math.random() < 0.5 ? -1 : 1) * fall * 0.07, -0.09, 0.09);
+  }
+  const actors = director ? director.getCombatActors(player, net?.getRemoteActors?.() || []) : [];
+  for (let i = 0; i < actors.length; i++) {
+    const a = actors[i];
+    if (!a?.alive) continue;
+    const d = a.pos.distanceTo(evt.center);
+    if (d < evt.radius) {
+      const dmg = Math.round(evt.maxDmg * (1 - d / evt.radius));
+      if (a.id === 'local') {
+        applyPlayerDamage(dmg * 0.55, `${evt.label || '爆炸'}冲击`, evt.center, 'torso');
+      } else if (a.id.startsWith('bot_')) {
+        director.damageBot(a, dmg, 'torso', evt.attackerId || 'local', (bot, killerId) => {
+          if (killerId === 'local') {
+            player.kills++;
+            awardKillSalvage(bot);
+            audio.playHitConfirm(false, true);
+          }
+          addKillfeed(`${killerId === 'local' ? player.name : killerId} [${evt.label || '场景引爆'}] ${bot.name}`);
+        }, null, 'chest');
+      }
+    }
+  }
+  vehicles?.applyExplosionDamage?.(evt.center, evt.radius, evt.maxDmg * 1.45, evt.attackerId || 'local', audio);
+  if (evt.attackerId === 'local') {
+    showNotice(`💥 已引爆「${evt.label || '场景设施'}」！`, 2000);
+  }
 }
 async function refreshLobbyRooms() {
   const host = $('liveRoomPills');
@@ -3846,6 +4019,17 @@ if ($('btnGuide')) $('btnGuide').onclick = () => toggleModal('guideModal');
 if ($('closeGuideBtn')) $('closeGuideBtn').onclick = closeAllModals;
 if ($('btnBuy')) $('btnBuy').onclick = () => toggleModal('buyModal');
 if ($('closeBuyBtn')) $('closeBuyBtn').onclick = closeAllModals;
+if ($('closeDragonKingBtn')) $('closeDragonKingBtn').onclick = closeAllModals;
+document.querySelectorAll('[data-dk-power]').forEach((btn) => {
+  btn.onclick = () => triggerDragonKingPower(btn.dataset.dkPower);
+});
+// V7.6 Auto-blur HUD buttons on click so Space/Enter NEVER re-triggers a focused HUD button instead of jumping!
+document.addEventListener('click', (ev) => {
+  const btn = ev.target?.closest?.('button');
+  if (btn && !btn.closest('#lobbyModal, #mapModal, #vehModal, #buyModal, #guideModal, #dragonKingModal')) {
+    btn.blur();
+  }
+}, true);
 if ($('btnBuyResupply')) {
   $('btnBuyResupply').onclick = () => {
     weapons?.resupplyAll();
@@ -4210,7 +4394,12 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (e.code === 'Space') { e.preventDefault(); triggerJumpOrParachute(); }
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+    player.jumpBufferTimer = 0.14;
+    triggerJumpOrParachute(false);
+  }
   else if (e.code === 'KeyC') {
     if (player.vehicle) {
       switchLocalVehicleSeat(player.vehicleSeat + 1);
@@ -4622,7 +4811,7 @@ function updatePlayerLocomotion(dt) {
     const onVehDrift = (veh) => {
       audio.playTireScreech(veh.pos.distanceTo(camera.position));
     };
-    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor, camera, onVehDrift);
+    vehicles.update(dt, v, input, camera.position, allCombatActors, onVehicleHitActor, camera, onVehDrift, world.destructibles, handleDestructibleExplosion);
     vehicles.updateCockpit(dt, driving ? v : null, driving ? (input.left - input.right) : 0, driving ? (input.forward - input.backward) : 0, player.operatorId);
     audio.updateVehicleAudio(dt, v, true);
     const pose = vehicles.getSeatWorldPose(v, Math.max(0, player.vehicleSeat), _localSeatPose);
@@ -4641,7 +4830,7 @@ function updatePlayerLocomotion(dt) {
 
   vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera, (veh) => {
     audio.playTireScreech(veh.pos.distanceTo(camera.position));
-  });
+  }, world.destructibles, handleDestructibleExplosion);
   vehicles.updateCockpit(dt, null);
   audio.updateVehicleAudio(dt, null, false);
   if (player.fastRopeCombatWindow > 0) player.fastRopeCombatWindow = Math.max(0, player.fastRopeCombatWindow - dt);
@@ -4650,24 +4839,34 @@ function updatePlayerLocomotion(dt) {
     if (fastRopeFadeTimer <= 0 && !player.fastRoping) fastRopeMesh.visible = false;
   }
 
-  // V5.7 Active Tactical Parkour Vault / High-Ledge Mantle Trajectory!
+  // V7.6 2-Phase Anti-Clip / Anti-Flash Vault & Ledge-Mantle Trajectory!
+  // Phase 1 (0..0.42): climb vertically at front-face standoff until feet clear crestY (ZERO obstacle clipping!)
+  // Phase 2 (0.42..1.0): glide horizontally across crest onto pre-verified clear landing point (ZERO teleport spiral!)
   if (player.vaultState) {
     const vs = player.vaultState;
-    vs.t += dt / Math.max(0.20, vs.duration || 0.36);
+    vs.t += dt / Math.max(0.22, vs.duration || 0.38);
     const u = Math.min(1, vs.t);
-    const arc = Math.sin(u * Math.PI);
-    player.pos.x = THREE.MathUtils.lerp(vs.startX, vs.endX, u);
-    player.pos.z = THREE.MathUtils.lerp(vs.startZ, vs.endZ, u);
-    const linY = THREE.MathUtils.lerp(vs.startY, vs.endY, u);
-    const crestLift = Math.max(0.16, (vs.crestY + (vs.kind === 'vault' ? 0.18 : 0.08)) - linY);
-    player.pos.y = linY + arc * crestLift;
-    player.vel.set((vs.endX - vs.startX) / Math.max(0.2, vs.duration), 0, (vs.endZ - vs.startZ) / Math.max(0.2, vs.duration));
+    const smooth01 = (x) => { const c = THREE.MathUtils.clamp(x, 0, 1); return c * c * (3 - 2 * c); };
+    const standX = vs.standoffX ?? vs.startX;
+    const standZ = vs.standoffZ ?? vs.startZ;
+    const apexY = Math.max(vs.crestY + (vs.kind === 'vault' ? 0.16 : 0.08), vs.endY + 0.06);
+    if (u < 0.42) {
+      const p1 = smooth01(u / 0.42);
+      player.pos.x = THREE.MathUtils.lerp(vs.startX, standX, p1);
+      player.pos.z = THREE.MathUtils.lerp(vs.startZ, standZ, p1);
+      player.pos.y = THREE.MathUtils.lerp(vs.startY, apexY, p1);
+    } else {
+      const p2 = smooth01((u - 0.42) / 0.58);
+      player.pos.x = THREE.MathUtils.lerp(standX, vs.endX, p2);
+      player.pos.z = THREE.MathUtils.lerp(standZ, vs.endZ, p2);
+      player.pos.y = THREE.MathUtils.lerp(apexY, vs.endY, p2) + Math.sin(p2 * Math.PI) * 0.06;
+    }
+    player.vel.set((vs.endX - vs.startX) / Math.max(0.22, vs.duration), 0, (vs.endZ - vs.startZ) / Math.max(0.22, vs.duration));
     player.grounded = false;
     player.stepSmoothY *= Math.exp(-19 * dt);
     player.coverPeekSmooth *= Math.exp(-14 * dt);
     if (u >= 1) {
       player.pos.set(vs.endX, vs.endY, vs.endZ);
-      world.collider.depenetrateCharacter(player.pos, vs.mustCrouch ? 1.15 : 1.68);
       player.grounded = true;
       player.vel.y = 0;
       if (vs.mustCrouch) player.crouch = true;
@@ -4754,7 +4953,8 @@ function updatePlayerLocomotion(dt) {
     const latIn = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touchHud.joy.x;
     isSilentWalk = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.crouch && !player.downed;
     const weaponWeight = weapons?.activeDef?.moveSpeedMult || 1.0;
-    const baseRun = (touchHud.joy.sprint ? 7.2 : 5.35) * weaponWeight;
+    const firingPace = (weapons && weapons.combatHoldTimer > 0.10 && weapons.activeDef?.category !== 'MELEE') ? 0.86 : 1.0;
+    const baseRun = (touchHud.joy.sprint ? 7.2 : 5.35) * weaponWeight * firingPace;
     const waterMult = player.swimming ? 0.52 : player.inWater ? 0.64 : 1.0;
     const moveSpeed = (player.downed ? 1.3 : player.fastRoping ? 1.4 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun) * waterMult;
 
@@ -4772,7 +4972,19 @@ function updatePlayerLocomotion(dt) {
     player.vel.z += (targetVz - player.vel.z) * blend;
   }
 
-  if (!player.grounded) {
+  // V7.6 High-Hz Running Jump Timers: Coyote Time (0.13s), Jump Buffer (0.14s), Liftoff Guard (0.095s)
+  if (player.grounded && !player.swimming) player.coyoteTimer = 0.13;
+  else if (player.coyoteTimer > 0) player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+  if (player.justJumpedTimer > 0) player.justJumpedTimer = Math.max(0, player.justJumpedTimer - dt);
+  if (player.jumpBufferTimer > 0) {
+    player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+    if (player.grounded && !player.swimming && !player.vaultState) {
+      triggerJumpOrParachute(true);
+    }
+  }
+  if (player.waterBreathingTimer > 0) player.waterBreathingTimer = Math.max(0, player.waterBreathingTimer - dt);
+
+  if (!player.grounded && !player.swimming) {
     if (player.fastRoping) {
       player.vel.y = -9.6;
     } else {
@@ -4780,10 +4992,25 @@ function updatePlayerLocomotion(dt) {
       player.vel.y -= grav * dt;
       if (player.parachute && player.vel.y < -5.8) player.vel.y = -5.8;
     }
+    // CRITICAL V7.6 Running-Jump Fix: integrate upward lift BEFORE horizontal moveCharacter so 120–240Hz & uphill jumps NEVER snap back to ground!
+    if (player.vel.y > 0) {
+      const headH = player.crouch ? 1.15 : 1.68;
+      const nextY = player.pos.y + player.vel.y * dt;
+      const ceilY = world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y, headH + 0.55);
+      if (ceilY !== null && nextY + headH > ceilY - 0.06) {
+        player.pos.y = Math.max(player.pos.y, ceilY - headH - 0.06);
+        player.vel.y = 0;
+        player.ceilingHitCount++;
+        player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch - 0.035, -0.08, 0.08);
+      } else {
+        player.pos.y = nextY;
+      }
+    }
   }
 
   const preMoveY = player.pos.y;
-  const res = world.collider.moveCharacter(player.pos, player.vel.x * dt, player.vel.z * dt, {
+  const swimSpeedBoost = player.swimming && player.waterBreathingTimer > 0 ? 1.50 : 1.0;
+  const res = world.collider.moveCharacter(player.pos, player.vel.x * swimSpeedBoost * dt, player.vel.z * swimSpeedBoost * dt, {
     crouch: player.crouch || player.slideTimer > 0,
     airborne: !player.grounded,
   });
@@ -4846,37 +5073,50 @@ function updatePlayerLocomotion(dt) {
   const prevVx = player.prevVel.x, prevVz = player.prevVel.z;
   let landedImpactVy = 0;
   if (player.swimming) {
-    // Realistic Archimedes Buoyancy in deep Yan Pond / Lian Lake water (head stays above water, ZERO walking underwater!)
-    const targetFloatY = WATER_Y - 1.24;
-    player.vel.y += (targetFloatY - player.pos.y) * 14.0 * dt;
-    player.vel.y *= Math.exp(-5.5 * dt);
-    player.pos.y = THREE.MathUtils.clamp(player.pos.y + player.vel.y * dt, res.groundY + 0.05, WATER_Y - 0.72);
+    // V7.6 Full 3-State Water Interaction: Surface Floating (Archimedes) + 3D Diving (Ctrl / C / Look-down W) + Surfacing (Space) + Oxygen!
+    const wantDive = keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('KeyC') || (keys.has('KeyW') && player.pitch < -0.45);
+    const wantRise = keys.has('Space') || (keys.has('KeyW') && player.pitch > 0.42);
+    const diveSpeed = player.waterBreathingTimer > 0 ? 4.2 : 2.95;
+    if (wantDive) {
+      player.vel.y = THREE.MathUtils.lerp(player.vel.y, -diveSpeed, Math.min(1, dt * 8));
+    } else if (wantRise) {
+      player.vel.y = THREE.MathUtils.lerp(player.vel.y, diveSpeed, Math.min(1, dt * 8));
+    } else if (player.pos.y > WATER_Y - 1.52) {
+      // Natural floating buoyancy right at waterline (head cleanly above surface)
+      const targetFloatY = WATER_Y - 1.24 + Math.sin(performance.now() * 0.0024) * 0.04;
+      player.vel.y += (targetFloatY - player.pos.y) * 12.0 * dt;
+      player.vel.y *= Math.exp(-5.0 * dt);
+    } else {
+      // Gentle underwater neutral buoyancy hover (slowly drifts up at +0.18 m/s so player can explore 砚池底 comfortably!)
+      player.vel.y = THREE.MathUtils.lerp(player.vel.y, 0.18, Math.min(1, dt * 5));
+    }
+    const minBedY = Math.min(res.groundY + 0.08, WATER_Y - 1.35);
+    player.pos.y = THREE.MathUtils.clamp(player.pos.y + player.vel.y * dt, minBedY, WATER_Y - 0.68);
     player.grounded = false;
     player.parachute = false;
+    player.diving = (player.pos.y + 1.35) < WATER_Y;
+    if (player.diving && player.waterBreathingTimer <= 0) {
+      player.oxygen = Math.max(0, player.oxygen - dt * 4.5);
+      if (player.oxygen <= 0 && !player.assistMode) {
+        applyPlayerDamage(dt * 8, '水下缺氧', player.pos, 'torso');
+      }
+    } else {
+      player.oxygen = Math.min(player.maxOxygen, player.oxygen + dt * 36.0);
+    }
     if (player.fastRoping) {
       player.fastRoping = false;
       fastRopeFadeTimer = 0.4;
     }
-    if (Math.hypot(player.vel.x, player.vel.z) > 0.55) {
+    if (Math.hypot(player.vel.x, player.vel.z) > 0.55 || Math.abs(player.vel.y) > 0.8) {
       audio.playWaterStroke(0);
-      if (Math.random() < dt * 4.5) world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.72);
+      if (!player.diving && Math.random() < dt * 4.5) world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.72);
     }
   } else if (!player.grounded) {
-    const nextY = player.pos.y + player.vel.y * dt;
-    const headH = player.crouch ? 1.15 : 1.68;
-    // Realistic Upward Ceiling Collision (prevents jumping through classroom slabs, beams or low doorways!)
-    if (player.vel.y > 0) {
-      const ceilY = world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y, headH + 0.55);
-      if (ceilY !== null && nextY + headH > ceilY - 0.06) {
-        player.pos.y = Math.max(player.pos.y, ceilY - headH - 0.06);
-        player.vel.y = 0;
-        player.ceilingHitCount++;
-        player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch - 0.035, -0.08, 0.08);
-      } else {
-        player.pos.y = nextY;
-      }
-    } else {
-      player.pos.y = nextY;
+    player.diving = false;
+    player.oxygen = Math.min(player.maxOxygen, player.oxygen + dt * 36.0);
+    // Downward integration (upward already integrated cleanly before horizontal moveCharacter!)
+    if (player.vel.y <= 0) {
+      player.pos.y += player.vel.y * dt;
     }
 
     if (
@@ -4892,7 +5132,7 @@ function updatePlayerLocomotion(dt) {
       showNotice('智能开伞：高空坠落已自动展开防摔降落伞！', 1800);
     }
 
-    if (player.pos.y <= res.groundY + 0.04) {
+    if (player.vel.y <= 0 && player.justJumpedTimer <= 0 && player.pos.y <= res.groundY + 0.04) {
       landedImpactVy = Math.abs(player.vel.y);
       const wasParachute = player.parachute;
       const wasFastRope = player.fastRoping;
@@ -4924,8 +5164,12 @@ function updatePlayerLocomotion(dt) {
         showNotice(`高空坠落冲击 (-${fallDmg}) · 空中按 Space 可展开战术降落伞！`, 2200);
       }
     }
-  } else if (!res.grounded && player.pos.y > res.groundY + 0.45) {
-    player.grounded = false;
+  } else {
+    player.diving = false;
+    player.oxygen = Math.min(player.maxOxygen, player.oxygen + dt * 36.0);
+    if (!res.grounded && player.pos.y > res.groundY + 0.45) {
+      player.grounded = false;
+    }
   }
 
   const invDt = 1 / Math.max(0.008, dt);
@@ -5054,7 +5298,9 @@ function updatePlayerLocomotion(dt) {
       crouch: player.crouch,
       sliding: player.slideTimer > 0,
       swimming: player.swimming,
+      diving: player.diving,
       airborne: !player.grounded && !player.parachute && !player.swimming,
+      velY: player.vel.y,
       lean: player.lean,
       strafeAngle: strafeAngLocal,
       backpedal: backpedalLocal,
@@ -5206,7 +5452,9 @@ function updateCamera(dt) {
     return;
   }
 
-  const eyeH = player.downed ? 0.55 : player.slideTimer > 0 ? 0.85 : player.crouch ? 1.15 : 1.62;
+  const targetEyeH = player.downed ? 0.55 : player.slideTimer > 0 ? 0.85 : player.swimming ? 1.34 : player.crouch ? 1.15 : 1.62;
+  player.eyeHeightSmooth = THREE.MathUtils.lerp(player.eyeHeightSmooth || targetEyeH, targetEyeH, Math.min(1, dt * 14));
+  const eyeH = player.eyeHeightSmooth;
   const rx = Math.cos(lookYaw), rz = -Math.sin(lookYaw);
   const landEyeDip = (playerAvatar.impulseSim?.landOffset || 0) * 0.55;
   const hSpdCam = Math.hypot(player.vel.x, player.vel.z);
@@ -5223,19 +5471,29 @@ function updateCamera(dt) {
     const sign = Math.sign(safeLeanOff);
     _camOrigin.set(player.pos.x, dynamicEyeY, player.pos.z);
     _camDir.set(rx * sign, 0, rz * sign);
-    const leanHit = world.collider.raycastWorld(_camOrigin, _camDir, Math.abs(safeLeanOff) + 0.22, _camHit);
+    const leanHit = world.collider.raycastWorld(_camOrigin, _camDir, Math.abs(safeLeanOff) + 0.24, _camHit);
     if (leanHit) {
-      safeLeanOff = sign * Math.max(0, leanHit.distance - 0.22);
+      safeLeanOff = sign * Math.max(0, leanHit.distance - 0.24);
     }
   }
   const leanOff = safeLeanOff;
 
   if (player.firstPerson || player.ads) {
-    camera.position.set(
-      player.pos.x + rx * leanOff,
-      dynamicEyeY,
-      player.pos.z + rz * leanOff
-    );
+    // V7.6 1P Near-Wall Camera Clearance Guard (prevents camera near-plane slicing into thin wall corners)
+    let cx = player.pos.x + rx * leanOff;
+    let cz = player.pos.z + rz * leanOff;
+    if (world?.collider) {
+      const fxC = -Math.sin(lookYaw), fzC = -Math.cos(lookYaw);
+      _camOrigin.set(cx, dynamicEyeY, cz);
+      _camDir.set(fxC, 0, fzC);
+      const fwdWall = world.collider.raycastWorld(_camOrigin, _camDir, 0.22, _camHit);
+      if (fwdWall && fwdWall.distance < 0.20) {
+        const pull = 0.20 - fwdWall.distance;
+        cx -= fxC * pull;
+        cz -= fzC * pull;
+      }
+    }
+    camera.position.set(cx, dynamicEyeY, cz);
     camera.rotation.set(
       THREE.MathUtils.clamp(player.pitch + player.hitPunchPitch + vaultPitch, -1.44, 1.44),
       lookYaw,
@@ -5295,8 +5553,18 @@ function updateHUD(stats) {
 
   const stanceStr = player.vehicle
     ? `${isLocalDriver() ? '驾驶' : '乘员'}[${player.vehicle.spec.seats?.[player.vehicleSeat]?.label || '座'}] · ${vehicles.countOccupants(player.vehicle)}/${player.vehicle.seats.length}`
-    : `${player.downed ? '重伤' : player.vaultState ? (player.vaultState.kind === 'mantle' ? '攀爬' : '翻越') : player.swimming ? '游泳' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.coverBraced ? (player.crouch ? '蹲架' : '架枪') : player.foliageOverlap > 0.18 ? '灌木潜行' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
+    : `${player.downed ? '重伤' : player.vaultState ? (player.vaultState.kind === 'mantle' ? '攀爬' : '翻越') : player.diving ? '潜水' : player.swimming ? '漂浮游泳' : !player.grounded && !player.parachute ? '腾空' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.coverBraced ? (player.crouch ? '蹲架' : '架枪') : player.foliageOverlap > 0.18 ? '灌木潜行' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
   setCachedText('hudStance', stanceStr);
+  const o2Row = $('oxygenRow');
+  if (o2Row) {
+    const showO2 = Boolean(player.diving || player.swimming || player.oxygen < 99);
+    o2Row.hidden = !showO2;
+    if (showO2) {
+      const o2Pct = `${Math.round(player.oxygen)}%`;
+      if (_hudCache.o2BarW !== o2Pct) { _hudCache.o2BarW = o2Pct; $('oxygenBar').style.width = o2Pct; }
+      setCachedText('oxygenVal', player.waterBreathingTimer > 0 ? '∞' : String(Math.round(player.oxygen)));
+    }
+  }
 
   const th = weapons.activeThrowable;
   setCachedText('hudThrow', `板×${weapons.armorPlates} · 药×${weapons.medkits} · ${th.short || th.name.slice(0, 2)}×${weapons.throwableCounts[th.id] || 0}`);
@@ -5446,14 +5714,19 @@ function updateHUD(stats) {
     }
   }
 
-  // Contextual Interact Prompt (V3.7+V5.3: Priority-0 live grenade throwback, cleanly fades out during ADS!)
+  // Contextual Interact Prompt (V7.6: Throwback -> Underwater Dragon King Altar -> Concealed Loot -> Vehicle -> Vault!)
   const nearThrowback = (!player.vehicle && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
+  const nearShrine = (!player.vehicle && !uiPaused) ? world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8) : null;
   const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
   const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
   const promptEl = $('interactPrompt');
   const adsFade = weapons && weapons.adsBlend > 0.25 ? (1 - THREE.MathUtils.smoothstep(weapons.adsBlend, 0.25, 0.65)) : 1;
   if (nearThrowback) {
     setCachedText('interactPrompt', `按 E 反投活雷：${nearThrowback.grenade.def.name}（${nearThrowback.grenade.fuse.toFixed(1)}s）`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = '1';
+  } else if (nearShrine) {
+    setCachedText('interactPrompt', `按 E 谒见水底「龙王」（${nearShrine.label}）`);
     promptEl.hidden = false;
     promptEl.style.opacity = '1';
   } else if (nearLoot && !activeLootBox && !uiPaused) {
@@ -5573,8 +5846,12 @@ function animate(now) {
       strafeVel,
       crouch: player.crouch,
       sprinting: spd > 4.2 && !player.crouch && !isSilentWalkNow && !player.ads && !player.vehicle && !player.vaultState,
+      firingHeld: Boolean((mouseDownLeft || touchHud.firing) && !isLocalDriver() && !isLocalTurretGunner()),
       swimming: player.swimming,
       inWater: player.inWater,
+      airborne: !player.grounded && !player.swimming && !player.vehicle && !player.vaultState,
+      sliding: player.slideTimer > 0,
+      velY: player.vel.y,
       foliageOverlap: player.foliageOverlap,
       coverBraced: player.coverBraced,
       vaultProgress: player.vaultState ? player.vaultState.t : 0,
@@ -5688,13 +5965,19 @@ function animate(now) {
             }
           }
         }
+        if (grenade.def.id === 'frag' || grenade.def.id === 'thermite') {
+          world.destructibles?.applyExplosionSplash?.(grenade.pos, grenade.def.radius * 1.15, grenade.def.damage * 1.5, grenade.ownerId, handleDestructibleExplosion);
+          vehicles?.applyExplosionDamage?.(grenade.pos, grenade.def.radius * 1.15, grenade.def.damage * 2.2, grenade.ownerId, audio);
+        }
       },
       vehicles,
       (vEv) => {
         if (vEv.attackerId === 'local') {
-          triggerHitMarker(Boolean(vEv.blownNow || vEv.tailBrokenNow), { hitArmor: vEv.part === 'engine' });
-          audio.playHitConfirm(Boolean(vEv.blownNow || vEv.tailBrokenNow), false);
-          if (vEv.blownNow) {
+          triggerHitMarker(Boolean(vEv.blownNow || vEv.tailBrokenNow || vEv.destroyedNow), { hitArmor: vEv.part === 'engine' });
+          audio.playHitConfirm(Boolean(vEv.blownNow || vEv.tailBrokenNow || vEv.destroyedNow), Boolean(vEv.destroyedNow));
+          if (vEv.destroyedNow) {
+            triggerHighlightStamp('载具摧毁', `${vEv.vehicle?.spec?.name || '载具'} · 连锁殉爆`, true);
+          } else if (vEv.blownNow) {
             floatingHits.push({
               worldPos: vEv.point.clone().add(new THREE.Vector3(0, 0.45, 0)),
               text: '💥 爆胎失控',
@@ -5716,7 +5999,9 @@ function animate(now) {
             triggerHighlightStamp('断翼迫降', `${vEv.vehicle?.spec?.name || '直升机'} · 尾桨失效自旋`, true);
           }
         }
-      }
+      },
+      world.destructibles,
+      handleDestructibleExplosion
     );
 
     if (weapons._overcookTriggered) {
@@ -5786,6 +6071,8 @@ function animate(now) {
       crouch: player.crouch, lean: player.lean, parachute: player.parachute,
       vaulting: Boolean(player.vaultState),
       swimming: player.swimming,
+      diving: player.diving,
+      airborne: !player.grounded && !player.swimming && !player.vehicle,
       sliding: player.slideTimer > 0,
       reloading: Boolean(weapons?.reloading || weapons?.plateInsertTimer > 0),
       weaponId: isLocalTurretGunner() ? getLocalTurret().spec.weaponId : weapons.activeId,
@@ -5826,6 +6113,8 @@ function animate(now) {
   atmosphere.update(camera.position, dt, false);
   world.update(camera, now, dt, governor, pipActiveThisFrame);
 
+  const camUnderwater = camera.position.y < WATER_Y - 0.04 && isInWaterXZ(camera.position.x, camera.position.z);
+  player.underwaterFactor = THREE.MathUtils.lerp(player.underwaterFactor || 0, camUnderwater ? 1.0 : 0.0, Math.min(1, dt * 10));
   if (postPipeline) {
     const preset = atmosphere.currentPreset;
     postPipeline.uniforms.uDamageFlash.value = player.damageFlash;
@@ -5834,8 +6123,13 @@ function animate(now) {
     postPipeline.uniforms.uSonarRadius.value = player.sonarRadius;
     postPipeline.uniforms.uPostQuality.value = governor.postQuality;
     postPipeline.uniforms.uAdsPip.value = pipActiveThisFrame ? 1.0 : 0.0;
+    if (postPipeline.uniforms.uUnderwater) postPipeline.uniforms.uUnderwater.value = player.underwaterFactor;
     postPipeline.uniforms.uTime.value = now * 0.001;
     atmosphere.updateSunScreenUniform(camera, postPipeline.uniforms.uSunScreenPos.value);
+  }
+  if (scene.fog && camUnderwater) {
+    scene.fog.color.setHex(0x0c4a4e);
+    scene.fog.density = 0.036;
   }
 
   // True Picture-in-Picture Dual-Render Optical Scope Pass (renders crisp zoomed scene into eyepiece lens texture!)
@@ -5854,6 +6148,7 @@ function animate(now) {
     _pipProjMat.multiplyMatrices(pipCam.projectionMatrix, pipCam.matrixWorldInverse);
     _pipFrustum.setFromProjectionMatrix(_pipProjMat);
     _pipHiddenBots.length = 0;
+    _pipHiddenPeers.length = 0;
     _pipHiddenVehs.length = 0;
     _pipHiddenLoots.length = 0;
     _pipHiddenWorld.length = 0;
@@ -5892,6 +6187,17 @@ function animate(now) {
         }
       }
     }
+    if (net?.peers) {
+      for (const peer of net.peers.values()) {
+        if (!peer?.avatar?.root?.visible) continue;
+        _pipSphere.center.set(peer.pos.x, peer.pos.y + 1.0, peer.pos.z);
+        _pipSphere.radius = 2.2;
+        if (!_pipFrustum.intersectsSphere(_pipSphere)) {
+          peer.avatar.root.visible = false;
+          _pipHiddenPeers.push(peer.avatar.root);
+        }
+      }
+    }
     if (vehicles?.vehicles) {
       for (let i = 0; i < vehicles.vehicles.length; i++) {
         const vv = vehicles.vehicles[i];
@@ -5924,10 +6230,12 @@ function animate(now) {
     renderer.render(scene, pipCam);
     renderer.setRenderTarget(null);
     for (let i = 0; i < _pipHiddenBots.length; i++) _pipHiddenBots[i].visible = true;
+    for (let i = 0; i < _pipHiddenPeers.length; i++) _pipHiddenPeers[i].visible = true;
     for (let i = 0; i < _pipHiddenVehs.length; i++) _pipHiddenVehs[i].visible = true;
     for (let i = 0; i < _pipHiddenLoots.length; i++) _pipHiddenLoots[i].visible = true;
     for (let i = 0; i < _pipHiddenWorld.length; i++) _pipHiddenWorld[i].visible = true;
     _pipHiddenBots.length = 0;
+    _pipHiddenPeers.length = 0;
     _pipHiddenVehs.length = 0;
     _pipHiddenLoots.length = 0;
     _pipHiddenWorld.length = 0;
@@ -6001,7 +6309,18 @@ async function boot() {
   weapons = new WeaponSystem(scene, camera, world.collider, vfx, audio, world.pond);
   weapons.autoReloadOnEmpty = player.assistMode;
   syncAssistUI();
+  if (world.destructibles) world.destructibles.vfx = vfx;
   vehicles = new VehicleSystem(scene, world.collider, world.pond, vfx);
+  vehicles.onVehicleDestroyed = (ev) => {
+    const v = ev.vehicle;
+    if (player.vehicle === v) {
+      exitVehicle(false);
+      applyPlayerDamage(28, `${v.spec.name} 殉爆`, ev.center, 'torso');
+    }
+    director?.disembarkSquadmates?.(v, vehicles, world.collider);
+    world.destructibles?.applyExplosionSplash?.(ev.center, ev.radius, ev.maxDmg, ev.attackerId, handleDestructibleExplosion);
+    handleDestructibleExplosion({ center: ev.center, radius: ev.radius, maxDmg: ev.maxDmg, attackerId: ev.attackerId, label: v.spec.name, kind: 'vehicle' });
+  };
   vehicles.attachCockpitToCamera(camera);
   vehicles.spawnDefaults();
 
@@ -6226,9 +6545,48 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V7.5)
+  // Expose deterministic QA & visual inspection API (SDZGTA V7.6)
   window.__SDZGTA__ = {
-    version: '7.5.0',
+    version: '7.6.0',
+    getNetPerfSnapshot: () => ({
+      fps: governor.fps,
+      drawCalls: lastWorldStats.calls,
+      triangles: lastWorldStats.triangles,
+      ...(net?.getPerfStats?.() || {}),
+    }),
+    openDragonKingModal: () => {
+      const sh = world.dragonShrine?.shrines?.[0] || null;
+      openDragonKingModal(sh);
+      return { opened: !$('dragonKingModal').hidden, shrine: sh?.label || '砚池水府 · 龙王玄玉坛' };
+    },
+    triggerDragonKingPower: (powerId) => triggerDragonKingPower(powerId),
+    getDestructiblesStats: () => ({
+      ...(world.destructibles?.getStats?.() || {}),
+      vehiclesDestroyed: vehicles?.vehiclesDestroyed || 0,
+    }),
+    getUnderwaterState: () => ({
+      inWater: player.inWater,
+      swimming: player.swimming,
+      diving: player.diving,
+      underwaterFactor: +(player.underwaterFactor || 0).toFixed(3),
+      oxygen: +player.oxygen.toFixed(1),
+      waterBreathingTimer: +player.waterBreathingTimer.toFixed(1),
+      dragonKingInvocations: player.dragonKingInvocations,
+      nearestShrine: world.dragonShrine?.findNearestShrine?.(player.pos, 18)?.label || null,
+    }),
+    jumpToPondFloor: () => {
+      if (player.vehicle) exitVehicle(false);
+      player.pos.set(POND_DRAGON_SHRINE.x + 2.4, POND_DRAGON_SHRINE.y + 0.55, POND_DRAGON_SHRINE.z + 2.6);
+      player.vel.set(0, 0, 0);
+      player.yaw = Math.atan2(player.pos.x - POND_DRAGON_SHRINE.x, player.pos.z - POND_DRAGON_SHRINE.z);
+      player.pitch = -0.10;
+      player.swimming = true;
+      player.diving = true;
+      player.inWater = true;
+      player.grounded = false;
+      updateCamera(0.016);
+      return { pos: { x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2) } };
+    },
     jumpToV75Key: (key) => jumpToV75Key(key, { silent: true }),
     getV75Summary: () => ({
       build: world.stats.v75Build,
@@ -6490,7 +6848,15 @@ async function boot() {
       if (director) {
         director.clearNavWaypoint?.();
         if (director.bots) {
-          for (const b of director.bots) b.qaHold = false;
+          for (const b of director.bots) {
+            b.qaHold = false;
+            if (b._qaTeleported && b.homePos) {
+              b._qaTeleported = false;
+              b.pos.copy(b.homePos);
+              b.avatar.root.position.copy(b.homePos);
+              b.underFireTimer = 0;
+            }
+          }
         }
         if (vehicles?.vehicles && director.disembarkSquadmates) {
           for (const vv of vehicles.vehicles) director.disembarkSquadmates(vv, vehicles, world.collider);
@@ -6584,7 +6950,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '7.5.0',
+      version: '7.6.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -6804,6 +7170,7 @@ async function boot() {
       bot.crouch = !!crouch;
       bot.alive = true;
       bot.qaHold = true;
+      bot._qaTeleported = true;
       bot.avatar.resetCollapse?.();
       bot.avatar.setOperator(operatorId);
       if (weaponId) { bot.weaponId = weaponId; bot.avatar.setWeapon(weaponId); }
@@ -6874,7 +7241,11 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '7.5.0',
+      version: '7.6.0',
+      viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
+      sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
+      runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),
+      combatHoldTimer: +(weapons?.combatHoldTimer || 0).toFixed(3),
       v75Build: world.stats.v75Build,
       v75Routes: v75RoutesIndex.length,
       vaulting: Boolean(player.vaultState),

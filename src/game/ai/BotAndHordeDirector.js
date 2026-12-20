@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TACTICAL_STOPS, siteToWorld, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, isInWaterXZ, isInLianLakeXZ } from '../../engine/CampusCoords.js';
 import { TacticalAvatar, OPERATOR_ORDER } from '../entities/TacticalAvatar.js';
+import { buildRealisticLootProp, HIDDEN_LOOT_SPOTS, resolveSpotWorldPos } from '../world/RealisticLootProps.js';
 
 const _toTarget = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
@@ -22,6 +23,9 @@ const _cVaultGlow = new THREE.Color(0xffc83d).multiplyScalar(1.55);
 const _cStdGlow = new THREE.Color(0x38e8ff).multiplyScalar(1.55);
 const _cVaultBeacon = new THREE.Color(0xffc83d);
 const _cStdBeacon = new THREE.Color(0x38e8ff);
+const _farBotColBody = new THREE.Color();
+const _farBotColHead = new THREE.Color();
+const MAX_FAR_BOT_INST = 48;
 
 const BOT_WEAPONS = ['qbz191', 'akm', 'mp5k', 's12k', 'awm'];
 const DIFFICULTY_CFG = {
@@ -239,16 +243,54 @@ export class BotAndHordeDirector {
     );
   }
 
-  _buildLootCrate(worldPos, label, isVault) {
-    this._ensureLootInstancedMeshes();
-    const pos = this.collider ? this.collider.spawn(worldPos.x, worldPos.z, worldPos.y) : worldPos.clone();
+  _ensureFarBotInstancedMeshes() {
+    if (this._farBotBodyInst) return;
+    const initM = new THREE.Matrix4();
+    const initC = new THREE.Color(0xffffff);
+    const bodyGeo = new THREE.CylinderGeometry(0.24, 0.21, 1.32, 7);
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this._farBotBodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX_FAR_BOT_INST);
+    this._farBotBodyInst.castShadow = false;
+    this._farBotBodyInst.receiveShadow = false;
+    this._farBotBodyInst.frustumCulled = false;
+    this._farBotBodyInst.setMatrixAt(0, initM);
+    this._farBotBodyInst.setColorAt(0, initC);
+    this._farBotBodyInst.count = 0;
+    this.scene.add(this._farBotBodyInst);
+
+    const headGeo = new THREE.SphereGeometry(0.16, 7, 6);
+    const headMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this._farBotHeadInst = new THREE.InstancedMesh(headGeo, headMat, MAX_FAR_BOT_INST);
+    this._farBotHeadInst.castShadow = false;
+    this._farBotHeadInst.receiveShadow = false;
+    this._farBotHeadInst.frustumCulled = false;
+    this._farBotHeadInst.setMatrixAt(0, initM);
+    this._farBotHeadInst.setColorAt(0, initC);
+    this._farBotHeadInst.count = 0;
+    this.scene.add(this._farBotHeadInst);
+  }
+
+  _buildLootCrate(worldPos, label, isVault, propType = 'ammo_can', underwater = false) {
+    const pos = underwater
+      ? worldPos.clone()
+      : this.collider
+      ? this.collider.spawn(worldPos.x, worldPos.z, worldPos.y)
+      : worldPos.clone();
+    const { group, accentMesh } = buildRealisticLootProp(propType);
+    group.position.copy(pos);
+    group.rotation.y = ((this.lootBoxes.length * 1.618) % 1) * Math.PI * 2;
+    this.scene.add(group);
     return {
       id: `loot_${this.lootBoxes.length + 1}`,
       label,
       isVault,
+      propType,
+      underwater: Boolean(underwater),
+      concealed: true,
       pos,
-      group: { visible: true },
-      beacon: { visible: true, rotation: { y: 0 } },
+      group,
+      accentMesh,
+      beacon: { visible: false, rotation: { y: 0 } },
       items: rollLootItems(isVault),
       opened: false,
     };
@@ -349,15 +391,11 @@ export class BotAndHordeDirector {
     this.legStaggerHits = 0;
 
     if (mode === 'hazard') {
-      // Delta Force 烽火地带 · 搜打撤: 24 Dreamcore Supply Cases offset cleanly beside stops (never under player spawn!)
-      const vaultIds = new Set(['chengda_4f', 'gym_stage', 'wenchang_atrium', 'laixiu_3f', 'outer_freight', 'outer_helipad']);
-      const picks = this.waypoints.slice(0, 24);
-      for (let i = 0; i < picks.length; i++) {
-        const wp = picks[i];
-        const isVault = vaultIds.has(wp.id);
-        const angle = (i * 1.618) * Math.PI;
-        const offsetPos = wp.pos.clone().add(new THREE.Vector3(Math.cos(angle) * 3.4, 0, Math.sin(angle) * 3.4));
-        this.lootBoxes.push(this._buildLootCrate(offsetPos, `${wp.name} · ${isVault ? '保险箱' : '物资箱'}`, isVault));
+      // V7.6 烽火地带 · 28 处 1:1 真实物理物资藏匿点（楼梯底/讲台后/书架缝/车库柱/砚池水底龙王暗格，彻底无方块箱与浮标！）
+      for (let i = 0; i < HIDDEN_LOOT_SPOTS.length; i++) {
+        const spot = HIDDEN_LOOT_SPOTS[i];
+        const wPos = resolveSpotWorldPos(spot);
+        this.lootBoxes.push(this._buildLootCrate(wPos, spot.label, spot.isVault, spot.propType, spot.underwater));
       }
       // 3 Green-Smoke Extraction Zones
       const exSpecs = [
@@ -569,8 +607,29 @@ export class BotAndHordeDirector {
     if (box.items.every((x) => x.taken)) {
       box.opened = true;
       box.beacon.visible = false;
+      if (box.group?.isObject3D) box.group.visible = false;
     }
     return it;
+  }
+
+  spawnDragonGuardSquad(anchorPos) {
+    const base = anchorPos ? anchorPos.clone() : siteToWorld(102.0, 232.0, 0.15);
+    const spawned = [];
+    for (let i = 0; i < 2; i++) {
+      const off = new THREE.Vector3((i === 0 ? -2.2 : 2.2), 0.2, 2.4);
+      const b = this._spawnBot({
+        team: 'alpha',
+        role: 'operator',
+        operatorId: i === 0 ? 'xiaoyizi_frog' : 'student',
+        name: i === 0 ? '龙宫护法 · 虾兵小姨子' : '龙宫护法 · 砚池巡水将',
+        customPos: base.clone().add(off),
+      });
+      b.hp = 160;
+      b.maxHp = 160;
+      b.armor = 100;
+      spawned.push(b);
+    }
+    return spawned;
   }
 
   consumePendingGearDrops() {
@@ -629,6 +688,7 @@ export class BotAndHordeDirector {
       scale: avatar.scale,
       avatar,
       pos,
+      homePos: pos.clone(),
       yaw: Math.random() * Math.PI * 2,
       pitch: 0,
       hp: Math.round(baseHp * cfg.hpMult),
@@ -950,63 +1010,21 @@ export class BotAndHordeDirector {
       if (this.soundEvents[i].life <= 0) this.soundEvents.splice(i, 1);
     }
 
-    // 1. Hazard Operations (烽火地带 · 搜打撤)
+    // 1. Hazard Operations (烽火地带 · 搜打撤: V7.6 1:1 真实物理隐秘物资，近距精细呈现 + 视锥剔除)
     if (this.mode === 'hazard') {
-      let bodyN = 0;
-      let beaconN = 0;
       for (const lb of this.lootBoxes) {
         if (lb.opened) {
-          lb.group.visible = false;
+          if (lb.group) lb.group.visible = false;
           continue;
         }
         const d2 = localPlayer ? lb.pos.distanceToSquared(localPlayer.pos) : 0;
-        let vis = !localPlayer || d2 < 118 * 118;
-        if (vis && hasFrustum && d2 > 14 * 14) {
-          _botSphere.center.set(lb.pos.x, lb.pos.y + 0.6, lb.pos.z);
-          _botSphere.radius = 1.6;
+        let vis = !localPlayer || d2 < 44 * 44;
+        if (vis && hasFrustum && d2 > 10 * 10) {
+          _botSphere.center.set(lb.pos.x, lb.pos.y + 0.35, lb.pos.z);
+          _botSphere.radius = 0.95;
           vis = _frustum.intersectsSphere(_botSphere);
         }
-        lb.group.visible = vis;
-        if (vis && this._lootBodyInst && bodyN < 28) {
-          _lootPos.set(lb.pos.x, lb.pos.y + 0.28, lb.pos.z);
-          _lootM4.compose(_lootPos, _lootIdQuat, _lootScale);
-          this._lootBodyInst.setMatrixAt(bodyN, _lootM4);
-          this._lootBodyInst.setColorAt(bodyN, lb.isVault ? _cVaultBody : _cStdBody);
-
-          _lootPos.set(lb.pos.x, lb.pos.y + 0.54, lb.pos.z);
-          _lootM4.compose(_lootPos, _lootIdQuat, _lootScale);
-          this._lootGlowInst.setMatrixAt(bodyN, _lootM4);
-          this._lootGlowInst.setColorAt(bodyN, lb.isVault ? _cVaultGlow : _cStdGlow);
-          bodyN++;
-
-          if (lb.beacon.visible && beaconN < 28) {
-            lb.beacon.rotation.y += dt * 1.8;
-            _lootQuat.setFromAxisAngle(_lootUp, lb.beacon.rotation.y);
-            _lootPos.set(lb.pos.x, lb.pos.y + 1.15, lb.pos.z);
-            _lootM4.compose(_lootPos, _lootQuat, _lootScale);
-            this._lootBeaconInst.setMatrixAt(beaconN, _lootM4);
-            this._lootBeaconInst.setColorAt(beaconN, lb.isVault ? _cVaultBeacon : _cStdBeacon);
-            beaconN++;
-          }
-        }
-      }
-      if (this._lootBodyInst) {
-        this._lootBodyInst.count = bodyN;
-        this._lootBodyInst.visible = bodyN > 0;
-        this._lootGlowInst.count = bodyN;
-        this._lootGlowInst.visible = bodyN > 0;
-        this._lootBeaconInst.count = beaconN;
-        this._lootBeaconInst.visible = beaconN > 0;
-        if (bodyN > 0) {
-          this._lootBodyInst.instanceMatrix.needsUpdate = true;
-          this._lootBodyInst.instanceColor.needsUpdate = true;
-          this._lootGlowInst.instanceMatrix.needsUpdate = true;
-          this._lootGlowInst.instanceColor.needsUpdate = true;
-        }
-        if (beaconN > 0) {
-          this._lootBeaconInst.instanceMatrix.needsUpdate = true;
-          this._lootBeaconInst.instanceColor.needsUpdate = true;
-        }
+        if (lb.group) lb.group.visible = vis;
       }
       let activeEx = null;
       for (const ez of this.extractionZones) {
@@ -1182,6 +1200,15 @@ export class BotAndHordeDirector {
       callbacks?.onEnemyGrenade?.(bot, nadeId, throwOrig, target);
       return true;
     };
+    this._ensureFarBotInstancedMeshes();
+    let shadowBotCount = 0;
+    let farBotInstCount = 0;
+    let fullRigBotCount = 0;
+    const isScopedAds = Boolean(localPlayer?.ads);
+    const lpYaw = localPlayer?.yaw || 0;
+    const aimFx = -Math.sin(lpYaw);
+    const aimFz = -Math.cos(lpYaw);
+    const farBotBobNow = this._animFrame * 0.14;
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.alive) {
@@ -1839,9 +1866,45 @@ export class BotAndHordeDirector {
         inView = _frustum.intersectsSphere(_botSphere);
       }
       const botVisible = inRange && (distSq < 20.25 || inView);
+      let inScopeCone = false;
+      if (isScopedAds && localPlayer && distSq > 38 * 38 && distSq < 115 * 115) {
+        const dBot = Math.sqrt(distSq);
+        const dotAim = ((b.pos.x - localPlayer.pos.x) * aimFx + (b.pos.z - localPlayer.pos.z) * aimFz) / Math.max(0.01, dBot);
+        inScopeCone = dotAim > 0.955;
+      }
+      const wantFullBotRig = b.role === 'juggernaut' || (fullRigBotCount < 6 && (distSq <= 38 * 38 || inScopeCone));
+      const useFarBotProxy = botVisible && !wantFullBotRig && farBotInstCount < MAX_FAR_BOT_INST;
+      if (useFarBotProxy) {
+        b.avatar.root.visible = false;
+        b.avatar.setShadowCasting(false);
+        const hScale = b.crouch ? 0.68 : 1.0;
+        const gaitBob = cmdSpd > 0.4 ? Math.abs(Math.sin(farBotBobNow + i * 1.3)) * 0.06 : 0;
+        _lootQuat.setFromAxisAngle(_lootUp, b.yaw || 0);
+        _lootPos.set(b.pos.x, b.pos.y + 0.68 * hScale + gaitBob, b.pos.z);
+        _lootScale.set(1.0, hScale, 0.78);
+        _lootM4.compose(_lootPos, _lootQuat, _lootScale);
+        this._farBotBodyInst.setMatrixAt(farBotInstCount, _lootM4);
+        const isFrog = b.operatorId === 'xiaoyizi_frog';
+        if (isFrog) _farBotColBody.setHex(0x2d6a4f);
+        else if (b.team === 'alpha') _farBotColBody.setHex(0x28476e);
+        else _farBotColBody.setHex(0x5c3638);
+        this._farBotBodyInst.setColorAt(farBotInstCount, _farBotColBody);
+
+        _lootPos.set(b.pos.x, b.pos.y + 1.50 * hScale + gaitBob, b.pos.z);
+        _lootScale.set(1, isFrog ? 1.15 : 1.08, 1);
+        _lootM4.compose(_lootPos, _lootQuat, _lootScale);
+        this._farBotHeadInst.setMatrixAt(farBotInstCount, _lootM4);
+        _farBotColHead.setHex(isFrog ? 0xf6c324 : 0xdcc2a8);
+        this._farBotHeadInst.setColorAt(farBotInstCount, _farBotColHead);
+        farBotInstCount++;
+        continue;
+      }
+      if (botVisible) fullRigBotCount++;
       b.avatar.root.visible = botVisible;
       if (botVisible) {
-        b.avatar.setShadowCasting(distSq < 45 * 45);
+        const castBotShadow = distSq < 30 * 30 && shadowBotCount < 4;
+        if (castBotShadow) shadowBotCount++;
+        b.avatar.setShadowCasting(castBotShadow);
         b.avatar.setDetailDistance?.(distSq);
         // Periodic nearby Xiaoyizi Bot funny Xiong-Da banter with live 3D Talk morph lip-sync!
         if (localPlayer && distSq < 26 * 26 && (b.operatorId === 'xiaoyizi_human' || b.operatorId === 'xiaoyizi_frog')) {
@@ -1918,6 +1981,16 @@ export class BotAndHordeDirector {
             voiceLevel: botVoiceLevel,
           });
         }
+      }
+    }
+    if (this._farBotBodyInst && this._farBotHeadInst) {
+      this._farBotBodyInst.count = farBotInstCount;
+      this._farBotHeadInst.count = farBotInstCount;
+      if (farBotInstCount > 0) {
+        this._farBotBodyInst.instanceMatrix.needsUpdate = true;
+        this._farBotHeadInst.instanceMatrix.needsUpdate = true;
+        if (this._farBotBodyInst.instanceColor) this._farBotBodyInst.instanceColor.needsUpdate = true;
+        if (this._farBotHeadInst.instanceColor) this._farBotHeadInst.instanceColor.needsUpdate = true;
       }
     }
   }

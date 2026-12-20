@@ -1,0 +1,538 @@
+import * as THREE from 'three';
+import { siteToWorld } from '../../engine/CampusCoords.js';
+
+const _m4 = new THREE.Matrix4();
+const _pos = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _scale = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _eul = new THREE.Euler(0, 0, 0, 'YXZ');
+const _invQ = new THREE.Quaternion();
+const _lOrig = new THREE.Vector3();
+const _lDir = new THREE.Vector3();
+const _hitN = new THREE.Vector3();
+const _cIntactDrum = new THREE.Color(0xc92c22);
+const _cCharred = new THREE.Color(0x1f1d1b);
+const _cWood = new THREE.Color(0x9b7245);
+const _cBandDrum = new THREE.Color(0xf2c94c);
+const _cBandWood = new THREE.Color(0xd99b26);
+
+// 18 Explosive Red Fuel Drums placed across campus parking, gates, freight yard, gym & roads
+const FUEL_DRUM_SPECS = [
+  { site: [120.5, 368.0, 0.12], label: '南门岗亭油桶' },
+  { site: [132.5, 355.0, 0.12], label: '南苑路侧油桶' },
+  { site: [148.0, 294.0, 0.12], label: '文昌东道油桶' },
+  { site: [259.5, 292.0, 0.12], label: '东侧车位油桶' },
+  { site: [260.0, 272.0, 0.12], label: '东围墙油桶' },
+  { site: [184.0, 296.0, 0.12], label: '车库坡道油桶' },
+  { site: [195.0, 212.0, 0.14], label: '田径场南角油桶' },
+  { site: [232.0, 165.0, 0.14], label: '体育馆外油桶' },
+  { site: [148.0, 178.0, 0.12], label: '中心环道油桶' },
+  { site: [88.0, 224.0, 0.12], label: '砚池北岸油桶' },
+  { site: [68.0, 268.0, 0.12], label: '来秀东阶油桶' },
+  { site: [126.0, 128.0, 0.12], label: '成达南廊油桶' },
+  { site: [145.0, 74.0, 0.12], label: '北门通道油桶' },
+  { site: [44.0, 326.0, 0.12], label: '西区停车位油桶' },
+  { world: [-22, -0.55, 210], label: '新民西路外油桶' },
+  { world: [-8, -0.52, -322], label: '北环货运场油桶A' },
+  { world: [-16, -0.52, -330], label: '北环货运场油桶B' },
+  { world: [358, 5.82, -24], label: '东环停机坪油桶' },
+];
+
+// 18 Breakable / Rammable Wooden Tactical Barricades & Crates
+const BARRICADE_SPECS = [
+  { site: [126.5, 344.0, 0.12], yaw: 0.08, label: '南苑木质路障' },
+  { site: [115.0, 336.0, 0.12], yaw: 0.42, label: '孔子广场掩体木箱' },
+  { site: [138.0, 272.0, 0.12], yaw: 1.57, label: '文昌连廊木障' },
+  { site: [106.0, 232.0, 0.12], yaw: 0.12, label: '砚池桥头木障' },
+  { site: [72.0, 244.0, 0.12], yaw: -0.35, label: '来秀北道木障' },
+  { site: [152.0, 210.0, 0.12], yaw: 1.48, label: '东环弯道木障' },
+  { site: [176.0, 180.0, 0.14], yaw: 0.05, label: '田径场西口木障' },
+  { site: [215.0, 182.0, 0.14], yaw: 1.55, label: '体育馆南梯木障' },
+  { site: [248.0, 286.0, 0.12], yaw: 0.02, label: '东车场木箱阵' },
+  { site: [192.0, 294.0, 0.12], yaw: 0.16, label: '车库入口木障' },
+  { site: [134.0, 148.0, 0.12], yaw: 0.0, label: '成达广场木障' },
+  { site: [110.0, 152.0, 0.12], yaw: 1.52, label: '大成楼前木障' },
+  { site: [143.0, 96.0, 0.12], yaw: 0.06, label: '北苑大道木障' },
+  { site: [78.0, 182.0, 0.12], yaw: 0.72, label: '图书馆前木箱' },
+  { site: [50.0, 312.0, 0.12], yaw: 1.45, label: '西区路障木箱' },
+  { world: [-14, -0.55, 208], yaw: 0.10, label: '新民西路木质施工栏' },
+  { world: [-12, -0.52, -314], yaw: 0.30, label: '北环货运木箱垛' },
+  { world: [-262, -0.45, 126], yaw: 1.25, label: '练湖码头木护栏' },
+];
+
+/**
+ * SDZGTA V7.6 可摧毁场景物理系统 (Destructible Scene System):
+ * 1. 全校 92 辆静态停放汽车 (~car0..3): 可被枪械/爆炸摧毁 -> 6.5m 连锁爆炸 + 焦黑塌陷残骸 + 动态移除碰撞体
+ * 2. 18 处红色易爆燃料油桶 (2 DC InstancedMesh): 75 HP -> 剧烈连锁引爆 + 移除碰撞体
+ * 3. 18 处可击碎/可撞毁木质战术路障与板箱 (2 DC InstancedMesh): 65 HP -> 枪击/爪刀/载具撞碎飞屑 + 立刻打通通道
+ */
+export class DestructibleSceneSystem {
+  constructor(scene, collider, nature, vfx = null) {
+    this.scene = scene;
+    this.collider = collider;
+    this.nature = nature;
+    this.vfx = vfx;
+
+    this.props = [];
+    this.drums = [];
+    this.barricades = [];
+    this.staticCars = [];
+    this.burningWrecks = [];
+    this.destroyedCount = 0;
+    this.staticCarsDestroyed = 0;
+    this.drumsDestroyed = 0;
+    this.barricadesDestroyed = 0;
+    this._drumDirty = true;
+    this._barricadeDirty = true;
+
+    this.root = new THREE.Group();
+    this.root.name = 'SDZ_Destructible_Props';
+
+    this._initDrums();
+    this._initBarricades();
+    this._hookStaticCars();
+
+    this.scene.add(this.root);
+  }
+
+  _snapGround(rawPos) {
+    const p = rawPos.clone();
+    if (this.collider) {
+      const fy = this.collider.floorAt(p.x, p.z, p.y + 1.8, p.y - 2.4);
+      if (fy !== null) p.y = fy;
+    }
+    return p;
+  }
+
+  _initDrums() {
+    const n = FUEL_DRUM_SPECS.length;
+    const bodyGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.94, 14);
+    const bandGeo = new THREE.CylinderGeometry(0.332, 0.332, 0.16, 14);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.56 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.48, metalness: 0.25 });
+
+    this.drumBodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, n);
+    this.drumBandInst = new THREE.InstancedMesh(bandGeo, bandMat, n);
+    this.drumBodyInst.castShadow = false;
+    this.drumBodyInst.receiveShadow = true;
+    this.drumBodyInst.frustumCulled = false;
+    this.drumBandInst.frustumCulled = false;
+    this.root.add(this.drumBodyInst, this.drumBandInst);
+
+    for (let i = 0; i < n; i++) {
+      const spec = FUEL_DRUM_SPECS[i];
+      const raw = spec.site ? siteToWorld(spec.site[0], spec.site[1], spec.site[2]) : new THREE.Vector3(...spec.world);
+      const pos = this._snapGround(raw);
+      const proxy = this.collider?.addDynamicProxy?.({
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        yaw: (i * 0.9) % (Math.PI * 2),
+        rx: 0.36,
+        rz: 0.36,
+        lo: pos.y - 0.05,
+        hi: pos.y + 0.98,
+        round: true,
+        kind: 'destructible',
+      }) || null;
+
+      const prop = {
+        id: `drum_${i + 1}`,
+        kind: 'fuel_drum',
+        label: spec.label,
+        instIdx: i,
+        pos,
+        yaw: (i * 0.9) % (Math.PI * 2),
+        hx: 0.36,
+        hy: 0.48,
+        hz: 0.36,
+        cy: 0.47,
+        hp: 75,
+        maxHp: 75,
+        explosive: true,
+        blastRadius: 6.8,
+        blastDmg: 118,
+        destroyed: false,
+        proxy,
+      };
+      this.drums.push(prop);
+      this.props.push(prop);
+    }
+    this._syncDrums();
+  }
+
+  _initBarricades() {
+    const n = BARRICADE_SPECS.length;
+    const bodyGeo = new THREE.BoxGeometry(1.72, 1.04, 0.56);
+    const bandGeo = new THREE.BoxGeometry(1.76, 0.18, 0.59);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.06 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.14 });
+
+    this.barBodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, n);
+    this.barBandInst = new THREE.InstancedMesh(bandGeo, bandMat, n);
+    this.barBodyInst.castShadow = false;
+    this.barBodyInst.receiveShadow = true;
+    this.barBodyInst.frustumCulled = false;
+    this.barBandInst.frustumCulled = false;
+    this.root.add(this.barBodyInst, this.barBandInst);
+
+    for (let i = 0; i < n; i++) {
+      const spec = BARRICADE_SPECS[i];
+      const raw = spec.site ? siteToWorld(spec.site[0], spec.site[1], spec.site[2]) : new THREE.Vector3(...spec.world);
+      const pos = this._snapGround(raw);
+      const yaw = spec.yaw || 0;
+      const absC = Math.abs(Math.cos(yaw));
+      const absS = Math.abs(Math.sin(yaw));
+      const rx = 0.88 * absC + 0.30 * absS;
+      const rz = 0.88 * absS + 0.30 * absC;
+      const proxy = this.collider?.addDynamicProxy?.({
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        yaw,
+        rx: 0.88,
+        rz: 0.32,
+        lo: pos.y - 0.05,
+        hi: pos.y + 1.06,
+        round: false,
+        kind: 'destructible',
+      }) || null;
+
+      const prop = {
+        id: `barricade_${i + 1}`,
+        kind: 'barricade',
+        label: spec.label,
+        instIdx: i,
+        pos,
+        yaw,
+        hx: 0.88,
+        hy: 0.54,
+        hz: 0.32,
+        cy: 0.52,
+        hp: 65,
+        maxHp: 65,
+        explosive: false,
+        blastRadius: 0,
+        blastDmg: 0,
+        destroyed: false,
+        proxy,
+      };
+      this.barricades.push(prop);
+      this.props.push(prop);
+    }
+    this._syncBarricades();
+  }
+
+  _hookStaticCars() {
+    const entries = this.nature?.getStaticCarEntries?.() || [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const prop = {
+        id: `static_car_${i + 1}`,
+        kind: 'static_car',
+        label: '校园停放车辆',
+        carIdx: e.carIdx,
+        pos: e.origin.clone(),
+        yaw: e.yaw || 0,
+        hx: 1.06,
+        hy: 0.84,
+        hz: 2.25,
+        cy: 0.78,
+        hp: 155,
+        maxHp: 155,
+        explosive: true,
+        blastRadius: 6.5,
+        blastDmg: 105,
+        destroyed: false,
+        proxy: null,
+      };
+      this.staticCars.push(prop);
+      this.props.push(prop);
+    }
+  }
+
+  _syncDrums() {
+    for (let i = 0; i < this.drums.length; i++) {
+      const d = this.drums[i];
+      if (!d.destroyed) {
+        _pos.set(d.pos.x, d.pos.y + 0.47, d.pos.z);
+        _quat.setFromAxisAngle(_up, d.yaw);
+        _scale.set(1, 1, 1);
+        _m4.compose(_pos, _quat, _scale);
+        this.drumBodyInst.setMatrixAt(i, _m4);
+        this.drumBodyInst.setColorAt(i, _cIntactDrum);
+
+        _pos.set(d.pos.x, d.pos.y + 0.62, d.pos.z);
+        _m4.compose(_pos, _quat, _scale);
+        this.drumBandInst.setMatrixAt(i, _m4);
+        this.drumBandInst.setColorAt(i, _cBandDrum);
+      } else {
+        // Charred crushed drum remnant flat on ground (zero obstruction)
+        _pos.set(d.pos.x, d.pos.y + 0.06, d.pos.z);
+        _eul.set(Math.PI * 0.48, d.yaw, 0.25);
+        _quat.setFromEuler(_eul);
+        _scale.set(0.88, 0.14, 0.88);
+        _m4.compose(_pos, _quat, _scale);
+        this.drumBodyInst.setMatrixAt(i, _m4);
+        this.drumBodyInst.setColorAt(i, _cCharred);
+
+        _scale.set(0, 0, 0);
+        _m4.compose(_pos.set(0, -99, 0), _quat, _scale);
+        this.drumBandInst.setMatrixAt(i, _m4);
+      }
+    }
+    this.drumBodyInst.instanceMatrix.needsUpdate = true;
+    if (this.drumBodyInst.instanceColor) this.drumBodyInst.instanceColor.needsUpdate = true;
+    this.drumBandInst.instanceMatrix.needsUpdate = true;
+    if (this.drumBandInst.instanceColor) this.drumBandInst.instanceColor.needsUpdate = true;
+    this._drumDirty = false;
+  }
+
+  _syncBarricades() {
+    for (let i = 0; i < this.barricades.length; i++) {
+      const b = this.barricades[i];
+      if (!b.destroyed) {
+        _pos.set(b.pos.x, b.pos.y + 0.52, b.pos.z);
+        _quat.setFromAxisAngle(_up, b.yaw);
+        _scale.set(1, 1, 1);
+        _m4.compose(_pos, _quat, _scale);
+        this.barBodyInst.setMatrixAt(i, _m4);
+        this.barBodyInst.setColorAt(i, _cWood);
+
+        _pos.set(b.pos.x, b.pos.y + 0.80, b.pos.z);
+        _m4.compose(_pos, _quat, _scale);
+        this.barBandInst.setMatrixAt(i, _m4);
+        this.barBandInst.setColorAt(i, _cBandWood);
+      } else {
+        // Splintered flat planks on ground so vehicles & players pass through seamlessly
+        _pos.set(b.pos.x, b.pos.y + 0.03, b.pos.z);
+        _eul.set(0, b.yaw + 0.35, 0);
+        _quat.setFromEuler(_eul);
+        _scale.set(0.95, 0.05, 1.35);
+        _m4.compose(_pos, _quat, _scale);
+        this.barBodyInst.setMatrixAt(i, _m4);
+        this.barBodyInst.setColorAt(i, _cCharred);
+
+        _scale.set(0, 0, 0);
+        _m4.compose(_pos.set(0, -99, 0), _quat, _scale);
+        this.barBandInst.setMatrixAt(i, _m4);
+      }
+    }
+    this.barBodyInst.instanceMatrix.needsUpdate = true;
+    if (this.barBodyInst.instanceColor) this.barBodyInst.instanceColor.needsUpdate = true;
+    this.barBandInst.instanceMatrix.needsUpdate = true;
+    if (this.barBandInst.instanceColor) this.barBandInst.instanceColor.needsUpdate = true;
+    this._barricadeDirty = false;
+  }
+
+  raycastDestructibles(origin, dir, maxDist) {
+    let best = null;
+    let bestT = maxDist;
+    for (let i = 0; i < this.props.length; i++) {
+      const p = this.props[i];
+      if (p.destroyed) continue;
+      const dx = p.pos.x - origin.x;
+      const dy = (p.pos.y + p.cy) - origin.y;
+      const dz = p.pos.z - origin.z;
+      const maxR = Math.max(p.hx, p.hy, p.hz) + 0.35;
+      const proj = dx * dir.x + dy * dir.y + dz * dir.z;
+      if (proj < -maxR || proj > bestT + maxR) continue;
+      const perpSq = dx * dx + dy * dy + dz * dz - proj * proj;
+      if (perpSq > maxR * maxR) continue;
+
+      _quat.setFromAxisAngle(_up, p.yaw || 0);
+      _invQ.copy(_quat).invert();
+      _lOrig.set(origin.x - p.pos.x, origin.y - (p.pos.y + p.cy), origin.z - p.pos.z).applyQuaternion(_invQ);
+      _lDir.copy(dir).applyQuaternion(_invQ);
+
+      let tMin = 0;
+      let tMax = bestT;
+      let hitAxis = -1;
+      let hitSign = 1;
+      const oA = [_lOrig.x, _lOrig.y, _lOrig.z];
+      const dA = [_lDir.x, _lDir.y, _lDir.z];
+      const eA = [p.hx, p.hy, p.hz];
+      let miss = false;
+      for (let a = 0; a < 3; a++) {
+        if (Math.abs(dA[a]) < 1e-6) {
+          if (oA[a] < -eA[a] || oA[a] > eA[a]) { miss = true; break; }
+        } else {
+          let t1 = (-eA[a] - oA[a]) / dA[a];
+          let t2 = (eA[a] - oA[a]) / dA[a];
+          let s = -1;
+          if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
+          if (t1 > tMin) { tMin = t1; hitAxis = a; hitSign = s; }
+          if (t2 < tMax) tMax = t2;
+          if (tMin > tMax) { miss = true; break; }
+        }
+      }
+      if (!miss && tMin >= 0 && tMin < bestT) {
+        bestT = tMin;
+        _hitN.set(
+          hitAxis === 0 ? hitSign : 0,
+          hitAxis === 1 ? hitSign : 0,
+          hitAxis === 2 ? hitSign : 0
+        );
+        if (hitAxis < 0) _hitN.set(0, 1, 0);
+        const normal = _hitN.clone().applyQuaternion(_quat).normalize();
+        const point = origin.clone().addScaledVector(dir, tMin);
+        best = { prop: p, distance: tMin, point, normal };
+      }
+    }
+    return best;
+  }
+
+  applyDamage(prop, dmg, hitPoint = null, hitNormal = null, attackerId = 'local', onExplosion = null) {
+    if (!prop || prop.destroyed) return { destroyed: false, kind: prop?.kind || null };
+    prop.hp = Math.max(0, prop.hp - Math.max(1, dmg));
+    const pt = hitPoint || new THREE.Vector3(prop.pos.x, prop.pos.y + prop.cy, prop.pos.z);
+    const nrm = hitNormal || _up;
+
+    if (this.vfx) {
+      const matRole = prop.kind === 'barricade' ? 'wood' : 'metal';
+      this.vfx.spawnImpact?.(pt, nrm, matRole, prop.kind === 'fuel_drum' ? 1.15 : 0.92);
+      if (prop.kind === 'fuel_drum' && prop.hp > 0) {
+        this.vfx.spawnFuseSpark?.(pt, 0xff9a2e, 5, 0.85);
+      }
+    }
+
+    if (prop.hp > 0) {
+      return { destroyed: false, kind: prop.kind, hp: prop.hp };
+    }
+
+    prop.destroyed = true;
+    this.destroyedCount++;
+    if (prop.proxy && this.collider?.removeDynamicProxy) {
+      this.collider.removeDynamicProxy(prop.proxy);
+      prop.proxy = null;
+    }
+
+    if (prop.kind === 'fuel_drum') {
+      this.drumsDestroyed++;
+      this._drumDirty = true;
+      const blastCenter = new THREE.Vector3(prop.pos.x, prop.pos.y + 0.55, prop.pos.z);
+      this.vfx?.spawnExplosion?.(blastCenter, 1.35);
+      this.burningWrecks.push({ x: prop.pos.x, y: prop.pos.y + 0.35, z: prop.pos.z, ttl: 14.0, acc: 0 });
+      onExplosion?.({ center: blastCenter, radius: prop.blastRadius, maxDmg: prop.blastDmg, attackerId, label: prop.label, kind: prop.kind });
+    } else if (prop.kind === 'barricade') {
+      this.barricadesDestroyed++;
+      this._barricadeDirty = true;
+      for (let k = 0; k < 3; k++) {
+        this.vfx?.spawnImpact?.(
+          new THREE.Vector3(prop.pos.x + (Math.random() - 0.5) * 1.1, prop.pos.y + 0.45 + Math.random() * 0.45, prop.pos.z + (Math.random() - 0.5) * 0.5),
+          new THREE.Vector3((Math.random() - 0.5), 0.7, (Math.random() - 0.5)).normalize(),
+          'wood',
+          1.35
+        );
+      }
+    } else if (prop.kind === 'static_car') {
+      this.staticCarsDestroyed++;
+      this.nature?.setStaticCarDestroyed?.(prop.carIdx);
+      this.collider?.markStaticCarProxyDestroyed?.(prop.pos.x, prop.pos.z, 2.55);
+      const blastCenter = new THREE.Vector3(prop.pos.x, prop.pos.y + 0.85, prop.pos.z);
+      this.vfx?.spawnExplosion?.(blastCenter, 1.65);
+      this.burningWrecks.push({ x: prop.pos.x, y: prop.pos.y + 0.95, z: prop.pos.z, ttl: 20.0, acc: 0 });
+      onExplosion?.({ center: blastCenter, radius: prop.blastRadius, maxDmg: prop.blastDmg, attackerId, label: prop.label, kind: prop.kind });
+    }
+
+    return {
+      destroyed: true,
+      kind: prop.kind,
+      label: prop.label,
+      explosive: prop.explosive,
+      blastRadius: prop.blastRadius,
+      blastDmg: prop.blastDmg,
+      pos: prop.pos.clone(),
+    };
+  }
+
+  applyExplosionSplash(center, radius, maxDmg, attackerId = 'local', onExplosion = null, depth = 0) {
+    if (!center || radius <= 0 || depth > 2) return 0;
+    let count = 0;
+    for (let i = 0; i < this.props.length; i++) {
+      const p = this.props[i];
+      if (p.destroyed) continue;
+      const d = Math.hypot(p.pos.x - center.x, (p.pos.y + p.cy) - center.y, p.pos.z - center.z);
+      if (d > radius + Math.max(p.hx, p.hz)) continue;
+      const falloff = Math.max(0.25, 1 - d / Math.max(0.5, radius + 1.2));
+      const dmg = Math.round(maxDmg * falloff);
+      const res = this.applyDamage(p, dmg, null, null, attackerId, (evt) => {
+        onExplosion?.(evt);
+        this.applyExplosionSplash(evt.center, evt.radius, evt.maxDmg, attackerId, onExplosion, depth + 1);
+      });
+      if (res.destroyed) count++;
+    }
+    return count;
+  }
+
+  checkVehicleRamming(vehicle, onExplosion = null) {
+    if (!vehicle || vehicle.destroyed || vehicle.domain !== 'ground') return 0;
+    const absSpd = Math.abs(vehicle.speed || 0);
+    if (absSpd < 3.6) return 0;
+    let smashed = 0;
+    for (let i = 0; i < this.props.length; i++) {
+      const p = this.props[i];
+      if (p.destroyed || p.kind === 'static_car') continue;
+      if (Math.abs(p.pos.y - vehicle.pos.y) > 2.2) continue;
+      const d = Math.hypot(p.pos.x - vehicle.pos.x, p.pos.z - vehicle.pos.z);
+      const ramDist = p.kind === 'barricade' ? 2.55 : 2.15;
+      if (d > ramDist) continue;
+      if (p.kind === 'barricade' || (p.kind === 'fuel_drum' && absSpd > 8.5)) {
+        const res = this.applyDamage(p, 999, null, null, vehicle.driverId || 'local', onExplosion);
+        if (res.destroyed) {
+          smashed++;
+          vehicle.speed *= p.kind === 'barricade' ? 0.88 : 0.62;
+        }
+      }
+    }
+    return smashed;
+  }
+
+  update(dt) {
+    if (this._drumDirty) this._syncDrums();
+    if (this._barricadeDirty) this._syncBarricades();
+
+    for (let i = this.burningWrecks.length - 1; i >= 0; i--) {
+      const w = this.burningWrecks[i];
+      w.ttl -= dt;
+      if (w.ttl <= 0) {
+        this.burningWrecks.splice(i, 1);
+        continue;
+      }
+      w.acc += dt;
+      if (w.acc >= 0.42 && this.vfx?.smokeItems) {
+        w.acc = 0;
+        if (this.vfx.smokeItems.length >= 64) this.vfx.smokeItems.shift();
+        this.vfx.smokeItems.push({
+          x: w.x + (Math.random() - 0.5) * 0.45,
+          y: w.y + 0.35,
+          z: w.z + (Math.random() - 0.5) * 0.45,
+          baseRadius: 0.88 + Math.random() * 0.42,
+          color: 0x2a2725,
+          life: 1.75,
+          maxLife: 1.75,
+          spin: (Math.random() - 0.5) * 1.1,
+          phase: Math.random() * 6.28,
+          isBlastSmoke: true,
+        });
+        if (w.ttl > 6.0 && Math.random() < 0.48) {
+          this.vfx.spawnFuseSpark?.({ x: w.x, y: w.y + 0.15, z: w.z }, 0xff7b29, 3, 0.9);
+        }
+      }
+    }
+  }
+
+  getStats() {
+    return {
+      totalProps: this.props.length,
+      staticCarsTotal: this.staticCars.length,
+      staticCarsDestroyed: this.staticCarsDestroyed,
+      drumsTotal: this.drums.length,
+      drumsDestroyed: this.drumsDestroyed,
+      barricadesTotal: this.barricades.length,
+      barricadesDestroyed: this.barricadesDestroyed,
+      destroyedCount: this.destroyedCount,
+    };
+  }
+}

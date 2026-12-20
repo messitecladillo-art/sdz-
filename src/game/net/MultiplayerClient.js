@@ -5,6 +5,20 @@ const q2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const _peerFrustum = new THREE.Frustum();
 const _peerProjMat = new THREE.Matrix4();
 const _peerSphere = new THREE.Sphere(new THREE.Vector3(), 1.95);
+const MAX_RENDERED_3D_PEERS = 64;
+const MAX_FULL_RIG_PEERS = 10;
+const FULL_RIG_DIST_SQ = 38 * 38;
+const MAX_PEER_SHADOWS = 6;
+const MAX_AVATAR_POOL = 24;
+const MAX_CROWD_INSTANCES = 128;
+
+const _crowdDummyPos = new THREE.Vector3();
+const _crowdDummyQuat = new THREE.Quaternion();
+const _crowdDummyScale = new THREE.Vector3();
+const _crowdDummyMat = new THREE.Matrix4();
+const _crowdUp = new THREE.Vector3(0, 1, 0);
+const _crowdColBody = new THREE.Color();
+const _crowdColHead = new THREE.Color();
 
 /**
  * SDZGTA V3.6 高并发公网网站实时多人联机客户端：
@@ -39,6 +53,84 @@ export class MultiplayerClient {
     this._reconnectTimer = null;
     this._reconnectAttempts = 0;
     this.reconnectCount = 0;
+    this._avatarPool = [];
+    this._pendingWelcomePeers = [];
+    this._visibleSorted = [];
+    this._lastVisibleCount = 0;
+    this._lastFullRigCount = 0;
+    this._lastInstancedCount = 0;
+    this._lastShadowCount = 0;
+    this._lastAnimatedCount = 0;
+
+    // V7.6 2-Draw-Call GPU Instanced Far-Crowd Impostor (renders 54+ mid/far visible peers in 2 DC total!)
+    const bodyGeo = new THREE.CylinderGeometry(0.24, 0.21, 1.32, 7);
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this._crowdBodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX_CROWD_INSTANCES);
+    this._crowdBodyInst.setColorAt(0, _crowdColBody.setHex(0xffffff));
+    this._crowdBodyInst.count = 0;
+    this._crowdBodyInst.frustumCulled = false;
+    this._crowdBodyInst.castShadow = false;
+    this._crowdBodyInst.receiveShadow = false;
+    this.scene.add(this._crowdBodyInst);
+
+    const headGeo = new THREE.SphereGeometry(0.16, 7, 6);
+    const headMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this._crowdHeadInst = new THREE.InstancedMesh(headGeo, headMat, MAX_CROWD_INSTANCES);
+    this._crowdHeadInst.setColorAt(0, _crowdColHead.setHex(0xffffff));
+    this._crowdHeadInst.count = 0;
+    this._crowdHeadInst.frustumCulled = false;
+    this._crowdHeadInst.castShadow = false;
+    this._crowdHeadInst.receiveShadow = false;
+    this.scene.add(this._crowdHeadInst);
+  }
+
+  _acquireAvatar(team, operatorId, weaponId) {
+    for (let i = this._avatarPool.length - 1; i >= 0; i--) {
+      const av = this._avatarPool[i];
+      if (av.team === team) {
+        this._avatarPool.splice(i, 1);
+        av.setOperator(operatorId || 'student');
+        av.setWeapon(weaponId || 'qbz191');
+        av.resetCollapse?.();
+        av.root.visible = true;
+        return av;
+      }
+    }
+    const avatar = new TacticalAvatar({
+      team: team || 'bravo',
+      role: 'operator',
+      operatorId: operatorId || 'student',
+      weaponId: weaponId || 'qbz191',
+    });
+    avatar.upgradeToSkinnedIfReady?.();
+    return avatar;
+  }
+
+  _releaseAvatar(avatar) {
+    if (!avatar) return;
+    this.scene.remove(avatar.root);
+    if (this._avatarPool.length < MAX_AVATAR_POOL) {
+      avatar.root.visible = false;
+      this._avatarPool.push(avatar);
+    } else {
+      avatar.dispose?.();
+    }
+  }
+
+  getPerfStats() {
+    return {
+      peerCount: this.peers.size,
+      pendingWelcome: this._pendingWelcomePeers.length,
+      visiblePeers: this._lastVisibleCount,
+      fullRigPeers: this._lastFullRigCount,
+      instancedPeers: this._lastInstancedCount,
+      shadowPeers: this._lastShadowCount,
+      animatedPeers: this._lastAnimatedCount,
+      pooledAvatars: this._avatarPool.length,
+      latencyMs: this.latencyMs,
+      packetsSent: this.packetsSent,
+      bytesSent: this.bytesSent,
+    };
   }
 
   _resolveWsUrl(roomId, callsign, teamPref) {
@@ -65,8 +157,11 @@ export class MultiplayerClient {
       try { prev.close(); } catch {}
     }
     this.connected = false;
-    for (const p of this.peers.values()) this.scene.remove(p.avatar.root);
+    this._pendingWelcomePeers.length = 0;
+    for (const p of this.peers.values()) this._releaseAvatar(p.avatar);
     this.peers.clear();
+    if (this._crowdBodyInst) this._crowdBodyInst.count = 0;
+    if (this._crowdHeadInst) this._crowdHeadInst.count = 0;
   }
 
   _scheduleReconnect() {
@@ -137,13 +232,7 @@ export class MultiplayerClient {
     if (!state || state.id === this.localId) return;
     let entry = this.peers.get(state.id);
     if (!entry) {
-      const avatar = new TacticalAvatar({
-        team: state.team || 'bravo',
-        role: 'operator',
-        operatorId: state.operatorId || 'student',
-        weaponId: state.weaponId || 'qbz191',
-      });
-      avatar.upgradeToSkinnedIfReady?.();
+      const avatar = this._acquireAvatar(state.team || 'bravo', state.operatorId || 'student', state.weaponId || 'qbz191');
       this.scene.add(avatar.root);
       entry = {
         id: state.id,
@@ -157,11 +246,12 @@ export class MultiplayerClient {
         crouch: !!state.crouch,
         kills: state.kills || 0,
         _talkTimer: 0,
+        _distSq: 0,
         avatar,
       };
       avatar.root.position.copy(entry.pos);
       this.peers.set(state.id, entry);
-      this.callbacks.onRosterChange?.(this.peers.size + 1);
+      this.callbacks.onRosterChange?.(this.peers.size + this._pendingWelcomePeers.length + 1);
     } else {
       Object.assign(entry.state, state);
       if (state.team) entry.team = state.team;
@@ -174,30 +264,59 @@ export class MultiplayerClient {
     }
   }
 
+  // V7.6 Zero-GC In-Place Compact Peer Unpacking (zero temporary object allocations on 20Hz 128p batches!)
   _applyCompactPeer(msg) {
     const p = msg.p;
-    if (!Array.isArray(p) || p.length < 6) return;
+    if (!Array.isArray(p) || p.length < 6 || msg.id === this.localId) return;
     const flags = msg.f || 0;
-    const expanded = {
-      id: msg.id,
-      x: p[0], y: p[1], z: p[2], yaw: p[3], pitch: p[4], speed: p[5],
-      crouch: Boolean(flags & 1),
-      parachute: Boolean(flags & 2),
-      alive: Boolean(flags & 4),
-      lean: ((flags >> 3) & 3) - 1,
-      vaulting: Boolean(flags & 32),
-      swimming: Boolean(flags & 64),
-      sliding: Boolean(flags & 128),
-      reloading: Boolean(flags & 256),
-    };
-    if (msg.tm) expanded.team = msg.tm;
-    if (msg.w) expanded.weaponId = msg.w;
-    if (msg.o) expanded.operatorId = msg.o;
-    if (msg.v !== undefined) expanded.vehicleId = msg.v;
-    if (msg.vs !== undefined) expanded.vehicleSeat = Number(msg.vs);
-    if (Array.isArray(msg.vp)) expanded.vp = msg.vp;
-    if (msg.v === null) { expanded.vehicleSeat = -1; expanded.vp = null; }
-    this._upsertPeer(expanded);
+    const entry = this.peers.get(msg.id);
+    if (!entry) {
+      this._upsertPeer({
+        id: msg.id,
+        x: p[0], y: p[1], z: p[2], yaw: p[3], pitch: p[4], speed: p[5],
+        crouch: Boolean(flags & 1),
+        parachute: Boolean(flags & 2),
+        alive: Boolean(flags & 4),
+        lean: ((flags >> 3) & 3) - 1,
+        vaulting: Boolean(flags & 32),
+        swimming: Boolean(flags & 64),
+        sliding: Boolean(flags & 128),
+        reloading: Boolean(flags & 256),
+        airborne: Boolean(flags & 512),
+        diving: Boolean(flags & 1024),
+        team: msg.tm || 'bravo',
+        weaponId: msg.w || 'qbz191',
+        operatorId: msg.o || 'student',
+        vehicleId: msg.v !== undefined ? msg.v : null,
+        vehicleSeat: msg.v === null ? -1 : (msg.vs !== undefined ? Number(msg.vs) : -1),
+        vp: Array.isArray(msg.vp) ? msg.vp : null,
+      });
+      return;
+    }
+    const st = entry.state;
+    st.x = p[0]; st.y = p[1]; st.z = p[2];
+    st.yaw = p[3]; st.pitch = p[4]; st.speed = p[5];
+    st.crouch = Boolean(flags & 1);
+    st.parachute = Boolean(flags & 2);
+    st.alive = Boolean(flags & 4);
+    st.lean = ((flags >> 3) & 3) - 1;
+    st.vaulting = Boolean(flags & 32);
+    st.swimming = Boolean(flags & 64);
+    st.sliding = Boolean(flags & 128);
+    st.reloading = Boolean(flags & 256);
+    st.airborne = Boolean(flags & 512);
+    st.diving = Boolean(flags & 1024);
+    if (msg.tm) { st.team = msg.tm; entry.team = msg.tm; }
+    if (msg.w && st.weaponId !== msg.w) { st.weaponId = msg.w; entry.avatar.setWeapon(msg.w); }
+    if (msg.o && st.operatorId !== msg.o) { st.operatorId = msg.o; entry.avatar.setOperator(msg.o); }
+    if (msg.v !== undefined) st.vehicleId = msg.v;
+    if (msg.vs !== undefined) st.vehicleSeat = Number(msg.vs);
+    if (Array.isArray(msg.vp)) st.vp = msg.vp;
+    if (msg.v === null) { st.vehicleSeat = -1; st.vp = null; }
+    entry.targetPos.set(p[0], p[1], p[2]);
+    entry.alive = st.alive;
+    entry.crouch = st.crouch;
+    if (!entry.alive) entry.avatar.root.visible = false;
   }
 
   _handleMessage(raw) {
@@ -220,9 +339,15 @@ export class MultiplayerClient {
     if (msg.type === 'welcome') {
       this.localId = msg.id;
       if (msg.team) this.assignedTeam = msg.team;
-      for (const peer of msg.peers || []) this._upsertPeer(peer);
+      const incoming = msg.peers || [];
+      // V7.6 Time-Sliced Welcome Spawning: hydrate first 8 immediately, stream rest 6/frame (zero 128p join stutter!)
+      this._pendingWelcomePeers.length = 0;
+      for (let i = 0; i < incoming.length; i++) {
+        if (i < 8) this._upsertPeer(incoming[i]);
+        else this._pendingWelcomePeers.push(incoming[i]);
+      }
       this.callbacks.onWelcome?.(msg);
-      this.callbacks.onRosterChange?.(this.peers.size + 1);
+      this.callbacks.onRosterChange?.(this.peers.size + this._pendingWelcomePeers.length + 1);
     } else if (msg.type === 'team_assigned') {
       if (msg.team) {
         this.assignedTeam = msg.team;
@@ -233,9 +358,12 @@ export class MultiplayerClient {
     } else if (msg.type === 'peer_leave') {
       const p = this.peers.get(msg.id);
       if (p) {
-        this.scene.remove(p.avatar.root);
+        this._releaseAvatar(p.avatar);
         this.peers.delete(msg.id);
-        this.callbacks.onRosterChange?.(this.peers.size + 1);
+        this.callbacks.onRosterChange?.(this.peers.size + this._pendingWelcomePeers.length + 1);
+      } else if (this._pendingWelcomePeers.length) {
+        const qi = this._pendingWelcomePeers.findIndex((x) => x?.id === msg.id);
+        if (qi >= 0) this._pendingWelcomePeers.splice(qi, 1);
       }
     } else if (msg.type === 'peer_fire') {
       this.peers.get(msg.id)?.avatar?.triggerFireKick?.();
@@ -300,7 +428,9 @@ export class MultiplayerClient {
       (state.vaulting ? 32 : 0) |
       (state.swimming ? 64 : 0) |
       (state.sliding ? 128 : 0) |
-      (state.reloading ? 256 : 0);
+      (state.reloading ? 256 : 0) |
+      (state.airborne ? 512 : 0) |
+      (state.diving ? 1024 : 0);
 
     const vdMask = Array.isArray(state.vp) && state.vp.length >= 7 ? Math.round(state.vp[6]) : -1;
     const prev = this._lastSent;
@@ -430,6 +560,14 @@ export class MultiplayerClient {
       this.ws.send(JSON.stringify({ type: 'echo', t: performance.now() }));
     }
 
+    // V7.6 Time-sliced welcome hydration (6 peers/frame -> zero freeze joining 64-128p rooms!)
+    if (this._pendingWelcomePeers.length > 0) {
+      const batch = Math.min(6, this._pendingWelcomePeers.length);
+      for (let bi = 0; bi < batch; bi++) {
+        this._upsertPeer(this._pendingWelcomePeers.shift());
+      }
+    }
+
     this._animFrame = (this._animFrame + 1) & 0x7fffffff;
     let hasFrustum = false;
     if (camera) {
@@ -439,9 +577,9 @@ export class MultiplayerClient {
     }
 
     const alpha = Math.min(1, dt * 14);
-    let idx = 0;
+    this._visibleSorted.length = 0;
+
     for (const p of this.peers.values()) {
-      idx++;
       const wantVehId = p.state.vehicleId || null;
       if (vehiclesSys && p._boundVehId && p._boundVehId !== wantVehId) {
         const oldV = vehiclesSys.findById(p._boundVehId);
@@ -457,7 +595,6 @@ export class MultiplayerClient {
           if (seatIdx === 0 && Array.isArray(p.state.vp)) {
             vehiclesSys.applyRemoteVehiclePose(wantVehId, p.state.vp);
           }
-          // V5.2 Real-Time Multiplayer Co-Op Turret Yaw/Pitch Aiming (zero extra packet overhead!)
           if (vehiclesSys.getSeatTurret?.(v, seatIdx)) {
             vehiclesSys.aimTurretWorld(v, seatIdx, p.state.yaw || 0, p.state.pitch || 0, dt);
           }
@@ -483,8 +620,8 @@ export class MultiplayerClient {
         continue;
       }
 
-      // V3.6 Frustum + Distance Tiered 44-Bone LOD for 64-Player Website Rooms!
       const distSq = localPos ? p.pos.distanceToSquared(localPos) : 0;
+      p._distSq = distSq;
       const inRange = !localPos || distSq < 220 * 220;
       let inView = true;
       if (inRange && hasFrustum && distSq >= 20.25) {
@@ -492,21 +629,82 @@ export class MultiplayerClient {
         inView = _peerFrustum.intersectsSphere(_peerSphere);
       }
       const vis = inRange && (distSq < 20.25 || inView);
-      p.avatar.root.visible = vis;
-      if (!vis) continue;
+      if (vis) {
+        this._visibleSorted.push(p);
+      } else {
+        p.avatar.root.visible = false;
+        p.avatar.setShadowCasting?.(false);
+      }
+    }
 
-      p.avatar.setShadowCasting?.(distSq < 42 * 42);
+    // V7.6 Hybrid Crowd-LOD Budget: closest <=10 peers within 38m get full articulated TacticalAvatar (max 6 shadows <=26m);
+    // peers #11..#64 (or >38m) pack into the 2-Draw-Call GPU InstancedMesh Crowd Proxy!
+    if (this._visibleSorted.length > 1) {
+      this._visibleSorted.sort((a, b) => a._distSq - b._distSq);
+    }
+
+    let visCount = 0;
+    let fullRigCount = 0;
+    let instCount = 0;
+    let shadowCount = 0;
+    let animCount = 0;
+    const bobNow = this._animFrame * 0.14;
+
+    for (let i = 0; i < this._visibleSorted.length; i++) {
+      const p = this._visibleSorted[i];
+      if (i >= MAX_RENDERED_3D_PEERS) {
+        p.avatar.root.visible = false;
+        p.avatar.setShadowCasting?.(false);
+        continue;
+      }
+      visCount++;
+      const distSq = p._distSq;
+      const useFullRig = fullRigCount < MAX_FULL_RIG_PEERS && distSq <= FULL_RIG_DIST_SQ;
+
+      if (!useFullRig && instCount < MAX_CROWD_INSTANCES) {
+        p.avatar.root.visible = false;
+        p.avatar.setShadowCasting?.(false);
+        const hScale = p.crouch ? 0.68 : 1.0;
+        const gaitBob = (p.state.speed || 0) > 0.4 ? Math.abs(Math.sin(bobNow + i * 1.3)) * 0.065 : 0;
+        _crowdDummyQuat.setFromAxisAngle(_crowdUp, p.state.yaw || 0);
+        _crowdDummyPos.set(p.pos.x, p.pos.y + 0.68 * hScale + gaitBob, p.pos.z);
+        _crowdDummyScale.set(1.0, hScale, 0.78);
+        _crowdDummyMat.compose(_crowdDummyPos, _crowdDummyQuat, _crowdDummyScale);
+        this._crowdBodyInst.setMatrixAt(instCount, _crowdDummyMat);
+
+        const op = p.state.operatorId || 'student';
+        const isFrog = op === 'xiaoyizi_frog';
+        if (isFrog) _crowdColBody.setHex(0x2d6a4f);
+        else if (p.team === 'alpha') _crowdColBody.setHex(0x28476e);
+        else _crowdColBody.setHex(0x5c3638);
+        this._crowdBodyInst.setColorAt(instCount, _crowdColBody);
+
+        _crowdDummyPos.set(p.pos.x, p.pos.y + 1.50 * hScale + gaitBob, p.pos.z);
+        _crowdDummyScale.set(1, isFrog ? 1.15 : 1.08, 1);
+        _crowdDummyMat.compose(_crowdDummyPos, _crowdDummyQuat, _crowdDummyScale);
+        this._crowdHeadInst.setMatrixAt(instCount, _crowdDummyMat);
+        _crowdColHead.setHex(isFrog ? 0xf6c324 : 0xdcc2a8);
+        this._crowdHeadInst.setColorAt(instCount, _crowdColHead);
+        instCount++;
+        continue;
+      }
+
+      fullRigCount++;
+      p.avatar.root.visible = true;
+      const castShadow = shadowCount < MAX_PEER_SHADOWS && distSq < 26 * 26;
+      if (castShadow) shadowCount++;
+      p.avatar.setShadowCasting?.(castShadow);
       p.avatar.setDetailDistance?.(distSq);
+
       let animStepDt = 0;
-      if (distSq < 36 * 36) {
+      if (distSq < 22 * 22 && fullRigCount <= 8) {
         animStepDt = dt; // 60Hz full IK + lip-sync
-      } else if (distSq < 95 * 95) {
-        if (((idx + this._animFrame) & 1) === 0) animStepDt = dt * 2; // 30Hz staggered
-      } else if (((idx + this._animFrame) & 3) === 0) {
-        animStepDt = dt * 4; // 15Hz far-range (smooth inside 9.5x AWM PiP!)
+      } else {
+        if (((i + this._animFrame) & 1) === 0) animStepDt = dt * 2; // 30Hz staggered
       }
 
       if (animStepDt > 0) {
+        animCount++;
         const voiceLevel = p._talkTimer > 0
           ? Math.min(1, 0.36 + 0.56 * Math.abs(Math.sin(p._talkTimer * 14.2)))
           : 0;
@@ -528,6 +726,8 @@ export class MultiplayerClient {
           crouch: !!p.state.crouch,
           sliding: !!p.state.sliding,
           swimming: !!p.state.swimming,
+          diving: !!p.state.diving,
+          airborne: !!p.state.airborne,
           vaulting: !!p.state.vaulting,
           vaultProgress: p._vaultPhase || 0,
           reloadProg: p._reloadPhase || 0,
@@ -537,12 +737,25 @@ export class MultiplayerClient {
           pitch: p.state.pitch || 0,
           parachute: !!p.state.parachute,
           seated: !!p.state.vehicleId,
-          collider: distSq < 20 * 20 ? collider : null,
-          nearCamera: distSq < 20 * 20,
+          collider: distSq < 18 * 18 ? collider : null,
+          nearCamera: distSq < 18 * 18,
           voiceLevel,
         });
       }
     }
+    this._crowdBodyInst.count = instCount;
+    this._crowdHeadInst.count = instCount;
+    if (instCount > 0) {
+      this._crowdBodyInst.instanceMatrix.needsUpdate = true;
+      this._crowdHeadInst.instanceMatrix.needsUpdate = true;
+      if (this._crowdBodyInst.instanceColor) this._crowdBodyInst.instanceColor.needsUpdate = true;
+      if (this._crowdHeadInst.instanceColor) this._crowdHeadInst.instanceColor.needsUpdate = true;
+    }
+    this._lastVisibleCount = visCount;
+    this._lastFullRigCount = fullRigCount;
+    this._lastInstancedCount = instCount;
+    this._lastShadowCount = shadowCount;
+    this._lastAnimatedCount = animCount;
 
     for (let i = this.pingMarkers.length - 1; i >= 0; i--) {
       const m = this.pingMarkers[i];

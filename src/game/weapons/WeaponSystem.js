@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WEAPON_DEFS, WEAPON_LIST, THROWABLE_DEFS, buildWeaponMesh, buildGrenade3DMesh } from './WeaponDefs.js';
-import { isInsideOpenZone } from '../../engine/CampusCoords.js';
+import { isInsideOpenZone, isInWaterXZ, WATER_Y } from '../../engine/CampusCoords.js';
 import { raycastAnatomicalCapsules } from '../physics/HumanoidBiomechanics.js';
 
 const _orig = new THREE.Vector3();
@@ -10,6 +10,10 @@ const _right = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _toCam = new THREE.Vector3();
 const _closestPt = new THREE.Vector3();
+const _muzzleWorld = new THREE.Vector3();
+const _visFrom = new THREE.Vector3();
+const _visTo = new THREE.Vector3();
+const _wallProbeR = new THREE.Vector3();
 const _hit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 const _wbProbe = new THREE.Vector3();
 const _wbNegDir = new THREE.Vector3();
@@ -101,6 +105,8 @@ export class WeaponSystem {
     this.swayY = 0;
     this.idlePhase = 0;
     this.sprintBlend = 0;
+    this.combatHoldTimer = 0;
+    this.runGunBlend = 0;
     this.strafeRoll = 0;
     this.throwCookActive = false;
     this.throwCookMode = 'high';
@@ -118,10 +124,15 @@ export class WeaponSystem {
     this.walkPhase = 0;
     this.wallPull = 0;
     this.swimBlend = 0;
+    this.airborneBlend = 0;
+    this.slideBlend = 0;
+    this.airPitchFloat = 0;
     this.foliageBrush = 0;
     this.coverBraceBlend = 0;
     this.boltKick = 0;
     this.charmSwing = 0;
+    this._shotSeq = 0;
+    this.lastFireVisualMuzzle = new THREE.Vector3();
 
     this.projectiles = [];
     this.grenades = [];
@@ -245,6 +256,27 @@ export class WeaponSystem {
 
   addJumpImpulse(impulse) {
     this.jumpVel = THREE.MathUtils.clamp(this.jumpVel + impulse * 0.14, -0.45, 0.45);
+  }
+
+  getMuzzleWorldPosition(out = null) {
+    const dst = out || new THREE.Vector3();
+    const ud = this.viewMesh?.userData;
+    if (this.viewMesh && this.viewModelPivot.visible && ud?.muzzleRestPos) {
+      this.viewModelPivot.updateMatrixWorld(true);
+      dst.copy(ud.muzzleRestPos);
+      this.viewMesh.localToWorld(dst);
+      return dst;
+    }
+    if (this.camera) {
+      this.camera.getWorldDirection(_dir);
+      _camRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      dst.copy(this.camera.position)
+        .addScaledVector(_dir, 0.56)
+        .addScaledVector(_camRight, 0.14);
+      dst.y -= 0.10;
+      return dst;
+    }
+    return dst.set(0, 0, 0);
   }
 
   getDynamicSpread(moveSpeed = 0, grounded = true, crouch = false, ads = false) {
@@ -515,6 +547,10 @@ export class WeaponSystem {
     }
     this._cancelInspectSmooth();
     this.drawTimer = 0;
+    // V7.6 Immediate Sprint-to-Fire Shoulder Snap: zero sideways barrel/laser shooting!
+    this.combatHoldTimer = 0.68;
+    this.sprintBlend = Math.min(this.sprintBlend, 0.03);
+    if (this.viewModelPivot) this.viewModelPivot.rotation.y *= 0.15;
     st.ammo--;
     this._refreshLCD();
     this.fireCooldown = 60 / def.rpm;
@@ -526,6 +562,19 @@ export class WeaponSystem {
     const spread = this.getDynamicSpread(moveSpeed, grounded, crouch, ads);
     const pellets = def.pellets || 1;
     const spawned = [];
+    this._shotSeq++;
+    const isTracerRound =
+      def.id === 'awm' ||
+      st.ammo <= 3 ||
+      (this._shotSeq % 3 === 0);
+    const visMuzzle = opts.visualMuzzle
+      ? opts.visualMuzzle.clone()
+      : this.getMuzzleWorldPosition(_muzzleWorld).clone();
+    this.lastFireVisualMuzzle.copy(visMuzzle);
+    const dragK =
+      def.id === 's12k' ? 0.55 :
+      def.id === 'mp5k' || def.id === 'qsz92' ? 0.18 :
+      def.id === 'awm' ? 0.05 : 0.095;
 
     for (let i = 0; i < pellets; i++) {
       const rx = (Math.random() - 0.5) * spread * 2;
@@ -539,7 +588,12 @@ export class WeaponSystem {
         damage: def.damage,
         headMult: def.headMult,
         gravity: 9.81 * def.gravityScale,
+        dragK,
         pos: muzzleOrigin.clone(),
+        visualOffset: visMuzzle.clone().sub(muzzleOrigin),
+        age: 0,
+        isTracer: pellets > 1 ? (i === 0) : isTracerRound,
+        caliber: def.id === 'awm' ? 1.35 : def.id === 'akm' ? 1.08 : def.id === 's12k' ? 0.65 : 0.92,
         vel: dir.multiplyScalar(def.muzzleVel),
         life: 2.2,
       };
@@ -623,7 +677,12 @@ export class WeaponSystem {
       damage: isTurret ? def.damage * (ownerId === 'local' ? 1.0 : team === 'alpha' ? 0.85 : 0.45) : def.damage * (team === 'alpha' ? 0.85 : 0.42),
       headMult: def.headMult,
       gravity: 9.81 * def.gravityScale,
+      dragK: isTurret ? 0.06 : 0.11,
       pos: origin.clone(),
+      visualOffset: null,
+      age: 0,
+      isTracer: isTurret || (Math.random() < 0.36),
+      caliber: isTurret ? 1.45 : 0.95,
       vel: d.multiplyScalar(isTurret ? def.muzzleVel : def.muzzleVel * 0.78),
       life: isTurret ? 2.2 : 1.8,
       ignoreVehicleId: ignoreVehicleId || null,
@@ -660,6 +719,8 @@ export class WeaponSystem {
     this.meleeSwingTimer = this.meleeSwingDuration;
     this.meleeHeavy = heavy;
     this._qaMeleeProgress = -1;
+    this.combatHoldTimer = Math.max(this.combatHoldTimer, 0.45);
+    this.sprintBlend = Math.min(this.sprintBlend, 0.05);
     this._cancelInspectSmooth();
 
     const range = heavy ? 2.65 : 2.45;
@@ -730,13 +791,20 @@ export class WeaponSystem {
     const vHit = vehicleSys?.raycastVehicles?.(origin, dir, range);
     if (vHit) {
       if (vehicleSys.applyPartDamage) {
-        vehicleSys.applyPartDamage(vHit.vehicle, vHit, heavy ? 45 : 22, this.audio);
+        vehicleSys.applyPartDamage(vHit.vehicle, vHit, heavy ? 45 : 22, this.audio, ownerId, opts.onVehicleDestroyed);
       } else {
         vHit.vehicle.hp = Math.max(0, vHit.vehicle.hp - (heavy ? 45 : 22));
       }
       this.vfx?.spawnImpact(vHit.point, vHit.normal, 'metal', 1.1);
       this.audio?.playMeleeSwing?.(heavy, 'metal', this.meleeCombo, false);
       return { hit: true, kind: 'vehicle', heavy, part: vHit.part || 'hull' };
+    }
+
+    const dHit = opts.destructibles?.raycastDestructibles?.(origin, dir, range);
+    if (dHit) {
+      const dRes = opts.destructibles.applyDamage(dHit.prop, heavy ? 68 : 36, dHit.point, dHit.normal, ownerId, opts.onDestructibleExplosion);
+      this.audio?.playMeleeSwing?.(heavy, dHit.prop.kind === 'barricade' ? 'wood' : 'metal', this.meleeCombo, false);
+      return { hit: true, kind: 'destructible', heavy, propKind: dHit.prop.kind, destroyed: Boolean(dRes?.destroyed) };
     }
 
     const wHit = this.collider?.raycastWorld?.(origin, dir, range, _hit);
@@ -1184,10 +1252,28 @@ export class WeaponSystem {
     ty += Math.cos(this.idlePhase * 2.0) * 0.0019 * idleScale;
     rz += Math.sin(this.idlePhase) * 0.0045 * idleScale;
 
-    const wantSprint = Boolean(
-      opts.sprinting ?? (isMoving && speed > 4.2 && !isAds && !this.reloading && this.fireCooldown <= 0.02 && !this.throwCookActive && this.inspectTimer <= 0)
-    );
-    this.sprintBlend = THREE.MathUtils.lerp(this.sprintBlend, wantSprint ? 1 : 0, Math.min(1, dt * 9));
+    // V7.6 Combat Readiness Hold + Asymmetric Sprint-to-Fire Snap (fixes sideways sprint-carry firing!)
+    this.combatHoldTimer = Math.max(0, this.combatHoldTimer - dt);
+    if (opts.firingHeld && !this.reloading && ((this.activeState?.ammo ?? 0) > 0 || def.category === 'MELEE')) {
+      this.combatHoldTimer = Math.max(this.combatHoldTimer, 0.25);
+    }
+    if (this.boltActionTimer > 0) {
+      this.combatHoldTimer = Math.max(this.combatHoldTimer, 0.35);
+    }
+    const baseSprint = opts.sprinting !== undefined ? Boolean(opts.sprinting) : (isMoving && speed > 4.2);
+    const suppressSprint =
+      isAds ||
+      this.reloading ||
+      this.boltActionTimer > 0 ||
+      this.combatHoldTimer > 0 ||
+      this.fireCooldown > 0.005 ||
+      this.throwCookActive ||
+      this.throwAnimTimer > 0 ||
+      this.inspectTimer > 0 ||
+      this.meleeSwingTimer > 0;
+    const wantSprint = baseSprint && !suppressSprint;
+    const sprintLerpRate = wantSprint ? 7.5 : 28.0;
+    this.sprintBlend = THREE.MathUtils.lerp(this.sprintBlend, wantSprint ? 1 : 0, Math.min(1, dt * sprintLerpRate));
     if (this.sprintBlend > 0.005) {
       const sb = this.sprintBlend * (1 - this.adsBlend);
       if (def.id === 'karambit') {
@@ -1215,6 +1301,29 @@ export class WeaponSystem {
         ry += 0.42 * sb;
         rz -= 0.24 * sb;
       }
+    }
+
+    // V7.6 Tactical Shoulder-Locked Run-and-Gun Combat Stride (coaxial barrel + green laser locked on crosshair!)
+    const wantRunGun =
+      isMoving &&
+      speed > 2.2 &&
+      this.combatHoldTimer > 0 &&
+      !isAds &&
+      !this.reloading &&
+      def.category !== 'MELEE' &&
+      def.category !== 'THROWABLE'
+        ? Math.min(1, speed / 4.6)
+        : 0;
+    this.runGunBlend = THREE.MathUtils.lerp(this.runGunBlend, wantRunGun, Math.min(1, dt * (wantRunGun > this.runGunBlend ? 18 : 10)));
+    if (this.runGunBlend > 0.005) {
+      const rg = this.runGunBlend * (1 - this.adsBlend);
+      const stepShock = Math.abs(Math.sin(this.walkPhase));
+      tx += 0.008 * rg;
+      ty += (0.005 - stepShock * 0.0042) * rg;
+      tz -= 0.015 * rg;
+      rx -= (0.010 + stepShock * 0.010) * rg;
+      // Zero ry offset so barrel, muzzle flash, incandescent tracer & green laser remain strictly coaxial with crosshair!
+      rz -= 0.046 * rg;
     }
 
     const strafeVel = opts.strafeVel || 0;
@@ -1257,21 +1366,46 @@ export class WeaponSystem {
       rz -= this.foliageBrush * 0.075;
     }
 
-    // Near-wall barrel tuck (throttled 25Hz raycast prevents 1P barrel from clipping inside walls!)
-    if (this.collider && this.camera && !isAds && !(opts.vaultProgress > 0.001)) {
-      this._wallCheckAcc += dt;
-      if (this._wallCheckAcc >= 0.04) {
-        this._wallCheckAcc = 0;
-        this.camera.getWorldDirection(_dir);
-        const wallHit = this.collider.raycastWorld(this.camera.position, _dir, 0.85, _hit);
-        this._wallTargetPull = wallHit ? Math.max(0, 0.85 - wallHit.distance) * 0.42 : 0;
-      }
-      this.wallPull = THREE.MathUtils.lerp(this.wallPull, this._wallTargetPull, Math.min(1, dt * 16));
-      tz += this.wallPull * 0.65;
-      rx += this.wallPull * 0.55;
+    // V7.6 C1-Continuous 1P Airborne Float, Tactical Slide Cant & 60Hz Dual-Ray Near-Wall Anti-Clip Barrel Tuck!
+    const targetAir = opts.airborne ? 1.0 : 0.0;
+    this.airborneBlend = THREE.MathUtils.lerp(this.airborneBlend, targetAir, Math.min(1, dt * 11));
+    const targetAirPitch = opts.airborne ? THREE.MathUtils.clamp(-(opts.velY || 0) * 0.011, -0.048, 0.052) : 0;
+    this.airPitchFloat = THREE.MathUtils.lerp(this.airPitchFloat, targetAirPitch, Math.min(1, dt * 12));
+    if (this.airborneBlend > 0.004) {
+      const ab = this.airborneBlend * (1 - this.adsBlend * 0.72);
+      ty += this.airPitchFloat * ab;
+      rx += this.airPitchFloat * 1.45 * ab;
+    }
+
+    const targetSlide = opts.sliding ? 1.0 : 0.0;
+    this.slideBlend = THREE.MathUtils.lerp(this.slideBlend, targetSlide, Math.min(1, dt * 14));
+    if (this.slideBlend > 0.004) {
+      const sl = this.slideBlend * (1 - this.adsBlend * 0.75);
+      tx -= 0.042 * sl;
+      ty -= 0.032 * sl;
+      rz += 0.24 * sl;
+    }
+
+    // 60Hz Dual-Ray Near-Wall Anti-Clip Barrel Tuck (prevents rifle/pistol barrel from penetrating walls!)
+    if (this.collider && this.camera && !(opts.vaultProgress > 0.001)) {
+      const probeLen = def.category === 'MELEE' ? 0.52 : def.category === 'PISTOL' || def.category === 'THROWABLE' ? 0.68 : 1.06;
+      this.camera.getWorldDirection(_dir);
+      const wallHitC = this.collider.raycastWorld(this.camera.position, _dir, probeLen, _hit);
+      let minWallD = wallHitC ? wallHitC.distance : probeLen;
+      _camRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      _wallProbeR.copy(this.camera.position).addScaledVector(_camRight, 0.14);
+      const wallHitR = this.collider.raycastWorld(_wallProbeR, _dir, probeLen, _hit);
+      if (wallHitR && wallHitR.distance < minWallD) minWallD = wallHitR.distance;
+      const pen = Math.max(0, probeLen - minWallD);
+      this._wallTargetPull = pen > 0.01 ? Math.min(0.46, pen * 0.54) : 0;
+      this.wallPull = THREE.MathUtils.lerp(this.wallPull, this._wallTargetPull, Math.min(1, dt * 26));
+      const adsWallScale = isAds ? 0.32 : 1.0;
+      tz += this.wallPull * 0.78 * adsWallScale;
+      rx += this.wallPull * 0.62 * adsWallScale;
+      ry += this.wallPull * 0.28 * adsWallScale;
     } else {
       this._wallTargetPull = 0;
-      this.wallPull = THREE.MathUtils.lerp(this.wallPull, 0, Math.min(1, dt * 16));
+      this.wallPull = THREE.MathUtils.lerp(this.wallPull, 0, Math.min(1, dt * 20));
     }
 
     // V5.7 1P Tactical Parkour Vault / Ledge-Mantle One-Handed Right Carry + Left-Hand Obstacle Crest Plant!
@@ -1871,13 +2005,14 @@ export class WeaponSystem {
     const speedFactor = isMoving ? Math.min(1, speed / 5.4) : 0;
     if (speedFactor > 0.05) this.walkPhase += dt * (7.2 + speedFactor * 4.2 + this.sprintBlend * 2.4);
     const bobAmp = (isAds ? 0.0014 : (0.0085 + this.sprintBlend * 0.0055)) * speedFactor * (def.id === 'karambit' ? 1.65 : 1.0);
-    const bobX = Math.sin(this.walkPhase) * bobAmp;
+    const bobX = Math.sin(this.walkPhase) * bobAmp * (1 - this.runGunBlend * 0.58);
     const bobY = -Math.abs(Math.cos(this.walkPhase)) * bobAmp * 0.72;
 
     const qaDirect = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 || this._qaInspectProgress >= 0 || this._qaMeleeProgress >= 0;
     const fastKarambit = def.id === 'karambit' && (this.meleeSwingTimer > 0 || this.drawTimer > 0 || this.inspectTimer > 0);
-    const lerpPos = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : 16));
-    const lerpZ = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : 20));
+    const combatSnap = this.combatHoldTimer > 0;
+    const lerpPos = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : combatSnap ? 28 : 16));
+    const lerpZ = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : combatSnap ? 30 : 20));
     this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX * (isAds ? 0.22 : 1), lerpPos);
     this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY * (isAds ? 0.22 : 1) + this.jumpOffset, lerpPos);
     this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, lerpZ);
@@ -1886,7 +2021,7 @@ export class WeaponSystem {
     this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * (isAds ? 0.25 : 1.1), lerpPos);
   }
 
-  update(dt, actors, onActorHit, onExplosion, vehicleSys = null, onVehicleHit = null) {
+  update(dt, actors, onActorHit, onExplosion, vehicleSys = null, onVehicleHit = null, destructibles = null, onDestructibleExplosion = null) {
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if (this.sprayResetTimer > 0) {
       this.sprayResetTimer = Math.max(0, this.sprayResetTimer - dt);
@@ -1942,15 +2077,43 @@ export class WeaponSystem {
       p.life -= dt;
       if (p.life <= 0) { this.projectiles.splice(i, 1); continue; }
 
+      const prevAge = p.age || 0;
+      p.age = prevAge + dt;
       _orig.copy(p.pos);
-      p.vel.y -= p.gravity * dt;
+      // Aerodynamic drag + underwater cavitation deceleration & surface ripple!
+      const inWaterNow = p.pos.y < WATER_Y && isInWaterXZ(p.pos.x, p.pos.z);
+      const dragRate = inWaterNow ? 8.5 : (p.dragK || 0.095);
+      p.vel.multiplyScalar(Math.max(0.05, 1 - dragRate * dt));
+      p.vel.y -= p.gravity * (inWaterNow ? 0.35 : 1.0) * dt;
       _step.copy(p.vel).multiplyScalar(dt);
       const stepDist = _step.length();
       if (stepDist < 1e-5) continue;
+      if (inWaterNow && stepDist < 0.14) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
       _dir.copy(_step).divideScalar(stepDist);
+
+      // Crossing waterline triggers realistic surface splash ripple!
+      if (!inWaterNow && p.pos.y >= WATER_Y && (p.pos.y + _step.y) < WATER_Y) {
+        const tWater = (WATER_Y - p.pos.y) / Math.min(-1e-4, _step.y);
+        const wx = p.pos.x + _step.x * tWater;
+        const wz = p.pos.z + _step.z * tWater;
+        if (isInWaterXZ(wx, wz)) {
+          this.pond?.addRipple?.(wx, wz, 0.85);
+          this.vfx?.spawnImpact?.(new THREE.Vector3(wx, WATER_Y + 0.03, wz), new THREE.Vector3(0, 1, 0), 'water', 0.95);
+        }
+      }
 
       const worldHit = this.collider.raycastWorld(_orig, _dir, stepDist, _hit);
       let maxT = worldHit ? worldHit.distance : stepDist;
+
+      // Bullet-to-Destructible Campus Props Raycast (92 static cars, 18 explosive fuel drums, 18 wooden barricades!)
+      let destHit = null;
+      if (destructibles?.raycastDestructibles) {
+        destHit = destructibles.raycastDestructibles(_orig, _dir, maxT);
+        if (destHit) maxT = destHit.distance;
+      }
 
       // Bullet-to-Vehicle Hull Armor Raycast (V5.1: ignores shooter's own occupied vehicle OBB!)
       let vehicleHit = null;
@@ -1966,7 +2129,10 @@ export class WeaponSystem {
           }
         }
         vehicleHit = vehicleSys.raycastVehicles(_orig, _dir, maxT, ignoreVehId);
-        if (vehicleHit) maxT = vehicleHit.distance;
+        if (vehicleHit) {
+          maxT = vehicleHit.distance;
+          destHit = null;
+        }
       }
 
       let hitActor = null;
@@ -1981,6 +2147,15 @@ export class WeaponSystem {
           if (!a.alive || a.id === p.ownerId) continue;
           if (a.team === p.team && p.team !== 'ffa') continue;
 
+          // V7.6 O(1) Broadphase Bounding Sphere Pre-Check (eliminates 95% of 9-capsule math in 64-128p rooms!)
+          const acx = a.pos.x - _orig.x;
+          const acy = (a.pos.y + 0.95) - _orig.y;
+          const acz = a.pos.z - _orig.z;
+          const projA = acx * _dir.x + acy * _dir.y + acz * _dir.z;
+          if (projA < -1.55 || projA > hitDist + 1.55) continue;
+          const perpSqA = acx * acx + acy * acy + acz * acz - projA * projA;
+          if (perpSqA > 2.35) continue;
+
           // Exact 9-capsule live bone-bound anatomical hitbox raycast!
           const capHit = raycastAnatomicalCapsules(a, _orig, _dir, hitDist);
           if (capHit && capHit.distance < hitDist) {
@@ -1993,10 +2168,36 @@ export class WeaponSystem {
         }
       }
 
+      // Compute photorealistic barrel-to-reticle converged visual tracer segment!
+      const emitBallisticTracer = (endPt, forceImpact = false) => {
+        if (!this.vfx?.spawnTracer) return;
+        const showBeam = p.isTracer || (p.weaponId === 'awm') || String(p.weaponId).startsWith('turret_');
+        if (!showBeam && (forceImpact || Math.random() > 0.22)) return;
+        const blend0 = p.visualOffset ? Math.max(0, 1 - prevAge / 0.032) : 0;
+        const blend1 = p.visualOffset ? Math.max(0, 1 - p.age / 0.032) : 0;
+        _visFrom.copy(_orig);
+        _visTo.copy(endPt);
+        if (p.visualOffset) {
+          if (blend0 > 0.001) _visFrom.addScaledVector(p.visualOffset, blend0);
+          if (blend1 > 0.001 && !forceImpact) _visTo.addScaledVector(p.visualOffset, blend1);
+        }
+        const segL = _visFrom.distanceTo(_visTo);
+        if (segL < (p.ownerId === 'local' ? 1.85 : 0.75)) return;
+        const tracerCol = p.team === 'alpha' ? 0xffe4a0 : 0xff8c52;
+        this.vfx.spawnTracer(_visFrom, _visTo, tracerCol, {
+          widthScale: (p.caliber || 1.0) * (showBeam ? 1.0 : 0.45),
+          brightness: showBeam ? (p.ownerId === 'local' ? 1.15 : 0.95) : 0.36,
+          maxLen: showBeam ? 4.4 : 2.1,
+          life: showBeam ? 0.048 : 0.026,
+        });
+      };
+
       const applyAutocannonSplash = (impactPt, skipActorId = null) => {
         if (!(p.splashRadius > 0)) return;
         this.vfx?.spawnExplosion?.(impactPt, p.splashRadius * 0.72);
         this.vfx?.disperseSmokeByExplosion?.(impactPt, p.splashRadius * 1.15);
+        destructibles?.applyExplosionSplash?.(impactPt, p.splashRadius * 1.15, (p.splashDmg || 28) * 1.4, p.ownerId, onDestructibleExplosion);
+        vehicleSys?.applyExplosionDamage?.(impactPt, p.splashRadius * 1.2, (p.splashDmg || 28) * 1.8, p.ownerId, this.audio, onVehicleHit ? (v) => onVehicleHit({ vehicle: v, attackerId: p.ownerId, destroyedNow: true }) : null);
         for (let si = 0; si < this.smokeVents.length; si++) {
           if (this.smokeVents[si].pos.distanceTo(impactPt) < p.splashRadius * 1.25) {
             this.smokeVents[si].suppressTimer = Math.max(this.smokeVents[si].suppressTimer || 0, 1.4);
@@ -2027,7 +2228,7 @@ export class WeaponSystem {
 
       // V5.2 CS2 Gunfire & Heavy Turret Bullet Smoke Carving (zero cost when smokeItems is empty!)
       if (this.vfx?.smokeItems?.length > 0) {
-        const segDist = hitActor ? hitDist : vehicleHit ? vehicleHit.distance : worldHit ? worldHit.distance : stepDist;
+        const segDist = hitActor ? hitDist : vehicleHit ? vehicleHit.distance : destHit ? destHit.distance : worldHit ? worldHit.distance : stepDist;
         const carveStr = (String(p.weaponId).startsWith('turret_') || p.weaponId === 'awm' || p.weaponId === 's12k') ? 0.34 : 0.16;
         this.vfx.carveSmokeByRay(_orig, _dir, segDist, carveStr);
       }
@@ -2035,7 +2236,7 @@ export class WeaponSystem {
       if (hitActor) {
         const hitPt = hitPoint || _orig.clone().addScaledVector(_dir, hitDist);
         const dmgMult = hitZone === 'head' ? p.headMult : hitBodyPart === 'pelvis' ? 0.90 : hitZone === 'limb' ? 0.68 : 1.0;
-        this.vfx?.spawnTracer(_orig, hitPt, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
+        emitBallisticTracer(hitPt, true);
         this.vfx?.spawnImpact(hitPt, _dir.clone().negate(), hitZone === 'head' ? 'shield' : 'armor');
         if (onActorHit) {
           onActorHit({
@@ -2056,20 +2257,25 @@ export class WeaponSystem {
       } else if (vehicleHit) {
         const v = vehicleHit.vehicle;
         const partInfo = vehicleSys?.applyPartDamage
-          ? vehicleSys.applyPartDamage(v, vehicleHit, p.damage * 0.75, this.audio)
+          ? vehicleSys.applyPartDamage(v, vehicleHit, p.damage * 0.78, this.audio, p.ownerId)
           : (() => {
-              v.hp = Math.max(0, v.hp - p.damage * 0.75);
+              v.hp = Math.max(0, v.hp - p.damage * 0.78);
               vehicleSys.vehicleBulletHits = (vehicleSys.vehicleBulletHits || 0) + 1;
-              return { part: vehicleHit.part || 'hull', wheelIdx: vehicleHit.wheelIdx ?? -1, damage: p.damage * 0.75, blownNow: false, tailBrokenNow: false };
+              return { part: vehicleHit.part || 'hull', wheelIdx: vehicleHit.wheelIdx ?? -1, damage: p.damage * 0.78, blownNow: false, tailBrokenNow: false, destroyedNow: v.hp <= 0 };
             })();
-        this.vfx?.spawnTracer(_orig, vehicleHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
+        emitBallisticTracer(vehicleHit.point, true);
         this.vfx?.spawnImpact(vehicleHit.point, vehicleHit.normal, 'metal', 1.15);
         if (onVehicleHit) onVehicleHit({ vehicle: v, attackerId: p.ownerId, point: vehicleHit.point, ...partInfo });
         applyAutocannonSplash(vehicleHit.point, null);
         this.projectiles.splice(i, 1);
+      } else if (destHit) {
+        emitBallisticTracer(destHit.point, true);
+        destructibles.applyDamage(destHit.prop, p.damage, destHit.point, destHit.normal, p.ownerId, onDestructibleExplosion);
+        applyAutocannonSplash(destHit.point, null);
+        this.projectiles.splice(i, 1);
       } else if (worldHit) {
         const decalScale = p.weaponId === 'awm' ? 1.45 : p.weaponId === 's12k' ? 0.72 : 1.0;
-        this.vfx?.spawnTracer(_orig, worldHit.point, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
+        emitBallisticTracer(worldHit.point, true);
         this.vfx?.spawnImpact(worldHit.point, worldHit.normal, worldHit.role, decalScale);
         if (worldHit.role === 'glass' || worldHit.role === 'door') {
           const distHit = this.camera ? worldHit.point.distanceTo(this.camera.position) : 6;
@@ -2163,9 +2369,7 @@ export class WeaponSystem {
             this.audio?.playBulletWhiz?.(pan, 1 - nearD / 2.8);
           }
         }
-        if (Math.random() < 0.55) {
-          this.vfx?.spawnTracer(_orig, p.pos, p.team === 'alpha' ? 0xffe49e : 0xff7b47);
-        }
+        emitBallisticTracer(p.pos, false);
       }
     }
 

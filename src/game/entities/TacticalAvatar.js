@@ -12,6 +12,7 @@ import {
 
 const GEO_CACHE = new Map();
 const SHARED_SKINNED_MAT_CACHE = new Map();
+const SHARED_PROC_MAT_CACHE = new Map();
 const MICRO_DETAIL_RE = /Glasses|Cord|WhiteTee|FrogTeeth|FrogTongue/i;
 const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();
@@ -390,70 +391,78 @@ export class TacticalAvatar {
 
     const tex = getDreamcoreTextures();
     const pal = this._palette();
+    const procMatKey = `${this.team}|${this.role}`;
+    let cachedProcMats = SHARED_PROC_MAT_CACHE.get(procMatKey);
+    if (!cachedProcMats) {
+      cachedProcMats = {
+        armorMat: new THREE.MeshStandardMaterial({
+          color: pal.armor,
+          map: tex.nylon || null,
+          bumpMap: tex.nylonBump || null,
+          bumpScale: 0.010,
+          roughness: 0.58,
+          metalness: 0.22,
+        }),
+        jacketMat: new THREE.MeshStandardMaterial({
+          color: this.team === 'synth' ? pal.cloth : 0xf4f7fb,
+          map: this.team === 'synth' ? (tex.nylon || null) : (tex.schoolCloth || null),
+          bumpMap: tex.clothWrinkleBump || null,
+          bumpScale: 0.012,
+          roughness: 0.80,
+          metalness: 0.04,
+        }),
+        pantsMat: new THREE.MeshStandardMaterial({
+          color: pal.pants,
+          map: tex.nylon || null,
+          bumpMap: tex.clothWrinkleBump || null,
+          bumpScale: 0.011,
+          roughness: 0.82,
+          metalness: 0.05,
+        }),
+        bootMat: new THREE.MeshStandardMaterial({
+          color: 0x1a1f25,
+          map: tex.bootLeather || tex.nylon || null,
+          roughness: 0.50,
+          metalness: 0.20,
+        }),
+        darkMat: new THREE.MeshStandardMaterial({
+          color: 0x1d232a,
+          map: tex.gunmetal || null,
+          roughness: 0.40,
+          metalness: 0.64,
+        }),
+        skinMat: new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: tex.skinTone || null,
+          roughness: 0.62,
+          metalness: 0.02,
+        }),
+        porcelainMat: new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: tex.porcelain || null,
+          roughness: 0.16,
+          metalness: 0.08,
+        }),
+        brassMat: new THREE.MeshStandardMaterial({
+          color: 0xd8ae58,
+          roughness: 0.28,
+          metalness: 0.84,
+        }),
+        visorMat: new THREE.MeshStandardMaterial({
+          color: pal.visor,
+          emissive: pal.visor,
+          emissiveIntensity: this.team === 'synth' ? 1.85 : 0.85,
+          roughness: 0.14,
+          metalness: 0.65,
+        }),
+      };
+      SHARED_PROC_MAT_CACHE.set(procMatKey, cachedProcMats);
+    }
+    const { armorMat, jacketMat, pantsMat, bootMat, darkMat, skinMat, porcelainMat, brassMat, visorMat } = cachedProcMats;
 
-    const armorMat = new THREE.MeshStandardMaterial({
-      color: pal.armor,
-      map: tex.nylon || null,
-      bumpMap: tex.nylonBump || null,
-      bumpScale: 0.010,
-      roughness: 0.58,
-      metalness: 0.22,
-    });
-    const jacketMat = new THREE.MeshStandardMaterial({
-      color: this.team === 'synth' ? pal.cloth : 0xf4f7fb,
-      map: this.team === 'synth' ? (tex.nylon || null) : (tex.schoolCloth || null),
-      bumpMap: tex.clothWrinkleBump || null,
-      bumpScale: 0.012,
-      roughness: 0.80,
-      metalness: 0.04,
-    });
-    const pantsMat = new THREE.MeshStandardMaterial({
-      color: pal.pants,
-      map: tex.nylon || null,
-      bumpMap: tex.clothWrinkleBump || null,
-      bumpScale: 0.011,
-      roughness: 0.82,
-      metalness: 0.05,
-    });
-    const bootMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1f25,
-      map: tex.bootLeather || tex.nylon || null,
-      roughness: 0.50,
-      metalness: 0.20,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x1d232a,
-      map: tex.gunmetal || null,
-      roughness: 0.40,
-      metalness: 0.64,
-    });
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: tex.skinTone || null,
-      roughness: 0.62,
-      metalness: 0.02,
-    });
-    const porcelainMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: tex.porcelain || null,
-      roughness: 0.16,
-      metalness: 0.08,
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xd8ae58,
-      roughness: 0.28,
-      metalness: 0.84,
-    });
-    const visorMat = new THREE.MeshStandardMaterial({
-      color: pal.visor,
-      emissive: pal.visor,
-      emissiveIntensity: this.team === 'synth' ? 1.85 : 0.85,
-      roughness: 0.14,
-      metalness: 0.65,
-    });
-
-    this._mats = { armorMat, jacketMat, pantsMat, bootMat, darkMat, skinMat, porcelainMat, brassMat, visorMat };
+    this._mats = cachedProcMats;
     this._tex = tex;
+    this._jumpTakeoffTimer = 0;
 
     // =========================================================================
     // 1. Pelvis / Hips Pivot (exact standing height 0.89m -> soles touch y=0.00m)
@@ -687,6 +696,8 @@ export class TacticalAvatar {
     this.phase = Math.random() * 6.28;
     this.timeAcc = Math.random() * 10;
     this.fireKick = 0;
+    this._combatReadyTimer = 0;
+    this._sprintCarry3P = 0;
     this.flinchPitch = 0;
     this.flinchRoll = 0;
     this.landCompress = 0;
@@ -694,6 +705,27 @@ export class TacticalAvatar {
 
     // Immediately mount matching Blender 4.3.2 44-bone SkinnedMesh if preloaded!
     this.upgradeToSkinnedIfReady();
+  }
+
+  triggerJumpTakeoff(horizSpeed = 0) {
+    this._jumpTakeoffTimer = 0.28;
+    this.impulseSim?.applyLandingImpact?.(-Math.min(2.8, 1.4 + horizSpeed * 0.22));
+    if (this.actions?.Jump) {
+      this.actions.Jump.reset();
+      this.actions.Jump.play();
+    }
+  }
+
+  dispose() {
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.skinnedModel || this.root);
+    }
+    if (this._ownsPrivateMats) {
+      for (const m of this._skinnedMats) m.dispose?.();
+      this._ownsPrivateMats = false;
+    }
+    this.root.removeFromParent();
   }
 
   _desiredAssetKey() {
@@ -1285,22 +1317,33 @@ export class TacticalAvatar {
     const next = !!flag;
     if (this._castingShadow === next) return;
     this._castingShadow = next;
-    this.root.traverse((obj) => {
-      if (obj.isMesh && obj !== this.shadowDisc && obj !== this.sonarRing) {
-        obj.castShadow = next;
-      }
-    });
+    const walk = (obj) => {
+      if (!obj || obj === this.weaponMount || obj === this.skinnedWeaponMount || obj === this.shadowDisc || obj === this.sonarRing) return;
+      if (this.isSkinned && obj === this.hips) return;
+      if (obj.isMesh) obj.castShadow = next;
+      const ch = obj.children;
+      for (let i = 0; i < ch.length; i++) walk(ch[i]);
+    };
+    walk(this.root);
   }
 
   setDetailDistance(distSq) {
     const near = distSq < 26 * 26;
-    if (this._detailNear === near) return;
-    this._detailNear = near;
-    if (this.shadowDisc) this.shadowDisc.visible = near;
-    if (this._microMeshes && this._microMeshes.length) {
-      for (let i = 0; i < this._microMeshes.length; i++) {
-        this._microMeshes[i].visible = near;
+    if (this._detailNear !== near) {
+      this._detailNear = near;
+      if (this.shadowDisc) this.shadowDisc.visible = near;
+      if (this._microMeshes && this._microMeshes.length) {
+        for (let i = 0; i < this._microMeshes.length; i++) {
+          this._microMeshes[i].visible = near;
+        }
       }
+    }
+    // V7.6 Weapon sub-mesh culling beyond 34m (~14 DC saved per mid-range actor with zero visual loss)
+    const showWeapon = distSq < 34 * 34;
+    if (this._weaponDetailVis !== showWeapon) {
+      this._weaponDetailVis = showWeapon;
+      if (this.weaponMesh) this.weaponMesh.visible = showWeapon;
+      if (this.skinnedWeaponMesh) this.skinnedWeaponMesh.visible = showWeapon;
     }
   }
 
@@ -1335,6 +1378,8 @@ export class TacticalAvatar {
 
   triggerFireKick(strength = 0.72) {
     this.fireKick = Math.min(1.35, this.fireKick + strength);
+    this._combatReadyTimer = 0.85;
+    this._sprintCarry3P = Math.min(this._sprintCarry3P || 0, 0.10);
     this._knifeSlashSide = -(this._knifeSlashSide || 1);
   }
 
@@ -1573,12 +1618,15 @@ export class TacticalAvatar {
         targetWeights.Idle = 1;
       }
 
-      const fade = Math.min(1, dt * 10);
+      const fadeBase = Math.min(1, dt * 11);
+      const fadeJump = Math.min(1, dt * 18);
+      if (this._jumpTakeoffTimer > 0) this._jumpTakeoffTimer = Math.max(0, this._jumpTakeoffTimer - dt);
       const clipNames = ['Idle', 'Walk', 'Run', 'CrouchIdle', 'CrouchWalk', 'Jump'];
       const dirSign = backpedal ? -1 : 1;
       for (let ci = 0; ci < clipNames.length; ci++) {
         const name = clipNames[ci];
-        this._actionWeights[name] = THREE.MathUtils.lerp(this._actionWeights[name] || 0, targetWeights[name], fade);
+        const f = name === 'Jump' ? fadeJump : fadeBase;
+        this._actionWeights[name] = THREE.MathUtils.lerp(this._actionWeights[name] || 0, targetWeights[name], f);
         const act = this.actions[name];
         if (act) {
           act.setEffectiveWeight(this._actionWeights[name]);
@@ -1617,24 +1665,25 @@ export class TacticalAvatar {
         bone.quaternion.multiply(_tmpQuat);
       };
 
-      // Root vertical cushion + V5.7 Lower-Body Strafe Twist, Buoyant Swim Posture & Parkour Vault Leg Tuck
+      // Root vertical cushion + V7.6 C1-Continuous Lerped Stance Transitions across ALL poses (zero snap-pops!)
       this.skinnedWrap.rotation.y = Math.PI + this._strafeTwist;
       let swimHeadComp = 0;
+      const smStance = Math.min(1, dt * 16);
       if (sliding) {
-        this.skinnedWrap.position.y = -0.42;
-        this.skinnedWrap.rotation.x = 0.52;
-        this.skinnedWrap.rotation.z = 0;
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -0.42, smStance);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, 0.52, smStance);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, 0, smStance);
       } else if (seated) {
-        this.skinnedWrap.position.y = -0.34;
-        this.skinnedWrap.rotation.x = 0;
-        this.skinnedWrap.rotation.z = 0;
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -0.34, smStance);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, 0, smStance);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, 0, smStance);
       } else if (downed) {
-        this.skinnedWrap.position.y = -0.58;
-        this.skinnedWrap.rotation.x = 1.05;
-        this.skinnedWrap.rotation.z = 0;
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -0.58, smStance);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, 1.05, smStance);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, 0, smStance);
       } else if (swimming) {
         this._swimPhase += dt * (2.6 + Math.min(4.2, speed * 1.15));
-        const swimTilt = THREE.MathUtils.lerp(0.26, 0.68, Math.min(1, speed / 2.4));
+        const swimTilt = THREE.MathUtils.lerp(0.26, state.diving ? 1.12 : 0.68, Math.min(1, speed / 2.2 + (state.diving ? 0.5 : 0)));
         swimHeadComp = swimTilt;
         this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -0.16 + Math.sin(this._swimPhase) * 0.032, sm);
         this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, swimTilt, sm);
@@ -1649,13 +1698,23 @@ export class TacticalAvatar {
         addBoneRot(this.bones.Foot_R, -0.35, 0, 0);
       } else if (vaulting) {
         const venv = Math.sin(vaultProgress * Math.PI);
-        this.skinnedWrap.position.y = venv * 0.14;
-        this.skinnedWrap.rotation.x = venv * 0.28;
-        this.skinnedWrap.rotation.z = -venv * 0.10;
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, venv * 0.14, smStance);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, venv * 0.28, smStance);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, -venv * 0.10, smStance);
         addBoneRot(this.bones.Thigh_L, 0.95 * venv, 0, -0.12 * venv);
         addBoneRot(this.bones.Shin_L, -1.25 * venv, 0, 0);
         addBoneRot(this.bones.Thigh_R, 0.62 * venv, 0, 0.14 * venv);
         addBoneRot(this.bones.Shin_R, -0.95 * venv, 0, 0);
+      } else if (airborne) {
+        const vy = state.velY || 0;
+        const apexTuck = THREE.MathUtils.clamp(1 - Math.abs(vy) / 5.5, 0.25, 1.0);
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, 0.04 * apexTuck, smStance);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, THREE.MathUtils.clamp(-vy * 0.025, -0.14, 0.14), smStance);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, 0, smStance);
+        addBoneRot(this.bones.Thigh_L, 0.44 * apexTuck, 0, -0.06);
+        addBoneRot(this.bones.Shin_L, -0.68 * apexTuck, 0, 0);
+        addBoneRot(this.bones.Thigh_R, 0.24 * apexTuck, 0, 0.06);
+        addBoneRot(this.bones.Shin_R, -0.42 * apexTuck, 0, 0);
       } else {
         const limpWave = limp !== 0 && speed > 0.25 ? Math.max(0, Math.sin(this.timeAcc * 7.6)) : 0;
         this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -imp.landOffset * 0.72 - limpWave * 0.046, sm);
@@ -1691,7 +1750,10 @@ export class TacticalAvatar {
       const footIkActive = nearCamera && !airborne && !parachute && !seated && !sliding && !downed && !swimming && !vaulting;
       solveFootTerrainIK(this, collider, this.root.position, this.root.rotation.y, crouch, speed, dt, footIkActive);
 
-      // 2. Weapon-Adaptive 2-Bone Arm IK + Clavicle Protraction + ForeArmTwist Pronation + 20-Bone Curled Fingers + Wall Tuck / Vault Plant / Reload / Swim!
+      // 2. Weapon-Adaptive 2-Bone Arm IK + Clavicle Protraction + ForeArmTwist Pronation + 20-Bone Curled Fingers + Wall Tuck / Vault Plant / Reload / Swim / 3P Sprint-to-Fire!
+      this._combatReadyTimer = Math.max(0, (this._combatReadyTimer || 0) - dt);
+      const wantCarry3P = (holdingRifle && this.weaponId !== 'karambit' && speed > 3.95 && !crouch && !airborne && !swimming && !vaulting && !sliding && this._combatReadyTimer <= 0 && reloadProg <= 0) ? 1 : 0;
+      this._sprintCarry3P = THREE.MathUtils.lerp(this._sprintCarry3P || 0, wantCarry3P, Math.min(1, dt * (wantCarry3P ? 7.5 : 26)));
       const armMode = seated ? 'seated' : swimming ? 'swim' : holdingRifle ? 'rifle' : 'unarmed';
       solveWeaponArmsAndFingersIK(
         this,
@@ -1708,6 +1770,7 @@ export class TacticalAvatar {
           vaultBlend: vaulting ? Math.sin(vaultProgress * Math.PI) : 0,
           reloadProg,
           swimPhase: this._swimPhase,
+          sprintCarry: this._sprintCarry3P,
         }
       );
 

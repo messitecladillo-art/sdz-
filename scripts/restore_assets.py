@@ -70,6 +70,7 @@ def main():
             sys.exit(1)
         print("[BUILD] Streaming & building V7.5 unified quantized campus sectors from upstream Release v7.5...")
         subprocess.check_call([sys.executable, "-u", str(ROOT / "scripts" / "sync_v75_campus.py")])
+        subprocess.check_call([sys.executable, "-u", str(ROOT / "scripts" / "fix_v75_clipping_props.py")])
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     if manifest.get("build") != "danyang-1640-v7":

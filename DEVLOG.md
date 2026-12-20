@@ -580,3 +580,29 @@
 ### 4. V7.5 全链路验收结果
 - **无头 CLI QA (`npm run test:sim`)**：**38/38 PASS（`4.32s`）**（Check 38 全量校验 `danyang-1640-v7` 清单、6 分块 `<45 MB`、34 据点、全部 21 处 `reviewPoints + climbViews` 与 7 条跨层旗舰路线 2,090 步零卡死通行）。
 - **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态 **`418 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿、180 帧综合 `72.2 FPS` / `hipfirePan 80.0 FPS` / `walkAcrossTrees 80.9 FPS` / `pipAdsFiring 60.0 FPS` / `p99 24.7ms` / `max 25.0ms`）**，手机横屏 `844×390` 步战/载具 **`overlaps = []`**；视觉逐帧复检 `v75_dacheng_2f_redline_bridge.png`、`v75_laixiu_5f_glass_bridge.png`、`v75_west_wing_north_stairs.png`、`v50_laixiu_grand_stairs_fixed.png`、`v50_laixiu_stairwell_fixed.png` 与 `v35_ads_pip_firing_muzzle.png` 零瑕疵；实机浏览器纯键鼠自检 `http://localhost:3000/#walk73_north75_2`、`M` 检索 `玻璃桥` 跳转来秀五层玻璃桥及 `3` 爪刀挥砍/检视（实机 HUD `64 FPS · 368 DC`）`0` 报错通过。
+
+---
+
+## V7.6 全图零穿模 × 奔跑跳跃与同轴奔跑射击 × 三态深潜与水底龙王 × 1:1 隐秘物资 × 炽热曳光 × 可摧毁场景 × 128 人并发压测与丹阳城调研（103.6 FPS / PiP 80.9 FPS）
+
+### 1. 运动与射击连贯性重构（`main.js`, `CampusCollider.js`, `WeaponSystem.js`, `TacticalAvatar.js`, `HumanoidBiomechanics.js`）
+- **奔跑跳跃根治**：在 `updatePlayerLocomotion` 中将 `player.vel.y > 0` 的上升位移提前于水平 `moveCharacter` 积分，修复 120–240Hz 及上坡奔跑被吸附回地面无法起跳的根因；新增 `0.13s` Coyote Time、`0.14s` Jump Buffer、HUD 按钮点击自动 `blur()` 防 `Space` 焦点劫持、空速水平动量继承及 `ceilingAt` 朝下法线 `<= -0.35` 严判防墙面/楼梯误判头顶空间不足。
+- **防穿模防闪现二段攀爬**：`probeVaultOrMantle` 新增上部路径实心墙遮挡 raycast、楼梯踏面排除与预检无阻挡落点 + 正面安全站距 `standoffX/Z`；攀爬执行改为「前 42% 沿安全站距垂直攀升 → 后 58% 扫掠跨越至落点」，废弃螺旋瞬移 `depenetrateCharacter`，加入 `eyeHeightSmooth` 消除蹲起/翻越相机跳变。
+- **1P/3P 奔跑射击同轴姿态修复**：定位 `main.js` 传入布尔 `opts.sprinting` 导致 `WeaponSystem.js` 的 `??` 短路忽略开火抑制，使 `QBZ-191` 奔跑射击时仍斜抱胸前（`ry +0.42`）并令绿色激光偏斜的缺陷；引入 `0.68s` 战斗持枪保持期（`combatHoldTimer`）、开火首帧瞬切归中、同轴抵肩行进突进姿态（`runGunBlend`，严格 `ry = 0` + 横向晃动衰减 58%）、行进间射击速度平滑过渡（`0.86×`）及 3P 冲刺低枪口→开火瞬抬抵肩同步。
+
+### 2. 全图零穿模手术、三态水体深潜与水底「龙王」（`scripts/fix_v75_clipping_props.py`, `CampusCoords.js`, `CampusPond.js`, `PerformanceOptimizer.js`, `UnderwaterDragonShrine.js`, `public/index.html`）
+- **零穿模修复**：编写离线碰撞审计脚本 `scripts/fix_v75_clipping_props.py` 扫描 `180,545` 墙面三角面与 `92` 辆停放静态车，对东围墙 `~car2.5` 等 `7` 处穿墙车沿垂直墙面方向精准外移，验证 **`0 / 92` 零穿墙** 并链入 `scripts/restore_assets.py`；动态地面载具升级 3 球纵向刚体碰撞；1P 枪管升级 60Hz 双射线收枪与贴墙镜头清障。
+- **三态水体深潜与水底龙王坛**：下挖砚池至 `-4.35m`、练湖至 `-4.60m`、外环托盘下沉至 `-5.65m`；实现涉水 / 阿基米德水面漂浮 / `Ctrl`·`C` 下潜与 `Space` 上浮 3D 自由潜游与肺活量（`肺活`）氧气条；`CampusPond.js` 升级双面斯涅尔水下天窗，`PerformanceOptimizer.js` 集成 0 额外 DC 的 Beer-Lambert 翡翠水下吸收与实时动态焦散着色器（陆上直采 `varying coord` 保持 D3D11 硬件纹理预取）；水底建成 3D 实景 **砚池水府 · 龙王玄玉坛** 与 **练湖水府 · 龙王分坛**，近距按 `E` 打开无卡片墨卷 **`#dragonKingModal`** 执行 6 项龙王神通。
+
+### 3. 1:1 真实物理隐秘物资 × 写实 HDR 炽热曳光 × 可摧毁载具与场景（`RealisticLootProps.js`, `VFXPool.js`, `DestructibleSceneSystem.js`, `VehicleSystem.js`）
+- **28 处隐秘 1:1 写实物理物资**：打造 9 类按现实比例雕塑的多部件 3D 道具（曼德尔磁芯、Lv.4 金钟套组+头盔、青花陶瓷重甲、1998 CRT+绿色主板、红蜡密卷+钢笔、四联实体手雷托盘、SAPI 陶瓷插板、IFAK 急救包+纳米注射剂、M2A1 弹药盒+5 发黄铜弹），通过顶点色 `mergeGeometries` 合批为 **`1–3 DC`**（关闭微小道具投影），隐藏远距浮标直至 `<= 7.5m` 或 `X` 声呐扫描，并布置 2 处沉没于砚池水底龙王坛暗格。
+- **非塑料炽热锥化曳光弹道**：在 `VFXPool.js` 以三面交叉锥化几何体 + 自定义 HDR 炽热灯丝着色器（`AdditiveBlending`, `toneMapped: false`, `customProgramCacheKey = 'sdzgta-incandescent-tracer-v76'`）彻底替代实心塑料方块柱；`WeaponSystem.js` 新增 1P 真实枪口→准星视差收敛、1:3 军规曳光配比、空气阻力衰减、跨水线溅起波纹与水下空泡减速。
+- **可摧毁载具与场景**：移除动态载具 `Math.max(60, ...)` 不死锁，血量归零触发灾难殉爆 + `7.5m` 连锁溅射 + 20s 焦黑冒烟残骸与自动刷新；新建 `DestructibleSceneSystem.js` 挂载全校 `92` 辆静态停放汽车、`18` 只红色易爆燃料油桶与 `18` 处可击碎/撞毁木质路障，击毁即时爆炸/塌陷并实时注销 `CampusCollider` 动态代理。
+
+### 4. 1→128 人高并发压力测试优化 × 丹阳城 `8.192 km` 开放世界拓展调研（`MultiplayerClient.js`, `BotAndHordeDirector.js`, `server/index.mjs`, `scripts/stress_test_multiplayer.mjs`, `scripts/survey_danyang_city_gis.mjs`）
+- **高并发压测与二轮针对性优化 (`docs/MULTIPLAYER_STRESS_REPORT.md`)**：首轮摸底暴露 128 人同屏 `+839 DC`（每远程玩家 ~24 Mesh）与 `105.8 KB/s/p` 冗余广播；二轮落地 **客户端 2-DC GPU `InstancedMesh` 远距人群/Bot 代理（近距 `<=38m` 与开镜 `~17°` 瞄准锥保持 44 骨精模）+ Zero-GC 就地解包 + 6 人/帧分片入房 + 3P 枪械子网格阴影剥离** 以及 **服务端 3 级距离变频广播（`<=48m` 20Hz / `48m–AOI` 10Hz / `>AOI` 2Hz）+ 自适应 AOI（`240/175/135m`）+ `ws.bufferedAmount > 64KB` 背压护栏**。优化后 128 人同局由 `19.2 FPS / 1294 DC / 105.8 KB/s/p` 跃升至 **`38.1 FPS / 539 DC / 49.8 KB/s/p`**（`srvTick = 8.48ms`, `RSS = 186.5 MB`），100 人跃升至 **`49.1 FPS / 547 DC`**，32 人达 **`62.3 FPS`**，16 人达 **`87.4 FPS`**。
+- **丹阳城拓展调研 (`docs/DANYANG_CITY_MODELING_RESEARCH.md` & `docs/danyang_city_gis_seed.json`)**：完成以省丹中（`31.9962°N, 119.5742°E`, 黄海 `7.2m`）为零点的 `8.192 km × 8.192 km` 丹阳主城大地仿射换算、6 大核心分区与 12 处地标（含 `46.65m` 明崇祯万善塔、丹阳站、国际眼镜城、`0.8 km²` 练湖、`36 万㎡` 金鹰天地、齐梁石刻广场与京杭大运河/九曲河/简渎河/香草河四水系）、5 套丹阳立面语法、`256m × 256m` 四叉树流式分块及 V8.0–V9.0 三期路线图。
+
+### 5. V7.6 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**41/41 PASS（`2.89s`）**。
+- **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：180 帧综合 **`103.6 FPS`（`p99 20.8ms / max 20.9ms`）**、`hipfirePan = 120.0 FPS`、`walkAcrossTrees = 121.0 FPS`、`pipAdsFiring = 80.9 FPS`、`postQuality = 0.85`、`drawCalls = 458`、`fboResizes = 0`、`errors = []`、`runJumpLift = 1.13m`、奔跑射击 `viewModelRotY = 0.0494 / sprintBlend = 0 / runGunBlend = 0.988`；目视逐张核验 `v76_east_lot_zero_clip.png`、`v76_pond_dragon_king_shrine.png`、`v76_dragon_king_menu.png`、`v76_realistic_concealed_loot.png` 与 `v76_running_shoot_aligned.png` 全部达标；实机浏览器纯键鼠复验 `http://localhost:3000/`（奔跑转抵肩射击 + 奔跑跳跃 + 砚池深潜至水底龙王坛 + `E` 打开龙王菜单触发「镇海玄甲 + 夜明珠」获取 `Lv.4 金钟甲` & `+₩288,000`）`0` 报错通过。

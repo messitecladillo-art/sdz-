@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT, isInsideOpenZone, isInWaterXZ, isInLianLakeXZ } from '../CampusCoords.js';
+import { ORIGIN_X, ORIGIN_Y, WATER_Y, POND_BOUNDS, LIAN_LAKE_BOUNDS, FULLMAP_LIMIT, isInsideOpenZone, isInWaterXZ, isInLianLakeXZ, isInPondXZ, pondBasinBedY } from '../CampusCoords.js';
 
 const CELL = 4;
 const RADIUS = 0.28;
@@ -569,6 +569,63 @@ export class CampusCollider {
     this.proxyCount++;
   }
 
+  /** V7.6 动态注册可摧毁场景刚体代理（油桶/木箱/路障），并返回句柄以便击毁后实时注销阻挡 */
+  addDynamicProxy(spec) {
+    if (!spec) return null;
+    const ux = Math.cos(spec.yaw || 0);
+    const uz = -Math.sin(spec.yaw || 0);
+    const vx = Math.sin(spec.yaw || 0);
+    const vz = Math.cos(spec.yaw || 0);
+    const rx = Math.max(0.12, spec.rx || 0.45);
+    const rz = Math.max(0.12, spec.rz || 0.45);
+    const ax = Math.abs(ux) * rx + Math.abs(vx) * rz;
+    const az = Math.abs(uz) * rx + Math.abs(vz) * rz;
+    const proxy = {
+      x: spec.x,
+      z: spec.z,
+      ux, uz, vx, vz,
+      rx, rz,
+      lo: spec.lo ?? (spec.y ?? 0),
+      hi: spec.hi ?? ((spec.y ?? 0) + (spec.h || 1.0)),
+      minX: spec.x - ax,
+      maxX: spec.x + ax,
+      minZ: spec.z - az,
+      maxZ: spec.z + az,
+      round: Boolean(spec.round),
+      kind: spec.kind || 'destructible',
+      active: true,
+    };
+    this._store(proxy, 'proxy', RADIUS);
+    this.proxyCount++;
+    return proxy;
+  }
+
+  removeDynamicProxy(proxy) {
+    if (!proxy) return false;
+    proxy.active = false;
+    proxy.hi = proxy.lo - 10;
+    return true;
+  }
+
+  /** V7.6 击毁指定坐标附近的静态轿车代理（使炸毁的停车场静态车可低矮下沉/清除阻挡） */
+  markStaticCarProxyDestroyed(wx, wz, radius = 2.6) {
+    const bucket = this._cellAt(wx, wz);
+    if (!bucket) return 0;
+    let cnt = 0;
+    const r2 = radius * radius;
+    for (let i = 0; i < bucket.proxy.length; i++) {
+      const p = bucket.proxy[i];
+      if (p.kind !== 'car' || p.destroyed) continue;
+      const dx = p.x - wx, dz = p.z - wz;
+      if (dx * dx + dz * dz <= r2) {
+        p.destroyed = true;
+        p.hi = Math.min(p.hi, p.lo + 0.92); // Scorched sunken wreck acts as realistic low waist cover!
+        cnt++;
+      }
+    }
+    return cnt;
+  }
+
   _ingestMesh(mesh, ownerName, isInterior = false) {
     const g = mesh.geometry;
     const p = g?.attributes?.position;
@@ -1048,29 +1105,32 @@ export class CampusCollider {
   }
 
   /**
-   * 向上探测头顶最低天花板 / 楼板底面 / 门梁高度（杜绝室内起跳头穿天花板）
+   * 向上探测头顶最低天花板 / 楼板底面 / 门梁高度（V7.6 严格校验朝下法线 <= -0.35，彻底杜绝贴墙/斜坡/楼梯奔跑误判头顶空间不足！）
    */
   ceilingAt(x, z, footY, maxReach = 5.2) {
     let lowest = Infinity;
-    const minY = footY + 0.55;
+    const minY = footY + 1.02;
     const maxY = footY + maxReach;
 
-    // 1. Check upward ray against solid walls, underside ceilings & upper floors
-    _upOrig.set(x, minY, z);
-    const hit = this.raycastWorld(_upOrig, _upDir, maxReach - 0.55, _upHit);
-    if (hit && hit.point.y >= minY + 0.15 && hit.point.y < lowest) {
-      lowest = hit.point.y;
+    // 1. Check upward ray against TRUE downward-facing ceilings / undersides / lintels only
+    if (maxReach > 1.08) {
+      _upOrig.set(x, minY, z);
+      const hit = this.raycastWorld(_upOrig, _upDir, maxReach - 1.02, _upHit);
+      if (hit && hit.normal.y <= -0.35 && hit.point.y >= footY + 1.18 && hit.point.y < lowest) {
+        lowest = hit.point.y;
+      }
     }
 
-    // 2. Also inspect upper floor slabs directly above this cell (catches single-sided floors)
+    // 2. Also inspect upper floor slabs directly above this cell (skip slopes & continuous stair treads)
     const bucket = this._cellAt(x, z);
     if (bucket) {
       const floors = bucket.floor;
       for (let i = 0; i < floors.length; i++) {
         const f = floors[i];
-        if (f.hi < minY + 0.35 || f.lo > maxY) continue;
+        if (f.naturalSlope || (f.flags & F_STAIR)) continue;
+        if (f.hi < footY + 1.28 || f.lo > maxY) continue;
         const y = atXZ(f, x, z);
-        if (y !== null && y >= minY + 0.35 && y < lowest) {
+        if (y !== null && y >= footY + 1.28 && y <= maxY && y < lowest) {
           lowest = y;
         }
       }
@@ -1165,7 +1225,7 @@ export class CampusCollider {
   }
 
   /**
-   * V5.7 战术跑酷翻越（Vault: 0.43–1.16m 低障/栏杆/课桌）与高台攀爬（Mantle: 0.43–1.74m 平台/货箱/窗台）空间探测
+   * V7.6 战术跑酷翻越（Vault: 0.43–1.16m 低障/栏杆/课桌）与高台攀爬（Mantle: 0.43–1.74m 平台/货箱/窗台）四重防穿模/防闪现探测
    */
   probeVaultOrMantle(pos, fwdX, fwdZ) {
     const fLen = Math.hypot(fwdX, fwdZ);
@@ -1174,7 +1234,19 @@ export class CampusCollider {
     const fz = fwdZ / fLen;
     const rx = -fz;
     const rz = fx;
-    const probeDists = [0.54, 0.78, 1.02];
+    const probeDists = [0.54, 0.78, 0.98];
+
+    const isUpperPathOccluded = (crestY, checkDist) => {
+      _probeDir.set(fx, 0, fz);
+      for (const hOff of [0.30, 0.92]) {
+        _probeOrig.set(pos.x, crestY + hOff, pos.z);
+        const h = this.raycastWorld(_probeOrig, _probeDir, checkDist, _probeHitA);
+        if (h && h.role !== 'glass' && h.distance < checkDist - 0.04) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     for (let pi = 0; pi < probeDists.length; pi++) {
       const d = probeDists[pi];
@@ -1209,63 +1281,100 @@ export class CampusCollider {
       const deltaY = crestY - pos.y;
       if (deltaY < 0.43 || deltaY > 1.74) continue;
 
-      // Ensure headroom and body clearance directly above obstacle crest
+      // Guard 1: Walkable continuous staircase / ramp disambiguation — let player run-jump up stairs naturally!
+      if (!fromThinWall && proxyTop === null) {
+        const midX = pos.x + fx * (d * 0.5);
+        const midZ = pos.z + fz * (d * 0.5);
+        const midFloor = this.floorAt(midX, midZ, crestY - 0.05, pos.y + 0.08);
+        if (
+          midFloor !== null &&
+          (midFloor - pos.y) <= STEP_HEIGHT + 0.03 &&
+          (crestY - midFloor) <= STEP_HEIGHT + 0.08 &&
+          !this.blocked(midX, midFloor, midZ, CROUCH_HEAD, RADIUS * 0.9)
+        ) {
+          continue;
+        }
+      }
+
+      // Guard 2: Measure obstacle front face standoff point so Phase-1 vertical lift NEVER penetrates the obstacle!
+      _probeOrig.set(pos.x, pos.y + Math.min(0.62, deltaY * 0.62), pos.z);
+      _probeDir.set(fx, 0, fz);
+      const faceHit = this.raycastWorld(_probeOrig, _probeDir, d + 0.12, _probeHitB);
+      const rawFaceDist = faceHit ? faceHit.distance : (d - 0.16);
+      const standoffDist = Math.max(0.0, Math.min(d - 0.24, rawFaceDist - RADIUS - 0.06));
+      const standoffX = pos.x + fx * standoffDist;
+      const standoffZ = pos.z + fz * standoffDist;
+
+      // Ensure headroom directly above current standoff & obstacle crest (never clip upper lintels!)
+      const startCeil = this.ceilingAt(standoffX, standoffZ, pos.y, deltaY + CROUCH_HEAD + 0.30);
+      if (startCeil !== null && startCeil < crestY + CROUCH_HEAD + 0.12) continue;
       const ceilAtCrest = this.ceilingAt(crestX, crestZ, crestY, STAND_HEAD + 0.25);
-      if (ceilAtCrest !== null && ceilAtCrest < crestY + CROUCH_HEAD + 0.08) continue;
-      if (this.blocked(crestX, crestY + 0.05, crestZ, CROUCH_HEAD, RADIUS * 0.86)) continue;
+      if (ceilAtCrest !== null && ceilAtCrest < crestY + CROUCH_HEAD + 0.10) continue;
+      if (this.blocked(crestX, crestY + 0.05, crestZ, CROUCH_HEAD, RADIUS * 0.90)) continue;
 
       // Probe far side for low-obstacle hurdle vault (barrier / railing / desk)
-      const farD = d + 0.74;
+      const farD = Math.min(1.48, d + 0.66);
       const farX = pos.x + fx * farD;
       const farZ = pos.z + fz * farD;
-      const farFloorY = this.floorAt(farX, farZ, crestY + 0.25, pos.y - 1.35);
-      const farProxyY = this.proxyTopAt(farX, farZ, pos.y + 0.35, crestY + 0.25);
+      const farFloorY = this.floorAt(farX, farZ, crestY + 0.20, pos.y - 0.85);
+      const farProxyY = this.proxyTopAt(farX, farZ, pos.y + 0.35, crestY + 0.20);
       const farY = Math.max(farFloorY ?? -Infinity, farProxyY ?? -Infinity);
 
       if (
         deltaY <= 1.16 &&
         Number.isFinite(farY) &&
-        farY <= crestY - 0.30 &&
-        !this.blocked(farX, farY + 0.04, farZ, CROUCH_HEAD, RADIUS * 0.90)
+        farY <= crestY - 0.28 &&
+        !isUpperPathOccluded(crestY, farD + 0.22)
       ) {
-        const endCeil = this.ceilingAt(farX, farZ, farY, STAND_HEAD + 0.25);
-        if (endCeil !== null && endCeil < farY + CROUCH_HEAD + 0.08) continue;
-        return {
-          kind: 'vault',
-          startX: pos.x,
-          startY: pos.y,
-          startZ: pos.z,
-          crestX,
-          crestY,
-          crestZ,
-          handX: crestX - fx * 0.10 - rx * 0.18,
-          handY: crestY + 0.02,
-          handZ: crestZ - fz * 0.10 - rz * 0.18,
-          endX: farX,
-          endY: farY,
-          endZ: farZ,
-          duration: 0.36,
-          mustCrouch: !this.canStandUp(farX, farY, farZ),
-          surface: this.surfaceRoleAt(crestX, crestZ, crestY),
-        };
+        const mustCrouchV = !this.canStandUp(farX, farY, farZ);
+        const endHeadV = mustCrouchV ? CROUCH_HEAD : STAND_HEAD;
+        if (!this.blocked(farX, farY + 0.04, farZ, endHeadV, RADIUS + 0.03)) {
+          const endCeil = this.ceilingAt(farX, farZ, farY, STAND_HEAD + 0.25);
+          if (endCeil === null || endCeil >= farY + CROUCH_HEAD + 0.10) {
+            return {
+              kind: 'vault',
+              startX: pos.x,
+              startY: pos.y,
+              startZ: pos.z,
+              standoffX,
+              standoffZ,
+              crestX,
+              crestY,
+              crestZ,
+              handX: crestX - fx * 0.10 - rx * 0.18,
+              handY: crestY + 0.02,
+              handZ: crestZ - fz * 0.10 - rz * 0.18,
+              endX: farX,
+              endY: farY,
+              endZ: farZ,
+              duration: 0.38,
+              mustCrouch: mustCrouchV,
+              surface: this.surfaceRoleAt(crestX, crestZ, crestY),
+            };
+          }
+        }
       }
 
       // Otherwise check high-ledge climb-up (mantle onto container / platform / stage / wide desk)
-      if (!fromThinWall) {
-        const landX = crestX + fx * 0.18;
-        const landZ = crestZ + fz * 0.18;
+      if (!fromThinWall && !isUpperPathOccluded(crestY, d + 0.36)) {
+        const landX = crestX + fx * 0.20;
+        const landZ = crestZ + fz * 0.20;
         const landSupportFloor = this.floorAt(landX, landZ, crestY + 0.20, crestY - 0.22);
         const landSupportProxy = this.proxyTopAt(landX, landZ, crestY - 0.22, crestY + 0.20);
         const landY = Math.max(landSupportFloor ?? -Infinity, landSupportProxy ?? -Infinity);
         const finalY = Number.isFinite(landY) ? landY : crestY;
-        if (!this.blocked(landX, finalY + 0.04, landZ, CROUCH_HEAD, RADIUS * 0.88)) {
+        const mustCrouchM = !this.canStandUp(landX, finalY, landZ);
+        const endHeadM = mustCrouchM ? CROUCH_HEAD : STAND_HEAD;
+        if (!this.blocked(landX, finalY + 0.04, landZ, endHeadM, RADIUS + 0.03)) {
           const endCeil = this.ceilingAt(landX, landZ, finalY, STAND_HEAD + 0.25);
-          if (endCeil !== null && endCeil < finalY + CROUCH_HEAD + 0.08) continue;
+          if (endCeil !== null && endCeil < finalY + CROUCH_HEAD + 0.10) continue;
           return {
             kind: 'mantle',
             startX: pos.x,
             startY: pos.y,
             startZ: pos.z,
+            standoffX,
+            standoffZ,
             crestX,
             crestY,
             crestZ,
@@ -1275,8 +1384,8 @@ export class CampusCollider {
             endX: landX,
             endY: finalY,
             endZ: landZ,
-            duration: THREE.MathUtils.clamp(0.36 + deltaY * 0.08, 0.38, 0.50),
-            mustCrouch: !this.canStandUp(landX, finalY, landZ),
+            duration: THREE.MathUtils.clamp(0.38 + deltaY * 0.08, 0.40, 0.54),
+            mustCrouch: mustCrouchM,
             surface: this.surfaceRoleAt(crestX, crestZ, finalY),
           };
         }
@@ -1366,8 +1475,8 @@ export class CampusCollider {
     const proxies = bucket.proxy;
     for (let i = 0; i < proxies.length; i++) {
       const p = proxies[i];
-      // Soft ornamental foliage (shrubs/hedges) is walk-through so players never get wedged between bushes, walls & barriers!
-      if (p.kind === 'hedge') continue;
+      // Soft ornamental foliage (shrubs/hedges) & destroyed dynamic props are walk-through!
+      if (p.kind === 'hedge' || p.active === false) continue;
       if (bottom >= p.hi || top <= p.lo) continue;
       const dx = x - p.x, dz = z - p.z;
       const u = dx * p.ux + dz * p.uz;
@@ -1702,13 +1811,15 @@ export class CampusCollider {
       }
     }
 
-    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -2.6);
+    const supportY = this.floorAt(pos.x, pos.z, pos.y + STEP_HEIGHT, -5.2);
     const waterZone = isInWaterXZ(pos.x, pos.z);
-    const waterBed = isInLianLakeXZ(pos.x, pos.z) ? LIAN_LAKE_BOUNDS.bedY : POND_BOUNDS.bedY;
-    const groundY = supportY !== null ? supportY : waterZone ? waterBed : -0.78;
+    const waterBed = waterZone ? pondBasinBedY(pos.x, pos.z) : -0.78;
+    // Inside Yan Pond / Lian Lake deep basin (below waterline), use smooth bowl bed so players can wade -> float -> dive to Dragon King Shrine!
+    const useBasinBed = waterZone && (supportY === null || supportY < WATER_Y - 0.16);
+    const groundY = useBasinBed ? waterBed : (supportY !== null ? supportY : -0.78);
     const waterDepth = waterZone ? Math.max(0, WATER_Y - groundY) : 0;
     const inWater = waterZone && pos.y < WATER_Y - 0.10 && waterDepth > 0.14;
-    const swimming = inWater && waterDepth > 1.05 && pos.y < WATER_Y - 0.35;
+    const swimming = inWater && waterDepth > 0.66 && pos.y < WATER_Y - 0.26;
     const grounded = !swimming && pos.y <= groundY + 0.06;
     const surface = inWater ? 'water' : this.surfaceRoleAt(pos.x, pos.z, pos.y);
     return { grounded, groundY, inWater, swimming, waterDepth, surface };

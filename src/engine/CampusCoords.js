@@ -28,17 +28,36 @@ export const POND_BOUNDS = {
   minZ: 22,
   maxZ: 104,
   waterY: WATER_Y,
-  bedY: -1.55,
+  bedY: -4.35,
 };
 
-/** 校园西侧 练湖 (Lian Lake) 广阔开放水域（支持高速快艇航行、湿地码头停泊与水上交火） */
+/** 校园西侧 练湖 (Lian Lake) 广阔开放水域（支持高速快艇航行、潜渊探索与水上交火） */
 export const LIAN_LAKE_BOUNDS = {
   minX: -645,
   maxX: -252,
   minZ: -335,
   maxZ: 355,
   waterY: WATER_Y,
-  bedY: -2.4,
+  bedY: -4.60,
+};
+
+/** V7.6 砚池水底龙王玄玉坛 & 练湖深水龙渊分坛（3D 潜水交互与古水脉暗河双向潜渡锚点） */
+export const POND_DRAGON_SHRINE = {
+  name: '砚池水底 · 龙王玄玉坛',
+  x: 93.5 - ORIGIN_X,
+  y: -4.35,
+  z: 252.0 - ORIGIN_Y,
+  siteX: 93.5,
+  siteY: 252.0,
+};
+
+export const LIAN_DRAGON_SHRINE = {
+  name: '练湖深渊 · 龙渊分坛',
+  x: -310.0,
+  y: -4.55,
+  z: 20.0,
+  siteX: -310.0 + ORIGIN_X,
+  siteY: 20.0 + ORIGIN_Y,
 };
 
 export function isInPondXZ(wx, wz) {
@@ -51,6 +70,33 @@ export function isInLianLakeXZ(wx, wz) {
 
 export function isInWaterXZ(wx, wz) {
   return isInPondXZ(wx, wz) || isInLianLakeXZ(wx, wz);
+}
+
+/** 平滑碗状自然水盆底高程（岸边浅滩涉水过渡 -> 池心/湖心 3.15m~3.4m 自由深潜区） */
+export function pondBasinBedY(wx, wz) {
+  if (isInPondXZ(wx, wz)) {
+    const edgeDist = Math.min(
+      wx - POND_BOUNDS.minX,
+      POND_BOUNDS.maxX - wx,
+      wz - POND_BOUNDS.minZ,
+      POND_BOUNDS.maxZ - wz
+    );
+    const t = Math.max(0, Math.min(1, edgeDist / 5.5));
+    const smooth = t * t * (3 - 2 * t);
+    return -1.58 + (POND_BOUNDS.bedY - (-1.58)) * smooth;
+  }
+  if (isInLianLakeXZ(wx, wz)) {
+    const edgeDist = Math.min(
+      wx - LIAN_LAKE_BOUNDS.minX,
+      LIAN_LAKE_BOUNDS.maxX - wx,
+      wz - LIAN_LAKE_BOUNDS.minZ,
+      LIAN_LAKE_BOUNDS.maxZ - wz
+    );
+    const t = Math.max(0, Math.min(1, edgeDist / 8.0));
+    const smooth = t * t * (3 - 2 * t);
+    return -1.65 + (LIAN_LAKE_BOUNDS.bedY - (-1.65)) * smooth;
+  }
+  return -0.78;
 }
 
 /** 已精细实景建模、允许无缝步入的全图室内建筑区域（V7.5 全校教学楼、连桥、梯井与场馆全贯通） */

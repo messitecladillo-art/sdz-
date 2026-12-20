@@ -1209,6 +1209,8 @@ export class VehicleSystem {
     this.repairsCompleted = 0;
     this.skidMarksSpawned = 0;
     this.boostBursts = 0;
+    this.vehiclesDestroyed = 0;
+    this.onVehicleDestroyed = null;
 
     // Single permanent shared headlight SpotLight (intensity=0 when off -> 0 shader recompiles, -80% SpotLight ALU!)
     this.sharedHeadlight = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.28, 0.55, 1.4);
@@ -1352,7 +1354,7 @@ export class VehicleSystem {
     let bestT = maxDist;
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
-      if (!v || v.id === ignoreVehicleId) continue;
+      if (!v || v.destroyed || v.id === ignoreVehicleId) continue;
       const b = VEHICLE_BOUNDS[v.type] || VEHICLE_BOUNDS.suv;
       // Fast coarse sphere reject (expanded for heli tail-boom rotor at z=+5.76)
       const dx = v.pos.x - origin.x;
@@ -1495,13 +1497,14 @@ export class VehicleSystem {
    * - Heli tail-rotor snap: blade shrink + anti-torque spinout + survivable autorotation descent
    * - Engine bay hit: 1.45x critical armor damage
    */
-  applyPartDamage(v, hit, rawDamage, audio = null) {
-    if (!v || !hit) return { part: 'hull', wheelIdx: -1, damage: rawDamage, blownNow: false, tailBrokenNow: false };
+  applyPartDamage(v, hit, rawDamage, audio = null, attackerId = 'local', onDestroyed = null) {
+    if (!v || v.destroyed || !hit) return { part: 'hull', wheelIdx: -1, damage: rawDamage, blownNow: false, tailBrokenNow: false, destroyedNow: false };
     const part = hit.part || 'hull';
     const wIdx = typeof hit.wheelIdx === 'number' ? hit.wheelIdx : -1;
     let damage = rawDamage;
     let blownNow = false;
     let tailBrokenNow = false;
+    let destroyedNow = false;
 
     if (part === 'tire' && v.domain === 'ground' && wIdx >= 0 && wIdx < 4) {
       damage = Math.max(4, Math.round(rawDamage * 0.36));
@@ -1547,9 +1550,113 @@ export class VehicleSystem {
       damage = Math.round(rawDamage * 1.45);
     }
 
-    v.hp = Math.max(60, v.hp - damage);
+    v.hp = Math.max(0, v.hp - damage);
     this.vehicleBulletHits++;
-    return { part, wheelIdx: wIdx, damage, blownNow, tailBrokenNow };
+    if (v.hp <= 0 && !v.destroyed) {
+      this.destroyVehicle(v, attackerId, audio, onDestroyed || this.onVehicleDestroyed);
+      destroyedNow = true;
+    }
+    return { part, wheelIdx: wIdx, damage, blownNow, tailBrokenNow, destroyedNow };
+  }
+
+  /**
+   * V7.6 载具完全摧毁 + 剧烈爆炸 + 20s 焦黑冒烟残骸 + 自动重生循环！
+   */
+  destroyVehicle(v, attackerId = 'local', audio = null, onDestroyed = null) {
+    if (!v || v.destroyed) return false;
+    v.hp = 0;
+    v.destroyed = true;
+    v.respawnTimer = 20.0;
+    v.wreckSmokeAcc = 0;
+    v.speed = 0;
+    v.vy = 0;
+    v.vel.set(0, 0, 0);
+    v.headlightsOn = false;
+    v.braking = false;
+    v.aiDriveInput = null;
+    v._settledFrames = 0;
+    this.vehiclesDestroyed++;
+
+    // Tilt chassis like a blown-out GTA5 wreck & char hull tint
+    v.pitch = 0.08;
+    v.roll = 0.16;
+    if (!v._charredSaved) {
+      v._charredSaved = [];
+      const wreckMat = new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.92, metalness: 0.28 });
+      v.group.traverse((ch) => {
+        if (ch.isMesh && ch.material) {
+          v._charredSaved.push({ mesh: ch, mat: ch.material });
+          ch.material = wreckMat;
+        }
+      });
+    }
+
+    const blastCenter = new THREE.Vector3(v.pos.x, v.pos.y + 1.25, v.pos.z);
+    this.vfx?.spawnExplosion?.(blastCenter, 2.2);
+    this.vfx?.spawnFuseSpark?.(blastCenter, 0xff8a2b, 16, 1.35);
+    audio?.playExplosion?.(4);
+    const cb = onDestroyed || this.onVehicleDestroyed;
+    cb?.({ vehicle: v, attackerId, center: blastCenter, radius: 7.5, maxDmg: 120 });
+    return true;
+  }
+
+  respawnVehicle(v) {
+    if (!v) return;
+    if (v._charredSaved) {
+      for (let i = 0; i < v._charredSaved.length; i++) {
+        v._charredSaved[i].mesh.material = v._charredSaved[i].mat;
+      }
+      v._charredSaved = null;
+    }
+    v.destroyed = false;
+    v.respawnTimer = 0;
+    v.hp = v.maxHp;
+    v.pos.copy(v.homePos);
+    v.yaw = v.homeYaw;
+    v.pitch = 0;
+    v.roll = 0;
+    v.speed = 0;
+    v.vy = 0;
+    v.vel.set(0, 0, 0);
+    v.blownTireCount = 0;
+    if (v.blownTires) {
+      for (let i = 0; i < 4; i++) {
+        v.blownTires[i] = false;
+        v.tireHp[i] = 45;
+        const wm = v.refs?.wheels?.[i];
+        if (wm) { wm.scale.set(1, 1, 1); wm.position.y = 0; }
+      }
+    }
+    if (v.type === 'heli') {
+      v.tailRotorHp = 65;
+      v.tailRotorBroken = false;
+      const trMesh = v.refs?.rotors?.[1];
+      if (trMesh) trMesh.scale.set(1, 1, 1);
+    }
+    v.seats.fill(null);
+    v.driverId = null;
+    v._settledFrames = 0;
+    v.group.position.copy(v.pos);
+    v.group.rotation.set(0, v.yaw, 0, 'YXZ');
+  }
+
+  applyExplosionDamage(center, radius, maxDmg, attackerId = 'local', audio = null, onDestroyed = null) {
+    if (!center || radius <= 0) return 0;
+    let hitCount = 0;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (!v || v.destroyed) continue;
+      const d = Math.hypot(v.pos.x - center.x, (v.pos.y + 1.0) - center.y, v.pos.z - center.z);
+      if (d > radius + 2.2) continue;
+      const falloff = Math.max(0.2, 1 - d / Math.max(0.5, radius + 2.2));
+      const dmg = Math.round(maxDmg * falloff);
+      v.hp = Math.max(0, v.hp - dmg);
+      hitCount++;
+      if (v.hp <= 0) {
+        this.destroyVehicle(v, attackerId, audio, onDestroyed || this.onVehicleDestroyed);
+      }
+    }
+    return hitCount;
   }
 
   /**
@@ -1679,6 +1786,10 @@ export class VehicleSystem {
       speed: 0,
       hp: spec.hp,
       maxHp: spec.hp,
+      destroyed: false,
+      respawnTimer: 0,
+      wreckSmokeAcc: 0,
+      _charredSaved: null,
       tireHp: [45, 45, 45, 45],
       blownTires: [false, false, false, false],
       blownTireCount: 0,
@@ -2055,8 +2166,11 @@ export class VehicleSystem {
       if (trMesh) trMesh.scale.set(1.0, broken ? 0.30 : 1.0, broken ? 0.48 : 1.0);
     }
     const hpPct = (m >> 5) & 127;
-    if (hpPct > 0) {
-      v.hp = Math.max(60, Math.min(v.maxHp, Math.round((hpPct / 100) * v.maxHp)));
+    if (hpPct === 0 && !v.destroyed) {
+      this.destroyVehicle(v, 'remote', null, null);
+    } else if (hpPct > 0) {
+      if (v.destroyed) this.respawnVehicle(v);
+      v.hp = Math.max(1, Math.min(v.maxHp, Math.round((hpPct / 100) * v.maxHp)));
     }
     v.headlightsOn = (m & 4096) !== 0;
     v.braking = (m & 8192) !== 0;
@@ -2089,6 +2203,7 @@ export class VehicleSystem {
   findNearest(worldPos, maxDist = 7.5) {
     let best = null, bestD = maxDist;
     for (const v of this.vehicles) {
+      if (v.destroyed) continue;
       const d = v.pos.distanceTo(worldPos);
       if (d < bestD) { bestD = d; best = v; }
     }
@@ -2120,7 +2235,7 @@ export class VehicleSystem {
     return v.headlightsOn;
   }
 
-  update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null, camera = null, onVehicleDrift = null) {
+  update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null, camera = null, onVehicleDrift = null, destructibles = null, onDestructibleExplosion = null) {
     const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
     let hasFrustum = false;
     if (camera?.projectionMatrix && camera?.matrixWorldInverse) {
@@ -2150,6 +2265,32 @@ export class VehicleSystem {
           }
           v.group.visible = vis;
         }
+      }
+      if (v.destroyed) {
+        v.respawnTimer = Math.max(0, (v.respawnTimer || 0) - dt);
+        if (v.group.visible && this.vfx?.smokeItems) {
+          v.wreckSmokeAcc = (v.wreckSmokeAcc || 0) + dt;
+          if (v.wreckSmokeAcc >= 0.45) {
+            v.wreckSmokeAcc = 0;
+            if (this.vfx.smokeItems.length >= 64) this.vfx.smokeItems.shift();
+            this.vfx.smokeItems.push({
+              x: v.pos.x + (Math.random() - 0.5) * 0.6,
+              y: v.pos.y + 1.05,
+              z: v.pos.z + (Math.random() - 0.5) * 0.6,
+              baseRadius: 0.95 + Math.random() * 0.45,
+              color: 0x262422,
+              life: 1.85,
+              maxLife: 1.85,
+              spin: (Math.random() - 0.5) * 1.1,
+              phase: Math.random() * 6.28,
+              isBlastSmoke: true,
+            });
+          }
+        }
+        v.group.position.copy(v.pos);
+        v.group.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ');
+        if (v.respawnTimer <= 0) this.respawnVehicle(v);
+        continue;
       }
       if (v.scrapeSparkCd > 0) v.scrapeSparkCd = Math.max(0, v.scrapeSparkCd - dt);
       if (v.repairCd > 0) v.repairCd = Math.max(0, v.repairCd - dt);
@@ -2295,7 +2436,20 @@ export class VehicleSystem {
         const nx = THREE.MathUtils.clamp(v.pos.x + stepX, -FULLMAP_LIMIT + 10, FULLMAP_LIMIT - 10);
         const nz = THREE.MathUtils.clamp(v.pos.z + stepZ, -FULLMAP_LIMIT + 10, FULLMAP_LIMIT - 10);
 
-        const canGo = (tx, tz) => !this.collider?.blocked(tx, v.pos.y + 0.22, tz, 1.85, 1.15) && !isInWaterXZ(tx, tz);
+        // V7.6 3-Sphere Longitudinal Hull Anti-Clip Collision (Front Nose + Center + Rear Trunk = ZERO wall penetration!)
+        const canGo = (tx, tz) => {
+          if (isInWaterXZ(tx, tz) || isInWaterXZ(tx + fx * 1.35, tz + fz * 1.35) || isInWaterXZ(tx - fx * 1.30, tz - fz * 1.30)) return false;
+          if (!this.collider) return true;
+          const yCheck = v.pos.y + 0.24;
+          return (
+            !this.collider.blocked(tx, yCheck, tz, 1.82, 0.94) &&
+            !this.collider.blocked(tx + fx * 1.34, yCheck, tz + fz * 1.34, 1.72, 0.92) &&
+            !this.collider.blocked(tx - fx * 1.30, yCheck, tz - fz * 1.30, 1.72, 0.92)
+          );
+        };
+        if (destructibles?.checkVehicleRamming) {
+          destructibles.checkVehicleRamming(v, onDestructibleExplosion);
+        }
         if (canGo(nx, nz)) {
           v.pos.x = nx;
           v.pos.z = nz;

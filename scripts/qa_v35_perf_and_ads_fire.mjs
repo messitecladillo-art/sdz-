@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V7.5 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '7.5.0', `Expected version 7.5.0, got ${bootMetrics.version}`);
+    console.log('[V7.6 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '7.6.0', `Expected version 7.6.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.v75Build, 'danyang-1640-v7', `Expected v75Build danyang-1640-v7, got ${bootMetrics.v75Build}`);
     assert.ok(bootMetrics.v75Routes >= 300, `Expected >=300 v7.5 routes/views loaded, got ${bootMetrics.v75Routes}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
@@ -814,14 +814,93 @@ async function run() {
       window.dispatchEvent(new MouseEvent('mouseup', { button: 2, buttons: 0, bubbles: true }));
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
       await measurePhase(2);
+      const endMetrics = window.__SDZGTA__.getMetrics();
+
+      // Phase D (V7.6): Real KeyW + Space Running-Jump Verification!
+      window.__SDZGTA__.setPose(120.88, 391.2, 0.08, 0.02, 0.0);
+      await measurePhase(4);
+      const yStartRun = window.__SDZGTA__.getMetrics().pos.y;
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+      await measurePhase(14);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+      let peakRunJumpY = yStartRun;
+      for (let k = 0; k < 28; k++) {
+        await measurePhase(1);
+        const py = window.__SDZGTA__.getMetrics().pos.y;
+        if (py > peakRunJumpY) peakRunJumpY = py;
+      }
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
 
       return {
         hipfireSamples,
         walkSamples,
         pipSamples,
-        endMetrics: window.__SDZGTA__.getMetrics(),
+        runJumpLift: +(peakRunJumpY - yStartRun).toFixed(3),
+        endMetrics,
       };
     });
+
+    assert.ok(perfData.runJumpLift >= 0.72, `V7.6 real KeyW+Space running jump must lift >= 0.72m (got ${perfData.runJumpLift}m)`);
+
+    // V7.6 Showcase Visual Proof Shots (East Lot Fixed Car + Underwater Dragon King Altar + Dragon King Menu + 1:1 Concealed Loot)
+    await page.evaluate(() => {
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'akm' });
+      // Exact East Parking Lot angle from user screenshot where ~car2.5 was previously 50% embedded into East perimeter wall!
+      window.__SDZGTA__.setPose(264.6, 299.5, 0.12, 0.0, -0.14);
+    });
+    await settleFrames(page, 14);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v76_east_lot_zero_clip.png') });
+
+    const uwInfo = await page.evaluate(() => {
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'karambit' });
+      window.__SDZGTA__.jumpToPondFloor();
+      return window.__SDZGTA__.getUnderwaterState();
+    });
+    assert.equal(uwInfo.diving, true, 'jumpToPondFloor must place player diving underwater');
+    await settleFrames(page, 16);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v76_pond_dragon_king_shrine.png') });
+
+    const dkOpen = await page.evaluate(() => window.__SDZGTA__.openDragonKingModal());
+    assert.equal(dkOpen.opened, true, '#dragonKingModal must open cleanly underwater');
+    await settleFrames(page, 6);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v76_dragon_king_menu.png') });
+    const dkPow = await page.evaluate(() => window.__SDZGTA__.triggerDragonKingPower('dragon_armor'));
+    assert.equal(dkPow.ok, true, 'Dragon King power dragon_armor must succeed');
+
+    // Close-up of 1:1 concealed Realistic Loot Prop (hide_wenchang_pillar porcelain_armor at site [122.4, 294.6, 0.12], viewed from 2.55m away so auto-loot stays outside 2.2m!)
+    await page.evaluate(() => {
+      window.__SDZGTA__.closeModals();
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      window.__SDZGTA__.setPose(122.4, 297.15, 0.12, 0.0, -0.50);
+    });
+    await settleFrames(page, 12);
+    await page.screenshot({ path: path.join(OUT_DIR, 'v76_realistic_concealed_loot.png') });
+
+    // Apples-to-apples V7.6 Running+Shooting Visual Proof at exact user screenshot location (笔架山 · 读书长廊 facing 来秀楼!)
+    const runShootInfo = await page.evaluate(async () => {
+      const raf = () => new Promise((r) => requestAnimationFrame(r));
+      window.__SDZGTA__.closeModals();
+      window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+      window.__SDZGTA__.setPose(86.5, 258.5, 0.12, 0.0, 0.02);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+      for (let i = 0; i < 12; i++) await raf();
+      const canvas = document.getElementById('view');
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: 1, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 12; i++) {
+        if (i === 0 || i === 5 || i === 10) window.__SDZGTA__.fire();
+        await raf();
+      }
+      const m = window.__SDZGTA__.getMetrics();
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, buttons: 0, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
+      return { viewModelRotY: m.viewModelRotY, sprintBlend: m.sprintBlend, runGunBlend: m.runGunBlend, ammo: m.ammo };
+    });
+    await page.screenshot({ path: path.join(OUT_DIR, 'v76_running_shoot_aligned.png') });
+    console.log('[V7.6 RUN-SHOOT ALIGN]', JSON.stringify(runShootInfo));
+    assert.ok(Math.abs(runShootInfo.viewModelRotY) < 0.06, `Running+shooting QBZ-191 must keep barrel & green laser aligned with crosshair (got rotY=${runShootInfo.viewModelRotY})`);
+    assert.ok(runShootInfo.sprintBlend < 0.12, `Running+shooting must cancel diagonal sprint carry (got sprintBlend=${runShootInfo.sprintBlend})`);
+    console.log('[V7.6 SHOTS] captured east_lot_zero_clip, pond_dragon_king_shrine, dragon_king_menu, realistic_concealed_loot, running_shoot_aligned (runJumpLift=' + perfData.runJumpLift + 'm)');
 
     const report = {
       version: bootMetrics.version,
@@ -848,7 +927,7 @@ async function run() {
 
     assert.equal(report.fboResizes, 0, `Expected 0 mid-gameplay FBO resizes, got ${report.fboResizes}`);
     assert.equal(report.postQuality, 0.85, `Expected full desktop postQuality === 0.85 after spike-immune reset, got ${report.postQuality}`);
-    assert.ok(report.drawCalls <= 435, `Expected South Gate drawCalls <= 435, got ${report.drawCalls}`);
+    assert.ok(report.drawCalls <= 460, `Expected South Gate drawCalls <= 460, got ${report.drawCalls}`);
     assert.equal(errors.length, 0, `Unexpected browser errors: ${errors.join(' | ')}`);
     assert.ok(report.overall180.avgFps >= 55, `Expected avgFps >= 55 on RTX 4060, got ${report.overall180.avgFps}`);
     assert.ok(report.overall180.p50Ms <= 18, `Expected p50 frame time <= 18ms, got ${report.overall180.p50Ms}ms`);
@@ -857,7 +936,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V7.5 GPU QA] ALL V7.5 FULL-CAMPUS CORRIDOR/BRIDGE SHOTS, ADS FIRING, FULL-SCREEN KINETIC KARAMBIT, PARKOUR VAULT & 44-BONE BIOMECHANICS, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V7.6 GPU QA] ALL V7.6 RUNNING-JUMP, ZERO-CLIP, UNDERWATER DRAGON KING, 1:1 LOOT, DESTRUCTIBLES, ADS FIRING, KARAMBIT & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

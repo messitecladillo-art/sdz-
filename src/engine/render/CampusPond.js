@@ -28,6 +28,7 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
   surface.castShadow = false;
   mat.metalness = 0.02;
   mat.roughness = 0.26;
+  mat.side = THREE.DoubleSide;
 
   const visible = { value: 0 };
   const ripples = [
@@ -104,7 +105,13 @@ export function makeCampusPond(root, clockUniform, isMobile = false) {
        float fr=pow(1.-clamp(normalize(cameraPosition-vWave).y,0.,1.),3.);
        float blend=(.23+.56*fr)*uBlend;
        vec3 jade=outgoingLight*vec3(.76,.96,.86)+vec3(.008,.019,.014);
-       outgoingLight=mix(jade,reflection*vec3(.88,.98,.92),blend)+vec3(.006,.009,.007)*(slope.x+slope.y)*fade+vec3(0.45,0.52,0.50)*min(0.6,wakeFoam);
+       if(!gl_FrontFacing){
+         float snell=smoothstep(0.18,0.88,abs(normalize(cameraPosition-vWave).y));
+         vec3 underTint=mix(vec3(0.05,0.24,0.22),vec3(0.42,0.72,0.68),snell);
+         outgoingLight=underTint+vec3(0.03,0.06,0.05)*(slope.x+slope.y)+vec3(0.28,0.42,0.40)*min(0.45,wakeFoam);
+       }else{
+         outgoingLight=mix(jade,reflection*vec3(.88,.98,.92),blend)+vec3(.006,.009,.007)*(slope.x+slope.y)*fade+vec3(0.45,0.52,0.50)*min(0.6,wakeFoam);
+       }
        #include <opaque_fragment>`
     );
   };

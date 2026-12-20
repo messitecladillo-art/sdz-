@@ -188,6 +188,9 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
   const farGeos = [];
   const propPools = [];
   const nearOrigins = new Map();
+  const staticCarRegistry = []; // unique static ~car* placements grouped across multi-part meshes
+  const staticCarKeyMap = new Map();
+  let forcePropRefresh = false;
 
   const pos = new THREE.Vector3();
   const lastPos = new THREE.Vector3(1e5, 1e5, 1e5);
@@ -254,18 +257,41 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
       detachList.push(o);
     } else if (o.isInstancedMesh && /^~(hedge|car)/i.test(o.name || '')) {
       const pKey = `${o.name}|${o.geometry.uuid}|${mat.uuid}`;
+      const isCar = /^~car/i.test(o.name || '');
       let pg = propGroups.get(pKey);
       if (!pg) {
-        pg = { name: o.name, geo: o.geometry, mat, isHedge: /^~hedge/i.test(o.name), items: [] };
+        pg = { name: o.name, geo: o.geometry, mat, isHedge: /^~hedge/i.test(o.name), isCar, items: [] };
         propGroups.set(pKey, pg);
       }
+      const _decP = new THREE.Vector3();
+      const _decQ = new THREE.Quaternion();
+      const _decS = new THREE.Vector3();
+      const _decE = new THREE.Euler(0, 0, 0, 'YXZ');
       for (let k = 0; k < o.count; k++) {
         const matrix = new THREE.Matrix4();
         o.getMatrixAt(k, matrix);
-        pg.items.push({
-          matrix,
-          origin: new THREE.Vector3().setFromMatrixPosition(matrix),
-        });
+        const origin = new THREE.Vector3().setFromMatrixPosition(matrix);
+        const item = { matrix, origin, destroyed: false };
+        pg.items.push(item);
+        if (isCar) {
+          const cKey = `${Math.round(origin.x * 2)}_${Math.round(origin.z * 2)}`;
+          let rec = staticCarKeyMap.get(cKey);
+          if (!rec) {
+            matrix.decompose(_decP, _decQ, _decS);
+            _decE.setFromQuaternion(_decQ, 'YXZ');
+            rec = {
+              carIdx: staticCarRegistry.length,
+              name: o.name,
+              origin: origin.clone(),
+              yaw: _decE.y,
+              destroyed: false,
+              parts: [],
+            };
+            staticCarKeyMap.set(cKey, rec);
+            staticCarRegistry.push(rec);
+          }
+          rec.parts.push(item);
+        }
       }
       detachList.push(o);
     } else if (!o.isInstancedMesh && !contactApplied.has(mat) && mat.roughness > 0.35 && !mat.emissive.getHex()) {
@@ -366,7 +392,8 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
     const cap = !isAerial ? Math.min(maxNearTrees, capacity, 10) : 0;
     const moved = pos.distanceToSquared(lastPos) >= 36; // 6m
     const turned = Boolean(cam.quaternion && (!hasLastQuat || lastQuat.angleTo(cam.quaternion) >= 0.22));
-    if (activeLimit === cap && !moved && !turned) return;
+    if (!forcePropRefresh && activeLimit === cap && !moved && !turned) return;
+    forcePropRefresh = false;
     lastPos.copy(pos);
     if (cam.quaternion) {
       lastQuat.copy(cam.quaternion);
@@ -470,6 +497,7 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
       pts.length = 0;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        if (it.destroyed) continue;
         const dx = it.origin.x - pos.x;
         const dz = it.origin.z - pos.z;
         const d2 = dx * dx + dz * dz;
@@ -520,9 +548,32 @@ export function attachCampusNature(model, assets, clockUniform, maxNearTrees = 6
     };
   }
 
+  function getStaticCarEntries() {
+    return staticCarRegistry.map((r) => ({
+      carIdx: r.carIdx,
+      name: r.name,
+      origin: r.origin.clone(),
+      yaw: r.yaw,
+      destroyed: r.destroyed,
+    }));
+  }
+
+  function setStaticCarDestroyed(carIdx) {
+    const rec = staticCarRegistry[carIdx];
+    if (!rec || rec.destroyed) return false;
+    rec.destroyed = true;
+    for (let i = 0; i < rec.parts.length; i++) {
+      rec.parts[i].destroyed = true;
+    }
+    forcePropRefresh = true;
+    return true;
+  }
+
   return {
     update,
     beginPrewarm,
+    getStaticCarEntries,
+    setStaticCarDestroyed,
     dispose() {
       for (const mesh of near.values()) {
         mesh.removeFromParent();

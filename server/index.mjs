@@ -10,6 +10,7 @@ const IMAGES_DIR = path.join(ROOT, 'images');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const AOI_RADIUS_SQ = 240 * 240;
+const WS_BACKPRESSURE_LIMIT = 65536;
 const MAX_GZIP_CACHE_BYTES = 165 * 1024 * 1024;
 const VALID_TEAMS = new Set(['alpha', 'bravo', 'ffa']);
 
@@ -83,6 +84,15 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
   // roomId -> { members: Map(clientId -> entry), seq, tickCount, openedLoot: Set, vehicleDrivers: Map }
   const rooms = new Map();
   let clientSeq = 1;
+  const netTelemetry = {
+    lastTickMs: 0,
+    maxTickMs: 0,
+    avgTickMs: 0,
+    ticks: 0,
+    backpressureDrops: 0,
+    bytesBroadcast: 0,
+    packetsBroadcast: 0,
+  };
 
   function getRoom(roomId) {
     const id = String(roomId || 'sdz-main').slice(0, 32);
@@ -119,13 +129,19 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     }
   }
 
-  // V3.6 20Hz Batched Snapshot Tick + 240m Spatial AOI (2Hz full-map radar beyond 240m)
-  // Cuts 64-player room WS syscalls by 63x & eliminates O(N^2) redundant JSON.stringify!
+  // V7.6 20Hz Adaptive-AOI Batched Snapshot Tick + WS Backpressure Guard (smooth up to 128 concurrent players!)
   function tickRooms() {
+    const t0 = performance.now();
     for (const room of rooms.values()) {
-      if (room.members.size < 2) continue;
+      const memberCount = room.members.size;
+      if (memberCount < 2) continue;
       room.tickCount++;
+      const isMidTick = memberCount <= 36 || (room.tickCount & 1) === 0;
       const isRadarTick = (room.tickCount % 10) === 0;
+      const aoiR = memberCount <= 36 ? 240 : memberCount <= 72 ? 175 : 135;
+      const aoiSq = aoiR * aoiR;
+      const closeSq = 48 * 48; // 20Hz close combat; 48m..aoiR = 10Hz mid (>36p); >aoiR = 2Hz radar
+      const maxBatchPerTick = memberCount > 48 ? 36 : 96;
 
       // Pre-serialize every moved player ONCE per tick
       let anyMoved = false;
@@ -148,37 +164,59 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           m.cachedRaw = JSON.stringify(out);
         }
       }
-      if (!anyMoved && !isRadarTick) continue;
+      if (anyMoved && !isMidTick) room.pendingMidFlush = true;
+      if (!anyMoved && !isRadarTick && !(isMidTick && room.pendingMidFlush)) continue;
+      if (isMidTick) room.pendingMidFlush = false;
 
       const curSeq = room.seq;
       for (const viewer of room.members.values()) {
         if (viewer.ws.readyState !== 1) continue;
+        if ((viewer.ws.bufferedAmount || 0) > WS_BACKPRESSURE_LIMIT) {
+          netTelemetry.backpressureDrops++;
+          continue;
+        }
         const vx = viewer.state.x;
         const vz = viewer.state.z;
         const list = [];
+        let cappedMid = false;
 
         for (const peer of room.members.values()) {
           if (peer === viewer || !peer.cachedRaw || peer.seq === 0) continue;
           const dx = peer.state.x - vx;
           const dz = peer.state.z - vz;
-          const inAoi = dx * dx + dz * dz <= AOI_RADIUS_SQ;
-          if (inAoi) {
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= closeSq) {
             if (peer.seq > viewer.lastNearSeq) list.push(peer.cachedRaw);
+          } else if (list.length >= maxBatchPerTick) {
+            cappedMid = true;
+          } else if (d2 <= aoiSq) {
+            if (isMidTick && peer.seq > (viewer.lastMidSeq || 0)) list.push(peer.cachedRaw);
           } else if (isRadarTick && peer.seq > viewer.lastFarSeq) {
             list.push(peer.cachedRaw);
           }
         }
 
         viewer.lastNearSeq = curSeq;
-        if (isRadarTick) viewer.lastFarSeq = curSeq;
+        if (isMidTick && !cappedMid) viewer.lastMidSeq = curSeq;
+        if (isRadarTick && !cappedMid) viewer.lastFarSeq = curSeq;
 
         if (list.length === 1) {
           viewer.ws.send(list[0]);
+          netTelemetry.bytesBroadcast += list[0].length;
+          netTelemetry.packetsBroadcast++;
         } else if (list.length > 1) {
-          viewer.ws.send(`{"t":"b","list":[${list.join(',')}]}`);
+          const payload = `{"t":"b","list":[${list.join(',')}]}`;
+          viewer.ws.send(payload);
+          netTelemetry.bytesBroadcast += payload.length;
+          netTelemetry.packetsBroadcast++;
         }
       }
     }
+    const elapsed = performance.now() - t0;
+    netTelemetry.lastTickMs = +elapsed.toFixed(3);
+    if (elapsed > netTelemetry.maxTickMs) netTelemetry.maxTickMs = +elapsed.toFixed(3);
+    netTelemetry.ticks++;
+    netTelemetry.avgTickMs = +(netTelemetry.avgTickMs * 0.92 + elapsed * 0.08).toFixed(3);
   }
 
   // 25s Server Heartbeat Reaper (evicts silently disconnected mobile/website tabs!)
@@ -217,10 +255,34 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '7.5.0',
+        version: '7.6.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
+      }));
+      return;
+    }
+    if (url.startsWith('/api/netstats')) {
+      let totalPlayers = 0;
+      const roomSummary = [];
+      for (const [id, r] of rooms) {
+        totalPlayers += r.members.size;
+        const aoiR = r.members.size <= 36 ? 240 : r.members.size <= 72 ? 175 : 135;
+        roomSummary.push({ id, players: r.members.size, aoiRadiusM: aoiR });
+      }
+      const mem = process.memoryUsage();
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(JSON.stringify({
+        ok: true,
+        version: '7.6.0',
+        players: totalPlayers,
+        rooms: roomSummary,
+        telemetry: netTelemetry,
+        rssMB: +(mem.rss / 1048576).toFixed(1),
+        heapUsedMB: +(mem.heapUsed / 1048576).toFixed(1),
       }));
       return;
     }
@@ -240,7 +302,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify({ ok: true, version: '7.5.0', rooms: list }));
+      res.end(JSON.stringify({ ok: true, version: '7.6.0', rooms: list }));
       return;
     }
 
@@ -554,7 +616,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index.mjs')) {
   const app = createSdzgtaServer();
   app.listen().then(({ port }) => {
-    console.log(`[SDZGTA V5.0] High-Concurrency Website & Multiplayer Server running at http://localhost:${port}`);
-    console.log(`[SDZGTA V5.0] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
+    console.log(`[SDZGTA V7.6] High-Concurrency Website & Multiplayer Server running at http://localhost:${port}`);
+    console.log(`[SDZGTA V7.6] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
   });
 }

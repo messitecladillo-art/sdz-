@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 38,
+  "passed": 41,
   "checks": [
     {
       "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=418479, floors=106133, outerBldgs=101)",
@@ -35,7 +35,7 @@
       "ok": true
     },
     {
-      "name": "Delta Force Hazard (烽火地带搜打撤): 24 loot crates, safe-box value & 10s green-smoke extraction",
+      "name": "Delta Force Hazard (烽火地带搜打撤): 28 concealed 1:1 loot props, safe-box value & 10s green-smoke extraction",
       "ok": true
     },
     {
@@ -121,7 +121,7 @@
     {
       "name": "V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync",
       "ok": true,
-      "ms": 87.9
+      "ms": 43.5
     },
     {
       "name": "V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur",
@@ -130,7 +130,7 @@
     {
       "name": "V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album",
       "ok": true,
-      "ms": 266.7
+      "ms": 253.8
     },
     {
       "name": "V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish",
@@ -139,28 +139,40 @@
     {
       "name": "V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier",
       "ok": true,
-      "ms": 41.7
+      "ms": 22.4
     },
     {
       "name": "V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8",
       "ok": true,
-      "ms": 31
+      "ms": 65.6
     },
     {
       "name": "V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger",
       "ok": true,
-      "ms": 152
+      "ms": 44.1
     },
     {
       "name": "V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash)",
       "ok": true,
-      "ms": 22.3
+      "ms": 15.7
     },
     {
       "name": "V7.5 upstream alignment (danyang-1640-v7, 6 sectors <45MB, 10 reviewPoints + 11 climbViews + 7 multi-floor tours walked 2090 steps)",
       "ok": true,
-      "ms": 60.7
+      "ms": 32
+    },
+    {
+      "name": "V7.6 running jump (60/144/240Hz) + 2-phase anti-clip/anti-flash vault + 0/92 static car clip + 3-sphere vehicle hull",
+      "ok": true
+    },
+    {
+      "name": "V7.6 3-state water diving (-4.35m pond) + UnderwaterDragonShrine + #dragonKingModal + 28 concealed 1:1 realistic loot props",
+      "ok": true
+    },
+    {
+      "name": "V7.6 incandescent HDR tracers + destructible vehicles/drums/barricades/static cars + 128p server/client net opts",
+      "ok": true
     }
   ],
-  "elapsedSec": 4.32
+  "elapsedSec": 2.89
 }

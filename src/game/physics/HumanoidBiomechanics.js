@@ -384,17 +384,18 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     const baseX = isPistol ? -0.030 : isKnife ? -0.110 : isGrenade ? -0.060 : -0.095;
     const baseY = isPistol ? 0.145 : isKnife ? 0.090 : isGrenade ? 0.130 : 0.130;
     const baseRotY = isPistol ? (Math.PI + 0.18) : isKnife ? (Math.PI + 0.32) : (Math.PI + 0.42);
+    const sc = (!isKnife && !isGrenade && !isPistol) ? THREE.MathUtils.clamp(extra?.sprintCarry || 0, 0, 1) : 0;
     const kSlash = (isKnife && fireKick > 0.02) ? Math.sin(Math.min(1, fireKick) * Math.PI) : 0;
     const kSide = avatar._knifeSlashSide || 1;
     wm.position.set(
-      baseX - (isKnife ? 0 : fireKick * 0.012) + tuck * 0.035 - vaultBlend * 0.035,
-      baseY + tuck * 0.055 + vaultBlend * 0.042 + kSlash * 0.055,
-      baseZ - (isKnife ? -kSlash * 0.14 : fireKick * 0.036) - tuck * 0.13 - vaultBlend * 0.04
+      baseX - (isKnife ? 0 : fireKick * 0.012) + tuck * 0.035 - vaultBlend * 0.035 + sc * 0.036,
+      baseY + tuck * 0.055 + vaultBlend * 0.042 + kSlash * 0.055 - sc * 0.030,
+      baseZ - (isKnife ? -kSlash * 0.14 : fireKick * 0.036) - tuck * 0.13 - vaultBlend * 0.04 - sc * 0.042
     );
     wm.rotation.set(
-      (isKnife ? -kSlash * 0.36 : fireKick * 0.08) + tuck * 0.62 + vaultBlend * 0.22,
-      baseRotY + kSide * kSlash * 0.85 - tuck * 0.28 - vaultBlend * 0.25,
-      tuck * 0.22 - vaultBlend * 0.18 - kSide * kSlash * 0.38
+      (isKnife ? -kSlash * 0.36 : fireKick * 0.08) + tuck * 0.62 + vaultBlend * 0.22 + sc * 0.20,
+      baseRotY + kSide * kSlash * 0.85 - tuck * 0.28 - vaultBlend * 0.25 + sc * 0.34,
+      tuck * 0.22 - vaultBlend * 0.18 - kSide * kSlash * 0.38 - sc * 0.18
     );
   }
 

@@ -65,12 +65,79 @@ function createBulletDecalTexture() {
   return tex;
 }
 
+function createIncandescentTracerGeometry() {
+  // Crossed 3-plane tapered ribbon along Z in [-0.5, +0.5] (+0.5 = white-hot bullet head, -0.5 = soft vanishing tail!)
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const halfW = 0.011; // razor-thin 22mm halo width, core shader narrows to ~4mm incandescent filament!
+  const angles = [0, Math.PI / 3, (2 * Math.PI) / 3];
+  for (let a = 0; a < angles.length; a++) {
+    const ca = Math.cos(angles[a]) * halfW;
+    const sa = Math.sin(angles[a]) * halfW;
+    const base = a * 4;
+    // Tail (z = -0.5, u = 0) to Head (z = +0.5, u = 1), slightly tapered at tail
+    positions.push(
+      -ca * 0.55, -sa * 0.55, -0.5,
+       ca * 0.55,  sa * 0.55, -0.5,
+       ca * 1.00,  sa * 1.00,  0.5,
+      -ca * 1.00, -sa * 1.00,  0.5
+    );
+    uvs.push(0, 0, 0, 1, 1, 1, 1, 0);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+function createIncandescentTracerMaterial() {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+  });
+  mat.customProgramCacheKey = () => 'sdzgta-incandescent-tracer-v76';
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec2 vTracerUv;\n' + shader.vertexShader.replace(
+      '#include <uv_vertex>',
+      '#include <uv_vertex>\nvTracerUv = uv;'
+    );
+    shader.fragmentShader = 'varying vec2 vTracerUv;\n' + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `
+      float along = clamp(vTracerUv.x, 0.0, 1.0);
+      float across = abs(vTracerUv.y * 2.0 - 1.0);
+      // Soft Gaussian filament cross-section + bright pinpoint head tapering to incandescent vapor tail
+      float radialCore = exp(-across * across * 16.0);
+      float radialHalo = exp(-across * across * 3.8);
+      float headPeak = smoothstep(0.0, 0.92, along) * smoothstep(1.0, 0.93, along);
+      float tailFade = pow(along, 1.65) * smoothstep(1.0, 0.95, along);
+      vec3 baseCol = gl_FragColor.rgb;
+      vec3 whiteHot = vec3(2.35, 2.22, 1.96);
+      vec3 glowCol = mix(baseCol * 1.35, whiteHot, clamp(radialCore * (0.45 + 0.55 * headPeak), 0.0, 1.0));
+      float alpha = clamp((radialCore * 0.95 + radialHalo * 0.42) * tailFade, 0.0, 1.0);
+      if (alpha < 0.01) discard;
+      gl_FragColor = vec4(glowCol * alpha, alpha);
+      #include <dithering_fragment>
+      `
+    );
+  };
+  return mat;
+}
+
 /**
- * SDZGTA V3.1 全特效单 Draw-Call 环形实例池（零运行时 GC 分配，战斗激战高帧零掉帧）：
- * - 曳光弹道束 (128)
+ * SDZGTA V7.6 全特效单 Draw-Call 环形实例池（零运行时 GC 分配，战斗激战高帧零掉帧）：
+ * - 非塑料高动态炽热锥化曳光弹道束 (128，三面交叉柔边白热核心+镁锶余晖，单 DC)
  * - 命中电弧/石屑/水花/爆炸火花粒子 (288)
  * - 物理黄铜/12ga 霰弹壳地面真实碰撞弹跳实例池 (96，触地联动材质金属叮当声！)
- * - 世界空间墙面/立柱/地面弹孔贴花环形池 (128，单 Draw Call 留存实战弹痕！)
+ * - 世界空间墙面/立柱/地面弹孔贴花环形池 (192，单 Draw Call 留存实战弹痕！)
  * - 零血腥合规「体素数字解构」发光方块群 (320)
  * - 写实梦核「散落发光考卷纸页 / 金色时钟碎片」粒子群 (160)
  * - 体积战术烟雾云球（白灰烟雾弹 & 三角洲绿烟撤离信号）(64)
@@ -79,11 +146,12 @@ export class VFXPool {
   constructor(scene) {
     this.scene = scene;
 
-    // 1. Tracers
-    const tracerGeo = new THREE.BoxGeometry(0.032, 0.032, 1.0);
-    const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    // 1. V7.6 Photorealistic HDR Incandescent Tapered Tracers (ZERO opaque plastic rods!)
+    const tracerGeo = createIncandescentTracerGeometry();
+    const tracerMat = createIncandescentTracerMaterial();
     this.tracers = new THREE.InstancedMesh(tracerGeo, tracerMat, 128);
     this.tracers.frustumCulled = false;
+    this.tracers.renderOrder = 4;
     this.tracers.count = 0;
     this.tracerItems = [];
     scene.add(this.tracers);
@@ -374,14 +442,30 @@ export class VFXPool {
     }
   }
 
-  spawnTracer(from, to, colorHex = 0xffe49e) {
+  spawnTracer(from, to, colorHex = 0xffcf78, opts = null) {
     if (this.tracerItems.length >= 128) this.tracerItems.shift();
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const segLen = Math.hypot(dx, dy, dz);
+    if (segLen < 0.08) return;
+    const widthScale = opts?.widthScale ?? 1.0;
+    const life = opts?.life ?? 0.042;
+    const maxLen = opts?.maxLen ?? 4.2;
+    // Keep live bullet streak physically short & moving at the leading head (never a frozen 15m laser beam!)
+    const useLen = Math.min(segLen, maxLen);
+    const invL = 1 / segLen;
+    const ax = to.x - dx * invL * useLen;
+    const ay = to.y - dy * invL * useLen;
+    const az = to.z - dz * invL * useLen;
     this.tracerItems.push({
-      ax: from.x, ay: from.y, az: from.z,
+      ax, ay, az,
       bx: to.x, by: to.y, bz: to.z,
       color: colorHex,
-      life: 0.09,
-      maxLife: 0.09,
+      widthScale,
+      brightness: opts?.brightness ?? 1.0,
+      life,
+      maxLife: life,
     });
   }
 
@@ -829,22 +913,30 @@ export class VFXPool {
       }
     }
 
-    // 1. Tracers
+    // 1. V7.6 Photorealistic Moving Incandescent Tracers (tapered HDR filament, zero frozen plastic rods!)
     let tc = 0;
     for (let i = this.tracerItems.length - 1; i >= 0; i--) {
       const t = this.tracerItems[i];
       t.life -= dt;
       if (t.life <= 0) { this.tracerItems.splice(i, 1); continue; }
       _dir.set(t.bx - t.ax, t.by - t.ay, t.bz - t.az);
-      const len = Math.max(0.2, Math.min(18, _dir.length()));
-      _dir.normalize();
-      _pos.set((t.ax + t.bx) * 0.5, (t.ay + t.by) * 0.5, (t.az + t.bz) * 0.5);
+      const fullLen = _dir.length();
+      if (fullLen < 0.04) { this.tracerItems.splice(i, 1); continue; }
+      _dir.multiplyScalar(1 / fullLen);
+      const fade = Math.max(0, t.life / t.maxLife);
+      // As the brief pyrotechnic afterglow decays, tail shrinks forward toward the bullet head!
+      const visLen = Math.max(0.18, fullLen * (0.45 + 0.55 * fade));
+      const cx = t.bx - _dir.x * (visLen * 0.5);
+      const cy = t.by - _dir.y * (visLen * 0.5);
+      const cz = t.bz - _dir.z * (visLen * 0.5);
+      _pos.set(cx, cy, cz);
       _quat.setFromUnitVectors(_zAxis, _dir);
-      const fade = t.life / t.maxLife;
-      _scale.set(fade, fade, len);
+      const ws = (t.widthScale || 1.0) * (0.55 + 0.45 * fade);
+      _scale.set(ws, ws, visLen);
       _m4.compose(_pos, _quat, _scale);
       this.tracers.setMatrixAt(tc, _m4);
-      this.tracers.setColorAt(tc, _col.setHex(t.color));
+      _col.setHex(t.color).multiplyScalar(fade * (t.brightness || 1.0));
+      this.tracers.setColorAt(tc, _col);
       tc++;
     }
     this.tracers.count = tc;

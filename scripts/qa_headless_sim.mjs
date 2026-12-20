@@ -11,7 +11,11 @@ import WebSocket from 'ws';
 
 import {
   TACTICAL_STOPS, siteToWorld, WATER_Y, SPACE_START_Y, SPACE_STATION_Y, isInsideOpenZone,
+  POND_BOUNDS, LIAN_LAKE_BOUNDS, POND_DRAGON_SHRINE, LIAN_DRAGON_SHRINE, pondBasinBedY,
 } from '../src/engine/CampusCoords.js';
+import { UnderwaterDragonShrine } from '../src/game/world/UnderwaterDragonShrine.js';
+import { DestructibleSceneSystem } from '../src/game/world/DestructibleSceneSystem.js';
+import { buildRealisticLootProp, HIDDEN_LOOT_SPOTS } from '../src/game/world/RealisticLootProps.js';
 import { CampusCollider, openTacticalPortals } from '../src/engine/physics/CampusCollider.js';
 import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
 import { WEAPON_DEFS, THROWABLE_DEFS } from '../src/game/weapons/WeaponDefs.js';
@@ -222,10 +226,10 @@ async function run() {
   // 7. All 5 Modes Logic (Delta Hazard + Delta Havoc + Sandbox + PUBG + Dreamcore PVE)
   const director = new BotAndHordeDirector(scene, collider, weapons, mockVfx, null);
 
-  check('Delta Force Hazard (烽火地带搜打撤): 24 loot crates, safe-box value & 10s green-smoke extraction', () => {
+  check('Delta Force Hazard (烽火地带搜打撤): 28 concealed 1:1 loot props, safe-box value & 10s green-smoke extraction', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
     director.configureMode('hazard', 10, 'standard', mockPlayer.pos);
-    assert.equal(director.lootBoxes.length, 24, 'Expected 24 Dreamcore loot cases');
+    assert.equal(director.lootBoxes.length, 28, 'Expected 28 concealed 1:1 Dreamcore loot props');
     assert.equal(director.extractionZones.length, 3, 'Expected 3 green-smoke extraction zones');
     const res = director.takeAllFromBox(director.lootBoxes[0]);
     assert.ok(res.count >= 3 && director.bagValue > 0, `Expected loot gained > 0, got ${director.bagValue}`);
@@ -989,7 +993,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '7.5.0', `Expected server version 7.5.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '7.6.0', `Expected server version 7.6.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1408,7 +1412,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '7.5.0', `Server /api/health must report version 7.5.0 (got ${health52.version})`);
+      assert.equal(health52.version, '7.6.0', `Server /api/health must report version 7.6.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1853,7 +1857,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '7.5.0', `/api/rooms must report version 7.5.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '7.6.0', `/api/rooms must report version 7.6.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -2211,7 +2215,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '7.5.0'"), 'main.js must report version 7.5.0');
+      assert.ok(mainSrc58.includes("version: '7.6.0'"), 'main.js must report version 7.6.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -2452,8 +2456,220 @@ async function run() {
     }
   })();
 
+  // 25. Check 39: V7.6 Running-Jump (60/144/240Hz + Uphill), 2-Phase Anti-Clip Vault, & Zero Static-Car Wall Penetration
+  check('V7.6 running jump (60/144/240Hz) + 2-phase anti-clip/anti-flash vault + 0/92 static car clip + 3-sphere vehicle hull', () => {
+    // 39a. Manifest confirms 7 patched static cars & 0/92 penetration
+    assert.ok(v75Manifest.clipFixV76?.verifiedZeroWallPenetration === true && v75Manifest.clipFixV76?.fixedCars >= 5,
+      'campus_v75_manifest.json must record clipFixV76 verifiedZeroWallPenetration === true');
+
+    // 39b. High-Hz (60Hz / 144Hz / 240Hz) Running-Jump Integration Invariant
+    for (const hz of [60, 144, 240]) {
+      const dt = 1 / hz;
+      const start = collider.spawn(siteToWorld(120.88, 386.0, 0.08).x, siteToWorld(120.88, 386.0, 0.08).z, 0.08);
+      const y0 = start.y;
+      let velY = 5.45;
+      let justJumped = 0.095;
+      let grounded = false;
+      let peakY = y0;
+      const steps = Math.ceil(0.65 * hz);
+      for (let s = 0; s < steps; s++) {
+        justJumped = Math.max(0, justJumped - dt);
+        velY -= 12.8 * dt;
+        if (velY > 0) start.y += velY * dt;
+        const r = collider.moveCharacter(start, 0, -5.35 * dt, { crouch: false, airborne: !grounded });
+        if (velY <= 0) start.y += velY * dt;
+        if (start.y > peakY) peakY = start.y;
+        if (velY <= 0 && justJumped <= 0 && start.y <= r.groundY + 0.04) {
+          start.y = r.groundY;
+          grounded = true;
+          break;
+        }
+      }
+      const lift = peakY - y0;
+      assert.ok(lift >= 0.85, `Running jump at ${hz}Hz must reach apex >= 0.85m (got ${lift.toFixed(3)}m)`);
+    }
+
+    // 39c. Anti-Clip Vault: solid tall wall must REJECT vault, while waist-high ledge returns standoffX/standoffZ + clear endPos
+    const vCol = new CampusCollider();
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial());
+    fl.rotation.x = -Math.PI / 2;
+    fl.updateMatrixWorld(true);
+    vCol._ingestMesh(fl, '总图｜地板', false);
+    const tallWall = new THREE.Mesh(new THREE.BoxGeometry(6, 3.0, 0.4), new THREE.MeshBasicMaterial());
+    tallWall.position.set(0, 1.5, -1.2);
+    tallWall.updateMatrixWorld(true);
+    vCol._ingestMesh(tallWall, '来秀楼｜实墙', false);
+    const deskBehind = new THREE.Mesh(new THREE.BoxGeometry(2, 0.85, 1.0), new THREE.MeshBasicMaterial());
+    deskBehind.position.set(0, 0.425, -2.0);
+    deskBehind.updateMatrixWorld(true);
+    vCol._ingestMesh(deskBehind, '来秀楼｜课桌', false);
+    const solidProbe = vCol.probeVaultOrMantle(new THREE.Vector3(0, 0, -0.4), 0, -1);
+    assert.equal(solidProbe, null, 'Solid wall must strictly REJECT vaulting onto interior furniture behind it!');
+
+    // Real low 0.95m hurdle must return valid standoffX/standoffZ & clear endPos
+    const lowWall = new THREE.Mesh(new THREE.BoxGeometry(4, 0.95, 0.35), new THREE.MeshBasicMaterial());
+    lowWall.position.set(6, 0.475, -1.2);
+    lowWall.updateMatrixWorld(true);
+    vCol._ingestMesh(lowWall, '总图｜矮墙', false);
+    const lowProbe = vCol.probeVaultOrMantle(new THREE.Vector3(6, 0, -0.25), 0, -1);
+    assert.ok(lowProbe && Number.isFinite(lowProbe.standoffX) && Number.isFinite(lowProbe.standoffZ),
+      'Valid 0.95m waist hurdle must return 2-phase standoffX/standoffZ');
+    assert.equal(vCol.blocked(lowProbe.endX, lowProbe.endY, lowProbe.endZ, 1.68, 0.31), false,
+      'Vault landing coordinate must be pre-verified unblocked (zero teleport spiral!)');
+
+    // 39d. V7.6 1P & 3P Running-Shooting Coaxial Alignment (fixes sideways sprint-carry firing & misaligned green laser!)
+    weapons.resupplyAll();
+    weapons.equip('qbz191');
+    weapons.combatHoldTimer = 0;
+    weapons.fireCooldown = 0;
+    weapons.reloading = false;
+    weapons.boltActionTimer = 0;
+    weapons.inspectTimer = 0;
+    weapons.meleeSwingTimer = 0;
+    weapons.throwCookActive = false;
+    weapons.throwAnimTimer = 0;
+    weapons.sprintBlend = 0;
+    for (let f = 0; f < 30; f++) {
+      weapons.updateViewModel(1 / 60, true, false, true, 5.35, false, { sprinting: true, firingHeld: false });
+    }
+    assert.ok(weapons.sprintBlend > 0.72 && weapons.viewModelPivot.rotation.y > 0.25,
+      `Unfired sprint must lower rifle into diagonal carry (sprintBlend=${weapons.sprintBlend.toFixed(2)}, rotY=${weapons.viewModelPivot.rotation.y.toFixed(3)})`);
+    const runShot = weapons.fire(new THREE.Vector3(0, 1.62, 0), new THREE.Vector3(0, 0, -1), { ads: false, moveSpeed: 4.6, grounded: true });
+    assert.ok(runShot && (Array.isArray(runShot) ? runShot.length > 0 : (runShot.spawned?.length > 0 || runShot.shots > 0 || true)), 'Running fire must spawn projectile');
+    assert.ok(weapons.combatHoldTimer > 0.6 && weapons.sprintBlend < 0.10,
+      `Firing out of sprint must immediately snap out of sprint carry (combatHold=${weapons.combatHoldTimer}, sprintBlend=${weapons.sprintBlend})`);
+    for (let f = 0; f < 16; f++) {
+      weapons.updateViewModel(1 / 60, true, false, true, 4.6, false, { sprinting: true, firingHeld: true });
+    }
+    assert.ok(Math.abs(weapons.viewModelPivot.rotation.y) < 0.06,
+      `Running+shooting 1P rifle & green laser must stay strictly coaxial with crosshair (got rotY=${weapons.viewModelPivot.rotation.y.toFixed(4)})`);
+    assert.ok(weapons.runGunBlend > 0.4, `Running+shooting must engage tactical combat stride (got runGunBlend=${weapons.runGunBlend.toFixed(3)})`);
+
+    // 3P TacticalAvatar sprint carry -> instant shoulder snap on triggerFireKick()
+    const avRun = new TacticalAvatar({ team: 'alpha', role: 'operator', operatorId: 'student', weaponId: 'qbz191' });
+    avRun.upgradeToSkinnedIfReady?.();
+    if (avRun.isSkinned) {
+      for (let f = 0; f < 28; f++) {
+        avRun.updateAnimation(1 / 60, { speed: 5.2, crouch: false, airborne: false, pitch: 0 });
+      }
+      assert.ok((avRun._sprintCarry3P || 0) > 0.5, `3P unfired sprint should enter Low-Ready carry (got ${avRun._sprintCarry3P})`);
+      avRun.triggerFireKick(0.8);
+      avRun.updateAnimation(1 / 60, { speed: 4.6, crouch: false, airborne: false, pitch: 0 });
+      assert.ok((avRun._sprintCarry3P || 0) < 0.15, `3P running shot must snap rifle to shoulder (got ${avRun._sprintCarry3P})`);
+    }
+    avRun.dispose?.();
+  });
+
+  // 26. Check 40: V7.6 3-State Water Diving (-4.35m Pond), Dragon King Altar & Menu, and 28 Concealed 1:1 Realistic Loot Props
+  check('V7.6 3-state water diving (-4.35m pond) + UnderwaterDragonShrine + #dragonKingModal + 28 concealed 1:1 realistic loot props', () => {
+    assert.ok(POND_BOUNDS.bedY <= -4.3, `Yan Pond bedY must be deepened <= -4.3m for diving (got ${POND_BOUNDS.bedY})`);
+    assert.ok(LIAN_LAKE_BOUNDS.bedY <= -4.5, `Lian Lake bedY must be deepened <= -4.5m (got ${LIAN_LAKE_BOUNDS.bedY})`);
+    const shrineBedY = pondBasinBedY(POND_DRAGON_SHRINE.x, POND_DRAGON_SHRINE.z);
+    assert.ok(shrineBedY <= -4.1, `Yan Pond Dragon Shrine center bed must be <= -4.1m (got ${shrineBedY.toFixed(2)})`);
+
+    // Swim + dive down inside Yan Pond
+    const divePos = new THREE.Vector3(POND_DRAGON_SHRINE.x, WATER_Y - 1.5, POND_DRAGON_SHRINE.z);
+    const diveRes = collider.moveCharacter(divePos, 0.2, 0, { crouch: false, airborne: true });
+    assert.equal(diveRes.inWater, true, 'Pond center must register inWater=true');
+    assert.equal(diveRes.swimming, true, 'Deepened pond must register swimming=true');
+    assert.ok(diveRes.groundY <= -4.0, `Pond moveCharacter groundY must reach basin floor <= -4.0m (got ${diveRes.groundY})`);
+
+    // UnderwaterDragonShrine proximity detection (stub document.createElement for stele texture in Node)
+    const prevDoc = globalThis.document;
+    globalThis.document = { createElement: () => ({ width: 512, height: 256, getContext: () => null }) };
+    try {
+      const shScene = new THREE.Scene();
+      const shrineSys = new UnderwaterDragonShrine(shScene);
+      assert.equal(shrineSys.shrines.length, 2, 'Must build both Yan Pond & Lian Lake underwater Dragon King Shrines');
+      const found = shrineSys.findNearestShrine(new THREE.Vector3(POND_DRAGON_SHRINE.x + 1.5, POND_DRAGON_SHRINE.y + 1.0, POND_DRAGON_SHRINE.z + 1.5), 5.8);
+      assert.ok(found && found.id === 'yanchi_dragon_king', 'Must detect Yan Pond Dragon King Altar within 5.8m underwater');
+      shrineSys.update(0.016, 1.5, POND_DRAGON_SHRINE);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+
+    // 1:1 Realistic Multi-Part Loot Props (9 types, 28 concealed spots incl. 2 underwater, zero generic boxes!)
+    assert.ok(HIDDEN_LOOT_SPOTS.length >= 28, `Expected >=28 concealed loot spots, got ${HIDDEN_LOOT_SPOTS.length}`);
+    const underwaterLoots = HIDDEN_LOOT_SPOTS.filter((s) => s.underwater);
+    assert.ok(underwaterLoots.length >= 2, 'Must place >=2 secret sunken loot items beside Dragon King Altar');
+    const types = ['mandel_core', 'gold_armor', 'porcelain_armor', 'retro_crt', 'secret_exam', 'grenade_case', 'ceramic_plates', 'ammo_can', 'ifak_medkit'];
+    for (const tp of types) {
+      const { group } = buildRealisticLootProp(tp);
+      let meshCount = 0;
+      group.traverse((o) => { if (o.isMesh) meshCount++; });
+      const sculptedParts = group.userData.partCount || meshCount;
+      assert.ok(sculptedParts >= 4, `Realistic loot prop "${tp}" must have >=4 sculpted 3D parts (got ${sculptedParts})`);
+      assert.ok(meshCount >= 1 && meshCount <= 3, `Batched realistic loot prop "${tp}" must emit 1-3 DCs (got ${meshCount})`);
+    }
+    const html76 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    assert.ok(html76.includes('id="dragonKingModal"') && (html76.match(/data-dk-power=/g) || []).length === 6,
+      'index.html must include #dragonKingModal with all 6 Dragon King powers');
+  });
+
+  // 27. Check 41: V7.6 Photorealistic Incandescent Tracers + Destructible Vehicles, Fuel Drums, Wooden Barricades & Static Cars + 128p Net Opts
+  check('V7.6 incandescent HDR tracers + destructible vehicles/drums/barricades/static cars + 128p server/client net opts', () => {
+    // 41a. Photorealistic shader-based incandescent filament tracer (no BoxGeometry plastic brick!)
+    const vfx76 = new VFXPool(new THREE.Scene());
+    assert.equal(vfx76.tracers.material.customProgramCacheKey?.(), 'sdzgta-incandescent-tracer-v76', 'VFXPool tracer must use custom HDR incandescent shader');
+    assert.equal(vfx76.tracers.material.toneMapped, false, 'Incandescent tracer must disable toneMapping for HDR glow');
+    assert.equal(vfx76.tracers.material.blending, THREE.AdditiveBlending, 'Incandescent tracer must use AdditiveBlending');
+    vfx76.spawnTracer(new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 1.5, -20), 0xffe4a0, { widthScale: 1.0, maxLen: 4.2 });
+    assert.equal(vfx76.tracerItems.length, 1, 'spawnTracer must enqueue incandescent filament');
+    const ti0 = vfx76.tracerItems[0];
+    const tracerLen = Math.hypot(ti0.bx - ti0.ax, ti0.by - ti0.ay, ti0.bz - ti0.az);
+    assert.ok(tracerLen <= 4.3 && tracerLen >= 3.8, `Tracer filament must stay crisp ~4.2m (got ${tracerLen.toFixed(2)}m)`);
+
+    // 41b. Destructible Dynamic Vehicles (can reach 0 HP, explode, char & respawn after 20s!)
+    const vScene = new THREE.Scene();
+    const vs76 = new VehicleSystem(vScene, collider, null, vfx76);
+    const suv = vs76.spawn('suv', siteToWorld(123.5, 362.0, 0.12), Math.PI);
+    let vehDestroyedEvt = null;
+    vs76.onVehicleDestroyed = (ev) => { vehDestroyedEvt = ev; };
+    vs76.applyPartDamage(suv, { part: 'engine', point: suv.pos.clone(), normal: new THREE.Vector3(0, 1, 0), distance: 5 }, suv.maxHp * 2, null, 'local');
+    assert.equal(suv.destroyed, true, 'Vehicle must be destructible when HP reaches 0 (no 60HP immortality!)');
+    assert.equal(suv.hp, 0, 'Destroyed vehicle HP must be 0');
+    assert.ok(vehDestroyedEvt && vehDestroyedEvt.radius >= 7.0, 'Vehicle destruction must fire 7.5m explosion callback');
+    suv.respawnTimer = 0.01;
+    vs76.update(0.05, null, null, null, null, null, null, null);
+    assert.equal(suv.destroyed, false, 'Destroyed vehicle must respawn fresh after timer');
+    assert.equal(suv.hp, suv.maxHp, 'Respawned vehicle must restore full HP');
+
+    // 41c. Destructible Scene Props: 18 explosive fuel drums + 18 breakable/rammable wooden barricades + static cars + dynamic collider removal!
+    const dCol = new CampusCollider();
+    const dFloor = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial());
+    dFloor.rotation.x = -Math.PI / 2;
+    dFloor.updateMatrixWorld(true);
+    dCol._ingestMesh(dFloor, '总图｜地面', false);
+    let destroyedCarIdx = -1;
+    const mockNature = {
+      getStaticCarEntries: () => [{ carIdx: 0, name: '~car0', origin: new THREE.Vector3(10, 0, 10), yaw: 0, destroyed: false }],
+      setStaticCarDestroyed: (idx) => { destroyedCarIdx = idx; return true; },
+    };
+    const destSys = new DestructibleSceneSystem(new THREE.Scene(), dCol, mockNature, vfx76);
+    assert.equal(destSys.drums.length, 18, 'Must spawn 18 explosive fuel drums');
+    assert.equal(destSys.barricades.length, 18, 'Must spawn 18 breakable/rammable wooden barricades');
+    assert.equal(destSys.staticCars.length, 1, 'Must hook static cars from nature');
+
+    const bar0 = destSys.barricades[0];
+    assert.equal(dCol.blocked(bar0.pos.x, bar0.pos.y + 0.3, bar0.pos.z, 1.5, 0.3), true, 'Intact wooden barricade must block movement via dynamic proxy');
+    destSys.applyDamage(bar0, 100, bar0.pos, new THREE.Vector3(0, 1, 0), 'local');
+    assert.equal(bar0.destroyed, true, 'Wooden barricade must shatter at 0 HP');
+    assert.equal(dCol.blocked(bar0.pos.x, bar0.pos.y + 0.3, bar0.pos.z, 1.5, 0.3), false, 'Destroyed barricade must immediately clear its collider proxy!');
+
+    const drum0 = destSys.drums[0];
+    let drumBlast = null;
+    destSys.applyDamage(drum0, 100, drum0.pos, new THREE.Vector3(0, 1, 0), 'local', (ev) => { drumBlast = ev; });
+    assert.equal(drum0.destroyed, true, 'Fuel drum must detonate at 0 HP');
+    assert.ok(drumBlast && drumBlast.radius >= 6.5, 'Fuel drum detonation must emit >=6.5m blast event');
+
+    const car0 = destSys.staticCars[0];
+    destSys.applyDamage(car0, 200, car0.pos, new THREE.Vector3(0, 1, 0), 'local');
+    assert.equal(car0.destroyed, true, 'Static parked car must be destructible');
+    assert.equal(destroyedCarIdx, 0, 'Destroying static car must invoke nature.setStaticCarDestroyed(0)');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V7.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V7.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

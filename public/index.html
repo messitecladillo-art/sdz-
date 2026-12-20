@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V7.5 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V7.6 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -1094,7 +1094,76 @@
     body.touch-mode #chatBar { bottom: 96px; padding: 10px 28px 11px 38px; }
     body.touch-mode #chatInput { width: 220px; font-size: 11.5px; }
 
+    /* V7.6 Underwater Oxygen Bar + Non-Card Ink-Scroll Dragon King Menu (#dragonKingModal) */
+    .bar-track-o2 { background: rgba(9, 28, 34, 0.72); }
+    .bar-o2 {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #1ea3b8, #6af7e4);
+      transition: width 0.12s linear;
+    }
+    .dk-panel {
+      position: relative;
+      width: min(760px, 92vw);
+      max-height: 86vh;
+      overflow-y: auto;
+      padding: 34px 36px 28px;
+      background: linear-gradient(168deg, rgba(10, 32, 37, 0.96) 0%, rgba(7, 21, 27, 0.97) 58%, rgba(12, 34, 34, 0.96) 100%);
+      border-top: 3px solid #d9b25f;
+      border-bottom: 3px solid #d9b25f;
+      border-left: 1px solid rgba(90, 245, 224, 0.35);
+      border-right: 1px solid rgba(90, 245, 224, 0.35);
+      color: #e9f5f0;
+      box-shadow: 0 24px 64px rgba(2, 10, 14, 0.78), inset 0 0 42px rgba(56, 242, 220, 0.10);
+      clip-path: polygon(0 10px, 12px 0, calc(100% - 12px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 10px));
+    }
+    .dk-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+      padding-bottom: 14px; margin-bottom: 16px;
+      border-bottom: 1px dashed rgba(217, 178, 95, 0.48);
+    }
+    .dk-title {
+      margin: 0; font-family: var(--claude-serif); font-size: 22px; font-weight: 800;
+      color: #f3d58c; letter-spacing: 2.2px;
+      text-shadow: 0 2px 10px rgba(56, 242, 220, 0.28);
+    }
+    .dk-sub {
+      margin-top: 4px; font-family: var(--claude-serif); font-style: italic; font-size: 12.5px;
+      color: #8ceee0; letter-spacing: 0.6px;
+    }
+    .dk-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px;
+    }
+    .dk-scroll-btn {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+      text-align: left; cursor: pointer;
+      padding: 13px 16px 13px 18px;
+      background: linear-gradient(96deg, rgba(19, 54, 58, 0.78), rgba(11, 31, 36, 0.62));
+      border: none;
+      border-left: 3px solid #d9b25f;
+      border-bottom: 1px solid rgba(110, 242, 222, 0.25);
+      color: #f4f7f2;
+      transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+    }
+    .dk-scroll-btn:hover {
+      transform: translateX(4px);
+      background: linear-gradient(96deg, rgba(28, 78, 82, 0.90), rgba(15, 44, 48, 0.78));
+      border-left-color: #6af7e4;
+    }
+    .dk-scroll-btn strong {
+      font-family: var(--claude-serif); font-size: 15px; color: #f6dc9b; letter-spacing: 0.8px;
+    }
+    .dk-scroll-btn small {
+      font-family: var(--claude-serif); font-size: 11.5px; color: #b5ddd7; line-height: 1.45;
+    }
+    .dk-foot {
+      margin-top: 16px; padding-top: 10px;
+      border-top: 1px dashed rgba(217, 178, 95, 0.34);
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      font-family: var(--claude-serif); font-style: italic; font-size: 11.5px; color: #9ec8c3;
+    }
+
     @media (max-width: 780px) {
+      .dk-grid { grid-template-columns: 1fr; }
       .map-layout { grid-template-columns: 1fr; }
       .grid-2 { grid-template-columns: 1fr; }
       .modal-panel { padding: 54px 36px 46px 38px; }
@@ -1111,7 +1180,7 @@
 
   <!-- ZONE 1: Splash Boot Screen (Claude Archival Light-Table + Campus Crest + Calligraphic Emblem) -->
   <div id="splash">
-    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V5.0</div>
+    <div class="splash-folio">ARCHIVE NO. 013 · SDZGTA V7.6</div>
     <img class="splash-crest" id="splashCrestArt" src="/assets/ui/ui_campus_crest.webp" alt="" />
     <img class="splash-emblem" src="/assets/ui/ui_title_emblem.webp" alt="省丹中 · 16:40" />
     <div class="splash-sub">
@@ -1280,6 +1349,7 @@
         </div>
         <div class="bar-row"><span class="bar-lbl">体征</span><div class="bar-track"><div class="bar-hp" id="hpBar"></div></div><span class="bar-num" id="hpVal">100</span></div>
         <div class="bar-row"><span class="bar-lbl">护甲</span><div class="bar-track bar-track-armor"><div class="bar-armor" id="armorBar" data-tier="2"></div></div><span class="bar-num" id="armorVal">100</span></div>
+        <div class="bar-row" id="oxygenRow" hidden><span class="bar-lbl" style="color:#6af7e4;">肺活</span><div class="bar-track bar-track-o2"><div class="bar-o2" id="oxygenBar"></div></div><span class="bar-num" id="oxygenVal" style="color:#6af7e4;">100</span></div>
         <div class="stance-row">
           <span id="hudStance">站立</span>
           <span id="hudThrow">板×4 · 药×3 · 破片×3</span>
@@ -1444,7 +1514,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V7.5 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V7.6 演训总卷与终端配置</h2>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn" id="btnOpenGuideFromLobby">交互流程图 N</button>
           <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
@@ -1531,7 +1601,7 @@
   <div class="modal-backdrop" id="guideModal" hidden>
     <div class="modal-panel" style="max-width:980px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V7.5 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
+        <h2>省丹中 · SDZGTA V7.6 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
         <button type="button" class="hud-btn" id="closeGuideBtn">合上 N</button>
       </div>
       <div class="flow-svg-wrap">
@@ -1710,6 +1780,49 @@
     </div>
   </div>
 
-  <script type="module" src="/dist/sdzgta.bundle.js?v=7.5.0"></script>
+  <!-- ZONE 8G: V7.6 Underwater Dragon King Ink-Scroll Sanctuary Menu (#dragonKingModal) -->
+  <div class="modal-backdrop" id="dragonKingModal" hidden>
+    <div class="dk-panel">
+      <div class="dk-head">
+        <div>
+          <h2 class="dk-title" id="dkTitle">龙王 · 砚池水府秘诏</h2>
+          <div class="dk-sub" id="dkSubtitle">潜渊叩玄玉坛 · 执掌水域天象、镇海重装、虾兵护法与古水脉潜渡</div>
+        </div>
+        <button type="button" class="hud-btn" id="closeDragonKingBtn" style="color:#f6dc9b;border-color:#d9b25f;">合卷 Esc</button>
+      </div>
+      <div class="dk-grid">
+        <button type="button" class="dk-scroll-btn" data-dk-power="water_breathing">
+          <strong>一 · 避水金睛诀</strong>
+          <small>180 秒水下无限肺活量 · 1.5× 潜泳极速 · 激活水底声呐透视</small>
+        </button>
+        <button type="button" class="dk-scroll-btn" data-dk-power="rain_storm">
+          <strong>二 · 呼风唤雨令</strong>
+          <small>敕令丹阳天象骤变（雨后晚晴 ⇄ 暮色夜雨）· 砚池激起十丈水波</small>
+        </button>
+        <button type="button" class="dk-scroll-btn" data-dk-power="dragon_armor">
+          <strong>三 · 镇海玄甲 + 夜明珠</strong>
+          <small>穿戴 Lv.4 金钟满配重甲 · 体征头甲全满 · 赐予「东海夜明珠」₩288,000</small>
+        </button>
+        <button type="button" class="dk-scroll-btn" data-dk-power="shrimp_guard">
+          <strong>四 · 虾兵护法登岸</strong>
+          <small>砚池岸畔召唤 2 名高甲 Alpha 龙宫护法随行作战</small>
+        </button>
+        <button type="button" class="dk-scroll-btn" data-dk-power="dragon_boat">
+          <strong>五 · 唤蛟龙武装快艇</strong>
+          <small>即刻于砚池/练湖水面敕造满血双联重机枪快艇并一键登艇</small>
+        </button>
+        <button type="button" class="dk-scroll-btn" data-dk-power="water_portal">
+          <strong>六 · 古水脉潜渡</strong>
+          <small>借千年练湖暗渠，在「砚池水底」⇄「练湖水府」之间瞬息潜渡</small>
+        </button>
+      </div>
+      <div class="dk-foot">
+        <span>水下操舟法：水面漂浮时按 <strong>Ctrl / C</strong> 下潜至 -4.35m 潭底 · 按 <strong>Space</strong> 浮出换气</span>
+        <span id="dkStatusMeta">水府已敕封</span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/dist/sdzgta.bundle.js?v=7.6.0"></script>
 </body>
 </html>
