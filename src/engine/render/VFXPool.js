@@ -203,6 +203,8 @@ export class VFXPool {
     this.glassShatterCount = 0;
     this.doorSplinterCount = 0;
     this.skidDecalCount = 0;
+    this.foliageRustleCount = 0;
+    this.footContactCount = 0;
 
     // V3.7+V5.2 Zero-Stutter Pre-Allocation + Idle Pool Visibility Culling (0 DC & 0 scene traversal when count=0!)
     const initM = new THREE.Matrix4();
@@ -314,6 +316,62 @@ export class VFXPool {
     this.decalItems.push({ matrix: m, color: 0x1e1d1b });
     this.decalDirty = true;
     this.skidDecalCount++;
+  }
+
+  /**
+   * V5.7 零额外 Draw Call 灌木绿篱穿梭飞叶粒子（复用既有 sparks 288 槽 InstancedMesh）
+   */
+  spawnFoliageRustle(pos, moveVel = null, count = 6) {
+    if (!pos) return;
+    this.foliageRustleCount++;
+    const vxBase = moveVel ? THREE.MathUtils.clamp(moveVel.x * 0.28, -2.0, 2.0) : 0;
+    const vzBase = moveVel ? THREE.MathUtils.clamp(moveVel.z * 0.28, -2.0, 2.0) : 0;
+    const cols = [0x6f8f46, 0x8ca856, 0xc8a452];
+    const n = Math.max(1, Math.min(12, count));
+    for (let i = 0; i < n; i++) {
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
+      this.sparkItems.push({
+        x: pos.x + (Math.random() - 0.5) * 0.55,
+        y: pos.y + (Math.random() - 0.5) * 0.45,
+        z: pos.z + (Math.random() - 0.5) * 0.55,
+        vx: vxBase + (Math.random() - 0.5) * 2.2,
+        vy: 0.9 + Math.random() * 1.8,
+        vz: vzBase + (Math.random() - 0.5) * 2.2,
+        scale: 0.65 + Math.random() * 0.50,
+        color: cols[i % cols.length],
+        life: 0.45 + Math.random() * 0.30,
+        maxLife: 0.75,
+      });
+    }
+  }
+
+  /**
+   * V5.7 零额外 Draw Call 材质感知脚步/滑铲/翻越微尘与水花粒子（复用既有 sparks 池）
+   */
+  spawnFootContact(pos, surface = 'stone', intensity = 1.0) {
+    if (!pos) return;
+    this.footContactCount++;
+    const color =
+      surface === 'water' ? 0xbfefff :
+      surface === 'grass' ? 0x768e4b :
+      surface === 'wood' || surface === 'door' ? 0xb88b5e :
+      surface === 'metal' ? 0xd8e0e8 : 0xd4cab8;
+    const n = Math.max(2, Math.min(6, Math.round(3.5 * intensity)));
+    for (let i = 0; i < n; i++) {
+      if (this.sparkItems.length >= 288) this.sparkItems.shift();
+      this.sparkItems.push({
+        x: pos.x + (Math.random() - 0.5) * 0.24,
+        y: pos.y + 0.04,
+        z: pos.z + (Math.random() - 0.5) * 0.24,
+        vx: (Math.random() - 0.5) * 1.8 * intensity,
+        vy: (surface === 'water' ? 1.55 : 0.85) + Math.random() * 1.15 * intensity,
+        vz: (Math.random() - 0.5) * 1.8 * intensity,
+        scale: (surface === 'water' ? 0.55 : 0.48) + Math.random() * 0.38,
+        color,
+        life: 0.26 + Math.random() * 0.22,
+        maxLife: 0.48,
+      });
+    }
   }
 
   spawnTracer(from, to, colorHex = 0xffe49e) {

@@ -17,6 +17,8 @@ const _vFwd = new THREE.Vector3();
 const _vRight = new THREE.Vector3();
 const _gripWorldR = new THREE.Vector3();
 const _foreWorldL = new THREE.Vector3();
+const _pouchWorldL = new THREE.Vector3();
+const _magWellWorldL = new THREE.Vector3();
 const _poleR = new THREE.Vector3();
 const _poleL = new THREE.Vector3();
 const _SIDES = ['L', 'R'];
@@ -258,8 +260,10 @@ export function solveFootTerrainIK(avatar, collider, rootPos, rootYaw, crouch, s
  * Weapon-Adaptive 2-Bone Arm IK + Clavicle Scapulohumeral Coupling + ForeArmTwist Pronation
  * + 20-Bone Articulated Finger Wrapping + Physical Wall-Obstacle CQB High-Ready Tuck!
  */
-export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos, rootYaw, aimPitch, fireKick, dt, mode = 'rifle') {
-  const diag = avatar._ikDiag || (avatar._ikDiag = { errR: 0, errL: 0, wallTuck: 0 });
+export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos, rootYaw, aimPitch, fireKick, dt, mode = 'rifle', extra = null) {
+  const diag = avatar._ikDiag || (avatar._ikDiag = { errR: 0, errL: 0, wallTuck: 0, vaultPlant: 0, reloadIk: 0 });
+  diag.vaultPlant = 0;
+  diag.reloadIk = 0;
   const b = avatar.bones;
   const rq = avatar._restQuat;
   if (!b.UpperArm_R || !b.ForeArm_R || !b.Hand_R || !b.UpperArm_L || !b.ForeArm_L || !b.Hand_L) {
@@ -302,9 +306,62 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     return diag;
   }
 
+  // V5.7 Aquatic Buoyant Combat Swim / Water-Treading Pose (weapon raised high across upper chest; left arm sculls water!)
+  if (mode === 'swim') {
+    diag.wallTuck = THREE.MathUtils.lerp(diag.wallTuck, 0, Math.min(1, dt * 10));
+    const wm = avatar.skinnedWeaponMount;
+    if (wm) {
+      wm.position.set(-0.045, 0.205, 0.27);
+      wm.rotation.set(0.28, Math.PI + 0.58, -0.22);
+    }
+    setPoseRel('Clavicle_L', 0.08, 0.18, 0.08);
+    setPoseRel('Clavicle_R', 0.04, -0.06, -0.04);
+    setPoseRel('UpperArm_R', 0.25, 0, 0.25);
+    setPoseRel('ForeArm_R', 0.55, 0, 0);
+    setPoseRel('ForeArmTwist_R', 0, 0, 0);
+    setPoseRel('UpperArm_L', 0.25, 0, -0.25);
+    setPoseRel('ForeArm_L', 0.55, 0, 0);
+    setPoseRel('ForeArmTwist_L', 0, 0, 0);
+    avatar.root.updateMatrixWorld(true);
+
+    const sockInfo = (avatar.skinnedWeaponMesh?.userData?.gripSockets) || WEAPON_GRIP_SOCKETS[weaponId] || WEAPON_GRIP_SOCKETS.qbz191;
+    _gripWorldR.copy(sockInfo.grip);
+    if (wm) wm.localToWorld(_gripWorldR);
+
+    const ph = extra?.swimPhase || 0;
+    const scullX = 0.24 + Math.cos(ph) * 0.16;
+    const scullY = -0.06 + Math.sin(ph) * 0.09;
+    const scullZ = 0.36 + Math.sin(ph) * 0.14;
+    _foreWorldL.set(scullX, scullY, scullZ);
+    if (b.Chest) b.Chest.localToWorld(_foreWorldL);
+
+    _vFwd.set(-Math.sin(rootYaw), 0, -Math.cos(rootYaw));
+    _vRight.set(Math.cos(rootYaw), 0, -Math.sin(rootYaw));
+    _poleR.set(0, 0, 0).addScaledVector(_vUp, -0.78).addScaledVector(_vRight, 0.48).addScaledVector(_vFwd, -0.35).normalize();
+    _poleL.set(0, 0, 0).addScaledVector(_vUp, -0.45).addScaledVector(_vRight, -0.78).addScaledVector(_vFwd, -0.20).normalize();
+
+    const resR = solveTwoBoneIK(b.UpperArm_R, b.ForeArm_R, b.Hand_R, _gripWorldR, _poleR, 0.12, 2.52);
+    const resL = solveTwoBoneIK(b.UpperArm_L, b.ForeArm_L, b.Hand_L, _foreWorldL, _poleL, 0.12, 2.52);
+    diag.errR = resR.residual;
+    diag.errL = resL.residual;
+    setPoseRel('ForeArmTwist_R', 0, -0.30, 0);
+    setPoseRel('Hand_R', -0.15, -0.20, -0.10);
+    setPoseRel('ForeArmTwist_L', 0, 0.15, 0);
+    setPoseRel('Hand_L', 0.10, 0.12, 0.06);
+    for (let fi = 0; fi < _L_FINGERS.length; fi++) {
+      const fn = _L_FINGERS[fi];
+      setPoseRel(`${fn}1_L`, 0.22, 0, 0);
+      setPoseRel(`${fn}2_L`, 0.20, 0, 0);
+    }
+    avatar._fingerModeApplied = null;
+    return diag;
+  }
+
   // 1. Physical Weapon-Wall Obstacle Collision Detection (CQB High-Ready Retraction!)
+  const vaultBlend = extra?.vaultHandWorld ? THREE.MathUtils.clamp(extra.vaultBlend || 0, 0, 1) : 0;
+  const reloadProg = THREE.MathUtils.clamp(extra?.reloadProg || 0, 0, 1);
   let targetTuck = 0;
-  if (collider && rootPos) {
+  if (collider && rootPos && vaultBlend < 0.05) {
     _vFwd.set(-Math.sin(rootYaw), 0, -Math.cos(rootYaw));
     _vRayOrig.set(rootPos.x, rootPos.y + 1.36, rootPos.z);
     const wallHit = collider.raycastWorld(_vRayOrig, _vFwd, 0.88, _hitBuf);
@@ -328,14 +385,14 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     const baseY = isPistol ? 0.145 : isKnife ? 0.090 : isGrenade ? 0.130 : 0.130;
     const baseRotY = isPistol ? (Math.PI + 0.18) : isKnife ? (Math.PI + 0.32) : (Math.PI + 0.42);
     wm.position.set(
-      baseX - fireKick * 0.012 + tuck * 0.035,
-      baseY + tuck * 0.055,
-      baseZ - fireKick * 0.036 - tuck * 0.13
+      baseX - fireKick * 0.012 + tuck * 0.035 - vaultBlend * 0.035,
+      baseY + tuck * 0.055 + vaultBlend * 0.042,
+      baseZ - fireKick * 0.036 - tuck * 0.13 - vaultBlend * 0.04
     );
     wm.rotation.set(
-      fireKick * 0.08 + tuck * 0.62,
-      baseRotY - tuck * 0.28,
-      tuck * 0.22
+      fireKick * 0.08 + tuck * 0.62 + vaultBlend * 0.22,
+      baseRotY - tuck * 0.28 - vaultBlend * 0.25,
+      tuck * 0.22 - vaultBlend * 0.18
     );
   }
 
@@ -374,6 +431,30 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
   _gripWorldR.copy(targetR);
   _foreWorldL.copy(targetL);
 
+  // V5.7 Parkour Vault / Mantle Left-Hand Obstacle Crest Plant IK OR 3P Chest-Pouch Tactical Reload IK!
+  if (vaultBlend > 0.05 && extra?.vaultHandWorld) {
+    _foreWorldL.lerp(extra.vaultHandWorld, vaultBlend);
+    diag.vaultPlant = +vaultBlend.toFixed(3);
+  } else if (reloadProg > 0.01 && b.Chest && wm) {
+    _pouchWorldL.set(0.02, -0.15, 0.21);
+    b.Chest.localToWorld(_pouchWorldL);
+    _magWellWorldL.set(sockInfo.grip.x, sockInfo.grip.y - 0.05, sockInfo.grip.z - 0.11);
+    wm.localToWorld(_magWellWorldL);
+    if (reloadProg < 0.18) {
+      _foreWorldL.lerp(_magWellWorldL, reloadProg / 0.18);
+    } else if (reloadProg < 0.52) {
+      const k = Math.min(1, (reloadProg - 0.18) / 0.24);
+      _foreWorldL.copy(_magWellWorldL).lerp(_pouchWorldL, k);
+    } else if (reloadProg < 0.84) {
+      const k = Math.min(1, (reloadProg - 0.52) / 0.26);
+      _foreWorldL.copy(_pouchWorldL).lerp(_magWellWorldL, k);
+    } else {
+      const k = Math.min(1, (reloadProg - 0.84) / 0.16);
+      _foreWorldL.copy(_magWellWorldL).lerp(targetL, k);
+    }
+    diag.reloadIk = +reloadProg.toFixed(3);
+  }
+
   // Anatomical Elbow Pole Vectors in world space (zero allocations):
   // Right trigger elbow drops DOWN & slightly OUTWARD/BACK by ribs; Left support elbow drops DOWN & OUTWARD-LEFT!
   _poleR.set(0, 0, 0)
@@ -382,8 +463,8 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
     .addScaledVector(_vFwd, -0.35)
     .normalize();
   _poleL.set(0, 0, 0)
-    .addScaledVector(_vUp, -0.82)
-    .addScaledVector(_vRight, -0.44)
+    .addScaledVector(_vUp, vaultBlend > 0.2 ? -0.35 : -0.82)
+    .addScaledVector(_vRight, vaultBlend > 0.2 ? -0.72 : -0.44)
     .addScaledVector(_vFwd, -0.18)
     .normalize();
 
@@ -396,6 +477,18 @@ export function solveWeaponArmsAndFingersIK(avatar, weaponId, collider, rootPos,
   // 5. Anatomical Radius/Ulna Pronation Split (55% ForeArmTwist + 45% Hand) — zero elbow candy-wrapper pinching!
   setPoseRel('ForeArmTwist_R', 0, -0.32, 0);
   setPoseRel('Hand_R', -0.18, -0.22, -0.12);
+  if (vaultBlend > 0.35) {
+    // Open palm pronation pressing flat onto obstacle crest!
+    setPoseRel('ForeArmTwist_L', 0, -0.15, 0);
+    setPoseRel('Hand_L', -0.45, 0.0, 0.0);
+    for (let fi = 0; fi < _L_FINGERS.length; fi++) {
+      const fn = _L_FINGERS[fi];
+      setPoseRel(`${fn}1_L`, 0.15, 0.0, 0.0);
+      setPoseRel(`${fn}2_L`, 0.12, 0.0, 0.0);
+    }
+    avatar._fingerModeApplied = null;
+    return diag;
+  }
   if (sockInfo.verticalFore) {
     // MP5K Vertical Foregrip: palm neutral/inward wrapping vertical cylinder!
     setPoseRel('ForeArmTwist_L', 0, 0.26, 0);

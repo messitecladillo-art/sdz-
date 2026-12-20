@@ -359,7 +359,14 @@ export class TacticalAvatar {
     this._boneCount = 0;
     this.impulseSim = new HumanoidImpulseSimulator();
     this._footIk = null;
-    this._ikDiag = { errR: 0, errL: 0, wallTuck: 0 };
+    this._ikDiag = { errR: 0, errL: 0, wallTuck: 0, vaultPlant: 0, reloadIk: 0 };
+    this._strafeTwist = 0;
+    this._gazeYaw = 0;
+    this._gazePitch = 0;
+    this._exertion = 0;
+    this._swimPhase = 0;
+    this._lastSwimming = false;
+    this._lastVaulting = false;
     this._skinnedMats = [];
     this._sharedMatPairs = [];
     this._ownsPrivateMats = false;
@@ -1440,6 +1447,13 @@ export class TacticalAvatar {
       hasTalkMorph: this._morphMeshes.some((m) => m.talkIdx >= 0),
       talkLevel: +this._talkLevel.toFixed(3),
       blinkLevel: +this._blinkLevel.toFixed(3),
+      strafeTwist: +this._strafeTwist.toFixed(3),
+      gazeYaw: +this._gazeYaw.toFixed(3),
+      swimming: Boolean(this._lastSwimming),
+      vaulting: Boolean(this._lastVaulting),
+      vaultPlant: +(this._ikDiag?.vaultPlant || 0).toFixed(3),
+      reloadIk: +(this._ikDiag?.reloadIk || 0).toFixed(3),
+      exertion: +this._exertion.toFixed(3),
     };
   }
 
@@ -1474,12 +1488,33 @@ export class TacticalAvatar {
     const seated = !!state.seated;
     const parachute = !!state.parachute;
     const downed = !!state.downed;
-    const airborne = !!state.airborne && !parachute && !seated;
+    const swimming = !!state.swimming && !seated && !parachute;
+    const vaulting = !!state.vaulting && !seated;
+    const vaultProgress = THREE.MathUtils.clamp(state.vaultProgress || 0, 0, 1);
+    const vaultHandWorld = state.vaultHandWorld || null;
+    const strafeAngle = THREE.MathUtils.clamp(state.strafeAngle || 0, -0.62, 0.62);
+    const backpedal = !!state.backpedal;
+    const reloadProg = THREE.MathUtils.clamp(state.reloadProg || 0, 0, 1);
+    const gazeYawTarget = THREE.MathUtils.clamp(state.gazeYaw || 0, -0.78, 0.78);
+    const gazePitchTarget = THREE.MathUtils.clamp(state.gazePitch || 0, -0.42, 0.42);
+    const limp = state.limp || 0;
+    const airborne = !!state.airborne && !parachute && !seated && !swimming && !vaulting;
     const collider = state.collider || null;
     const nearCamera = state.nearCamera !== false;
 
+    this._lastSwimming = swimming;
+    this._lastVaulting = vaulting;
     this.timeAcc += dt;
     const sm = Math.min(1, dt * 14);
+    const wantTwist = (speed > 0.35 && !swimming && !seated && !sliding && !vaulting) ? strafeAngle : 0;
+    this._strafeTwist = THREE.MathUtils.lerp(this._strafeTwist, wantTwist, Math.min(1, dt * 10));
+    this._gazeYaw = THREE.MathUtils.lerp(this._gazeYaw, gazeYawTarget, Math.min(1, dt * 8));
+    this._gazePitch = THREE.MathUtils.lerp(this._gazePitch, gazePitchTarget, Math.min(1, dt * 8));
+    this._exertion = THREE.MathUtils.clamp(
+      this._exertion + ((speed > 4.0 || swimming || vaulting) ? dt * 0.45 : -dt * 0.28),
+      0,
+      1
+    );
 
     // Advance physical multi-bone spring-damper impulse & inertia simulator
     this.impulseSim.update(dt, state.accelFwd || 0, state.accelLat || 0);
@@ -1539,15 +1574,16 @@ export class TacticalAvatar {
 
       const fade = Math.min(1, dt * 10);
       const clipNames = ['Idle', 'Walk', 'Run', 'CrouchIdle', 'CrouchWalk', 'Jump'];
+      const dirSign = backpedal ? -1 : 1;
       for (let ci = 0; ci < clipNames.length; ci++) {
         const name = clipNames[ci];
         this._actionWeights[name] = THREE.MathUtils.lerp(this._actionWeights[name] || 0, targetWeights[name], fade);
         const act = this.actions[name];
         if (act) {
           act.setEffectiveWeight(this._actionWeights[name]);
-          if (name === 'Walk') act.setEffectiveTimeScale(Math.max(0.65, Math.min(1.6, speed / 2.6)));
-          else if (name === 'Run') act.setEffectiveTimeScale(Math.max(0.75, Math.min(1.5, speed / 5.1)));
-          else if (name === 'CrouchWalk') act.setEffectiveTimeScale(Math.max(0.6, Math.min(1.5, speed / 2.0)));
+          if (name === 'Walk') act.setEffectiveTimeScale(dirSign * Math.max(0.65, Math.min(1.6, speed / 2.6)));
+          else if (name === 'Run') act.setEffectiveTimeScale(dirSign * Math.max(0.75, Math.min(1.5, speed / 5.1)));
+          else if (name === 'CrouchWalk') act.setEffectiveTimeScale(dirSign * Math.max(0.6, Math.min(1.5, speed / 2.0)));
         }
       }
 
@@ -1574,7 +1610,15 @@ export class TacticalAvatar {
         return;
       }
 
-      // Root vertical cushion (Blender CrouchIdle/CrouchWalk is now natively grounded at Z=0!)
+      const addBoneRot = (bone, rx, ry, rz) => {
+        if (!bone) return;
+        _tmpQuat.setFromEuler(_tmpEuler.set(rx, ry, rz, 'XYZ'));
+        bone.quaternion.multiply(_tmpQuat);
+      };
+
+      // Root vertical cushion + V5.7 Lower-Body Strafe Twist, Buoyant Swim Posture & Parkour Vault Leg Tuck
+      this.skinnedWrap.rotation.y = Math.PI + this._strafeTwist;
+      let swimHeadComp = 0;
       if (sliding) {
         this.skinnedWrap.position.y = -0.42;
         this.skinnedWrap.rotation.x = 0.52;
@@ -1587,37 +1631,67 @@ export class TacticalAvatar {
         this.skinnedWrap.position.y = -0.58;
         this.skinnedWrap.rotation.x = 1.05;
         this.skinnedWrap.rotation.z = 0;
+      } else if (swimming) {
+        this._swimPhase += dt * (2.6 + Math.min(4.2, speed * 1.15));
+        const swimTilt = THREE.MathUtils.lerp(0.26, 0.68, Math.min(1, speed / 2.4));
+        swimHeadComp = swimTilt;
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -0.16 + Math.sin(this._swimPhase) * 0.032, sm);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, swimTilt, sm);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, Math.sin(this._swimPhase * 0.5) * 0.06, sm);
+        const kickL = Math.sin(this._swimPhase);
+        const kickR = Math.sin(this._swimPhase + Math.PI);
+        addBoneRot(this.bones.Thigh_L, 0.34 + kickL * 0.42, 0, -0.14);
+        addBoneRot(this.bones.Shin_L, -0.62 - Math.max(0, kickL) * 0.52, 0, 0);
+        addBoneRot(this.bones.Foot_L, -0.35, 0, 0);
+        addBoneRot(this.bones.Thigh_R, 0.34 + kickR * 0.42, 0, 0.14);
+        addBoneRot(this.bones.Shin_R, -0.62 - Math.max(0, kickR) * 0.52, 0, 0);
+        addBoneRot(this.bones.Foot_R, -0.35, 0, 0);
+      } else if (vaulting) {
+        const venv = Math.sin(vaultProgress * Math.PI);
+        this.skinnedWrap.position.y = venv * 0.14;
+        this.skinnedWrap.rotation.x = venv * 0.28;
+        this.skinnedWrap.rotation.z = -venv * 0.10;
+        addBoneRot(this.bones.Thigh_L, 0.95 * venv, 0, -0.12 * venv);
+        addBoneRot(this.bones.Shin_L, -1.25 * venv, 0, 0);
+        addBoneRot(this.bones.Thigh_R, 0.62 * venv, 0, 0.14 * venv);
+        addBoneRot(this.bones.Shin_R, -0.95 * venv, 0, 0);
       } else {
-        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -imp.landOffset * 0.72, sm);
-        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, 0, sm);
-        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, 0, sm);
+        const limpWave = limp !== 0 && speed > 0.25 ? Math.max(0, Math.sin(this.timeAcc * 7.6)) : 0;
+        this.skinnedWrap.position.y = THREE.MathUtils.lerp(this.skinnedWrap.position.y, -imp.landOffset * 0.72 - limpWave * 0.046, sm);
+        this.skinnedWrap.rotation.x = THREE.MathUtils.lerp(this.skinnedWrap.rotation.x, limpWave * 0.04, sm);
+        this.skinnedWrap.rotation.z = THREE.MathUtils.lerp(this.skinnedWrap.rotation.z, limp * limpWave * 0.088, sm);
       }
 
       // Distributed 3-Segment Anatomical Vertebral Column (Lumbar Spine1 + Lower Thoracic Spine2 + Ribcage Chest + Cervical Neck/Head)
       const aimPitch = THREE.MathUtils.clamp(pitch, -0.75, 0.75);
       const holdingRifle = this.team !== 'synth' && !seated && !downed;
+      const breathPitch = Math.sin(this.timeAcc * (2.0 + this._exertion * 2.2)) * (0.010 + this._exertion * 0.022);
       const totPitch = -aimPitch * 0.78 - crouchMix * 0.16 - this.fireKick * 0.08 + imp.spinePitch.pos + imp.accelPitch;
-      const totYaw = (holdingRifle ? -0.42 : 0.0) + imp.spineYaw.pos;
+      const totYaw = (holdingRifle ? -0.42 : 0.0) - this._strafeTwist + imp.spineYaw.pos;
       const totRoll = lean * 0.24 + imp.spineRoll.pos + imp.accelRoll;
-
-      const addBoneRot = (bone, rx, ry, rz) => {
-        if (!bone) return;
-        _tmpQuat.setFromEuler(_tmpEuler.set(rx, ry, rz, 'XYZ'));
-        bone.quaternion.multiply(_tmpQuat);
-      };
 
       addBoneRot(this.bones.Spine1, totPitch * 0.20, totYaw * 0.22, totRoll * 0.40);
       addBoneRot(this.bones.Spine2, totPitch * 0.30, totYaw * 0.30, totRoll * 0.35);
-      addBoneRot(this.bones.Chest,  totPitch * 0.38, totYaw * 0.48, totRoll * 0.25);
-      addBoneRot(this.bones.Neck,   -aimPitch * 0.10 + imp.headPitch.pos * 0.38, (holdingRifle ? 0.16 : 0) + imp.headYaw.pos * 0.35, 0);
-      addBoneRot(this.bones.Head,   -aimPitch * 0.18 + crouchMix * 0.16 + imp.headPitch.pos * 0.62, (holdingRifle ? 0.26 : 0) + imp.headYaw.pos * 0.65, 0);
+      addBoneRot(this.bones.Chest,  totPitch * 0.38 + breathPitch, totYaw * 0.48, totRoll * 0.25);
+      addBoneRot(
+        this.bones.Neck,
+        -aimPitch * 0.10 - swimHeadComp * 0.45 + this._gazePitch * 0.35 + imp.headPitch.pos * 0.38,
+        (holdingRifle ? 0.16 : 0) + this._gazeYaw * 0.35 + imp.headYaw.pos * 0.35,
+        0
+      );
+      addBoneRot(
+        this.bones.Head,
+        -aimPitch * 0.18 + crouchMix * 0.16 - swimHeadComp * 0.55 + this._gazePitch * 0.65 + imp.headPitch.pos * 0.62,
+        (holdingRifle ? 0.26 : 0) + this._gazeYaw * 0.65 + imp.headYaw.pos * 0.65,
+        0
+      );
 
       // 1. Environmental Foot-Ground Terrain & Stair 2-Bone Analytic IK + Ankle Normal Alignment
-      const footIkActive = nearCamera && !airborne && !parachute && !seated && !sliding && !downed;
+      const footIkActive = nearCamera && !airborne && !parachute && !seated && !sliding && !downed && !swimming && !vaulting;
       solveFootTerrainIK(this, collider, this.root.position, this.root.rotation.y, crouch, speed, dt, footIkActive);
 
-      // 2. Weapon-Adaptive 2-Bone Arm IK + Clavicle Protraction + ForeArmTwist Pronation + 20-Bone Curled Fingers + Wall Tuck!
-      const armMode = seated ? 'seated' : holdingRifle ? 'rifle' : 'unarmed';
+      // 2. Weapon-Adaptive 2-Bone Arm IK + Clavicle Protraction + ForeArmTwist Pronation + 20-Bone Curled Fingers + Wall Tuck / Vault Plant / Reload / Swim!
+      const armMode = seated ? 'seated' : swimming ? 'swim' : holdingRifle ? 'rifle' : 'unarmed';
       solveWeaponArmsAndFingersIK(
         this,
         this.weaponId || 'qbz191',
@@ -1627,7 +1701,13 @@ export class TacticalAvatar {
         aimPitch,
         this.fireKick,
         dt,
-        armMode
+        armMode,
+        {
+          vaultHandWorld,
+          vaultBlend: vaulting ? Math.sin(vaultProgress * Math.PI) : 0,
+          reloadProg,
+          swimPhase: this._swimPhase,
+        }
       );
 
       // 3. Autonomous Blinking + Real-Time WebAudio Voice Lip-Sync Facial Morphs (Blink / Talk)
@@ -1687,6 +1767,41 @@ export class TacticalAvatar {
       this.rightArm.elbow.rotation.set(1.05, 0.18, 0);
       this.leftArm.shoulder.rotation.set(0.70, 0.42, -0.16);
       this.leftArm.elbow.rotation.set(0.82, 0.22, 0);
+      return;
+    }
+
+    if (swimming) {
+      this._swimPhase += dt * (2.6 + Math.min(4.2, speed * 1.15));
+      const kL = Math.sin(this._swimPhase);
+      const kR = Math.sin(this._swimPhase + Math.PI);
+      this.hips.position.set(0, 0.72 + Math.sin(this._swimPhase) * 0.03, 0);
+      this.hips.rotation.set(-0.55, 0, 0);
+      this.torsoPivot.rotation.set(-0.22, 0, 0);
+      this.headPivot.rotation.set(0.55, 0, 0);
+      this.leftLeg.hip.rotation.x = -0.25 + kL * 0.42;
+      this.leftLeg.knee.rotation.x = -0.55 - Math.max(0, kL) * 0.55;
+      this.rightLeg.hip.rotation.x = -0.25 + kR * 0.42;
+      this.rightLeg.knee.rotation.x = -0.55 - Math.max(0, kR) * 0.55;
+      this.leftArm.shoulder.rotation.set(0.85 + Math.cos(this._swimPhase) * 0.45, 0.35, -0.35);
+      this.leftArm.elbow.rotation.set(0.65, 0, 0);
+      this.rightArm.shoulder.rotation.set(0.75, -0.18, 0.16);
+      this.rightArm.elbow.rotation.set(1.12, 0.18, 0);
+      return;
+    }
+
+    if (vaulting) {
+      const venv = Math.sin(vaultProgress * Math.PI);
+      this.hips.position.set(0, 0.89 + venv * 0.16, 0);
+      this.hips.rotation.set(-0.24 * venv, 0, -0.10 * venv);
+      this.torsoPivot.rotation.set(-0.28 * venv, 0, 0);
+      this.leftLeg.hip.rotation.x = 1.15 * venv;
+      this.leftLeg.knee.rotation.x = -1.45 * venv;
+      this.rightLeg.hip.rotation.x = 0.72 * venv;
+      this.rightLeg.knee.rotation.x = -1.05 * venv;
+      this.leftArm.shoulder.rotation.set(1.05 * venv, 0.15, -0.25);
+      this.leftArm.elbow.rotation.set(0.35 * venv, 0, 0);
+      this.rightArm.shoulder.rotation.set(0.55, -0.18, 0.22);
+      this.rightArm.elbow.rotation.set(1.05, 0.15, 0);
       return;
     }
 
@@ -1751,7 +1866,8 @@ export class TacticalAvatar {
     this.hips.position.x = THREE.MathUtils.lerp(this.hips.position.x, Math.cos(this.phase) * 0.022 * stride + idleShift * 0.012, sm);
     const hipYaw = Math.sin(this.phase) * 0.11 * stride + (1 - stride) * -0.16; // slight tactical bladed stance when idle!
     this.hips.rotation.y = THREE.MathUtils.lerp(this.hips.rotation.y, hipYaw, sm);
-    this.hips.rotation.z = THREE.MathUtils.lerp(this.hips.rotation.z, Math.cos(this.phase) * 0.042 * stride + idleShift * 0.018, sm);
+    const limpTilt = limp !== 0 && speed > 0.25 ? limp * Math.max(0, Math.sin(this.phase)) * 0.085 : 0;
+    this.hips.rotation.z = THREE.MathUtils.lerp(this.hips.rotation.z, Math.cos(this.phase) * 0.042 * stride + idleShift * 0.018 + limpTilt, sm);
 
     // Smooth leg joints
     this.leftLeg.hip.rotation.x = THREE.MathUtils.lerp(this.leftLeg.hip.rotation.x, lHipX, sm);

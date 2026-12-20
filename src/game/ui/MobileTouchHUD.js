@@ -101,7 +101,17 @@ export class MobileTouchHUD {
     this.cookBtn = this.root.querySelector('#touchCookBtn');
     this.vehRepairBtn = this.root.querySelector('#touchVehRepair');
     this.vehLightBtn = this.root.querySelector('#touchVehLight');
-    this._cache = { tbKey: '', cookKey: '', repKey: '', exitLbl: '', lightKey: '' };
+    this.jumpBtn = this.root.querySelector('.tbtn-jump');
+    this._cache = { tbKey: '', cookKey: '', repKey: '', exitLbl: '', lightKey: '', vaultKey: '' };
+  }
+
+  setVaultPrompt(canVault, isMantle = false) {
+    if (!this.jumpBtn) return;
+    const key = `${canVault ? 1 : 0}:${isMantle ? 1 : 0}`;
+    if (this._cache.vaultKey === key) return;
+    this._cache.vaultKey = key;
+    this.jumpBtn.textContent = canVault ? (isMantle ? '攀爬' : '翻越') : '跳';
+    this.jumpBtn.classList.toggle('active', Boolean(canVault));
   }
 
   setVehicleLightState(on, isAir = false) {

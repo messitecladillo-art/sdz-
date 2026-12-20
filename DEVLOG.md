@@ -500,3 +500,25 @@
 - `main.js` 实时追踪 `shotsFired`、`shotsHit`、`headshotKills`、`damageDealt`、`weaponKills`、`wallbangKills`、`fastRopeKills` 与 `throwbacks`，在 `#lobbyModal` 内 `#darkroomTelemetryLine` 实时更新，并将 `buildContactSheetCanvas()` 升级为 **`960×392`** 五栏结案弹道战报底片（零 `shadowBlur`）。
 - **无头 CLI QA (`npm run test:sim`)**：**34/34 PASS（`5.70s`）**（新增 Check 34 完整验证 6 载具灯光与 `<= 24` 材质上限、探照灯 `intensity >= 120 / distance >= 110`、`vp[6]` Bits 12/13 联机往返、`/api/rooms` 实测、`MultiplayerClient` 自动重连调度与取消、及全量静态零 `shadowBlur` 守卫）。
 - **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态降至 **`417 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿、180 帧综合 `68.8 FPS / p50 12.6ms / p99 24.7ms / max 25.1ms`）**；实拍 `v56_night_heli_searchlight_and_lights.png`（夜间 `21:30` MH-6 悬停开启 `135` 强光机腹探照灯、`199 FPS · 94 DC`）、`v54_darkroom_album_and_dossier.png`（验证 `960×392` 战报导出、在线房间胶囊与实时弹道结案条）及 `844×390` 手机步战/主驾（含 `#touchVehLight` + `#touchVehRepair`，`overlaps: []`）；实机浏览器纯键鼠操作验收 `SDZGTA V5.6`、`P` 召车 → `L` 开远光灯（`[车灯:开]`）→ `E` 离车 → `Esc` 打开总卷核验在线房 `sdz-main · 1人 (A:1/B:0)` 与暗房弹道战报条均 `0` 报错通过；`build_claude_fonts.py`（4,262 字形）、`restore_assets.py`、`check:git-size`（538 文件全部 `< 45 MB`）与合规扫描 `0` 命中。
+
+---
+
+## V5.7 – V5.8 44 骨全身仿真生物力学 × 跑酷翻越/滑铲跳/破窗突入 × 掩体架枪与灌木飞叶 × 浅角跳弹啸叫 × 伴战潜行与腿伤跛行 × 稳频防抖与 013 生涯卷宗（390 DC / 78.3 FPS）
+
+### 1. 跑酷低障翻越、高台攀爬、滑铲跳衔接与破窗突入（`CampusCollider.js`, `WeaponSystem.js`, `MobileTouchHUD.js`, `main.js`）
+- `CampusCollider` 新增 `proxyTopAt()`、`queryFoliageOverlap()`、`probeVaultOrMantle()` 与 `probeCoverBrace()`：面向 `0.43–1.16m` 护栏/课桌/矮墙按 `Space` 触发翻越（`vault`），面向 `0.43–1.74m` 平台/货箱触发高台攀爬（`mantle`），严格拒绝 `> 1.74m` 高墙；`tryStartPlayerVault` 联动滑铲中按 `Space` 实现 `0.88×` 加速翻越或 `1.14×` 滑铲跳动量延续（`slideCancelCount`），并在翻越 `'glass'` 窗台时自动触发破窗晶簇与 `playGlassShatter`（`glassVaultCount`）。
+- 修正首次实拍复检在 `v57_parkour_vault_and_biomechanics.png` 捕获的 1P `leftHandGroup` 负向 `rx` 浮肘穿帮：改为正向 `rx = +0.22 * venv` 与 `position(-0.125, -0.085, +0.025) * venv`，复拍确认 1P 翻越左手由屏幕下缘连续自然前伸、零截断。
+- 新增楼梯/路沿垂直平滑弹簧 `stepSmoothY`、软灌木绿篱穿梭飞叶粒子/摩擦音效（复用既有 `288` 槽 `sparks` 零额外 DC）、20Hz 掩体架枪稳镜（`-42%` 后坐力、`-80%` 开镜晃动与蹲姿开镜智能踮脚探射），以及移动端 `.tbtn-jump` 动态 `跳 ↔ 翻越/攀爬`。
+
+### 2. 44 骨全身生物力学、AI 自主翻越/伴战潜行同步与腿伤跛行（`HumanoidBiomechanics.js`, `TacticalAvatar.js`, `BotAndHordeDirector.js`, `MultiplayerClient.js`）
+- 44 根骨骼完整加入下身横移扭腰（`Spine1/Spine2/Chest` 逆向稳枪）、负速倒退步态、头颈视线注视（`Neck 35% + Head 65%`）、跑后呼吸起伏、深水浮力游泳姿态、翻越左手双骨撑障 IK、3P 胸袋换弹 IK 与腿部中弹不对称跛行步态（`limp`）；联机状态 `flags` 新增 **Bits 5..8**（`vaulting / swimming / sliding / reloading`，零额外字节）。
+- `BotAndHordeDirector` 实装 AI 自主低障翻越（实机南门战局自主触发 `aiVaultCount = 5`）、14 发掩体下蹲换弹、5Hz 墙角探头（`aiCoverPeeks = 4`）、友方伴战队友 `20m` 内镜像玩家下蹲潜行（`companionStealthSyncs`）与敌方腿部受创 `2.4s` 跛行减速（`0.68×` 移速，`legStaggerHits`）。
+
+### 3. 浅角跳弹物理反射与啸叫 × 稳频单帧毛刺免疫 × 013 持久化生涯卷宗（`WeaponSystem.js`, `ProceduralAudio.js`, `PerformanceOptimizer.js`, `main.js`, `server/index.mjs`）
+- `WeaponSystem` 在子弹未穿墙且以 `< ~16.2°` 浅入射角击中 `'stone'`/`'metal'` 表面时（排除霰弹多丸），沿法线反射跳弹（`0.54×` 速度、`0.55×` 伤害，复用现有弹道与火花池 `0` 额外 DC）并触发 `ProceduralAudio.playRicochetWhine`（`3100→1180 Hz` 金属啸叫）。
+- `AdaptiveQualityGovernor` 增加单帧 `>= 62ms` 截图/GC 尖刺屏蔽与连续 `>= 3` 慢帧滞回，并在 `resetPerfStats()` 还原 `postQuality = 0.85` 与 `fboResizes = 0`，根治连续截图读回引发的误降级。
+- `main.js` 新增安全容错 `localStorage` 持久化 **`013` 生涯卷宗**（`sdzgta_career_v58`），累计记录撤离次数、带出资产、生涯淘汰与最高连杀，撤离/夺冠时自动冲洗一帧暗房高光底片并同步呈现在大厅 `#darkroomTelemetryLine` 与 `960×392` 战报 PNG；全端版本统一升至 `5.8.0`。
+
+### 4. V5.8 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**36/36 PASS（`5.87s`）**（Check 35 + Check 36 全面验证 44 骨生物力学、翻越/攀爬/灌木/架枪、联机 Bits 5..8、浅角跳弹反射 vs 垂直终止、伴战潜行同步、腿伤跛行、稳频毛刺免疫及静态零 `shadowBlur` 守卫）。
+- **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态降至历史新低 **`390 DC`（`postQuality = 0.85` 满画质、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，180 帧综合 **`78.3 FPS`（`hipfirePan = 86.2 FPS`、`walkAcrossTrees = 88.9 FPS / max 16.5ms`、`pipAdsFiring = 64.6 FPS / max 24.8ms`、`p50 = 12.5ms`、`p95 = 16.8ms`、`p99 = 21.0ms`、`max = 24.8ms`）**；视觉复查 `v57_parkour_vault_and_biomechanics.png`（1P 翻越无缝零穿帮、`翻越` 姿态标签与 44 骨队友同框）、`v56_night_heli_searchlight_and_lights.png`（`224 FPS · 92 DC` 夜间 `135` 强光机腹探照灯）及 `844×390` 移动端步战/主驾全绿 **`overlaps: []`**；实机浏览器纯键鼠操作验收 `SDZGTA V5.8`、`W/Space/C` 动作与 `Esc` 总卷 `生涯撤离` 遥测条 `0` 报错通过；字库重建 `4,263` 码位，全仓合规与 `< 45 MB` 体积守卫全通过。

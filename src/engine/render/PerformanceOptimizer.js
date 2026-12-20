@@ -350,6 +350,7 @@ export class AdaptiveQualityGovernor {
     this.pondQuality = !isMobile;
     this._lastAdjust = 0;
     this._lastScaleAdjust = -30000;
+    this._slowStreak = 0;
     this.applyScale();
   }
 
@@ -385,6 +386,7 @@ export class AdaptiveQualityGovernor {
       this.pondQuality = !this.isMobile;
     }
     this._lastScaleAdjust = performance.now();
+    this._slowStreak = 0;
     this.applyScale();
   }
 
@@ -394,9 +396,16 @@ export class AdaptiveQualityGovernor {
   }
 
   tick(frameMs, now) {
-    if (frameMs > 1 && frameMs < 90) {
+    // V5.8 Single-Spike Immunity: ignore isolated >=62ms screenshot/GC/tab-switch stalls in EMA
+    // and require >=3 consecutive >23ms frames before stepping down shader/LOD quality!
+    if (frameMs > 1 && frameMs < 62) {
       this.emaMs = this.emaMs * 0.92 + frameMs * 0.08;
       this.fps = Math.round(1000 / Math.max(4, this.emaMs));
+    }
+    if (frameMs > 23.0 && frameMs < 90) {
+      this._slowStreak = Math.min(12, (this._slowStreak || 0) + 1);
+    } else if (frameMs > 1 && frameMs < 19.0) {
+      this._slowStreak = Math.max(0, (this._slowStreak || 0) - 1);
     }
     this.frames++;
     if (this.mode !== 'auto' || now - this._lastAdjust < 2500 || this.frames < 60) return;
@@ -406,12 +415,13 @@ export class AdaptiveQualityGovernor {
     const maxDpr = this._autoTargetScale();
     const minDpr = this.isMobile ? 0.88 : 1.0;
 
-    if (this.emaMs > 22.0) {
+    if (this.emaMs > 22.0 && this._slowStreak >= 3) {
       if (this.postQuality > 0.35 || this.nearTrees > 14 || this.microRange > 42) {
         this.postQuality = Math.max(0.30, +(this.postQuality - 0.25).toFixed(2));
         this.nearTrees = Math.max(14, this.nearTrees - 6);
         this.microRange = Math.max(42, this.microRange - 6);
         if (this.emaMs > 26.0) this.pondQuality = false;
+        this._slowStreak = 0;
         this._lastAdjust = now;
         return;
       }
@@ -419,6 +429,7 @@ export class AdaptiveQualityGovernor {
       if (this.emaMs > 24.0 && this.scale > minDpr && now - this._lastScaleAdjust > 15000) {
         this.scale = Math.max(minDpr, +(this.scale - 0.10).toFixed(2));
         this.applyScale();
+        this._slowStreak = 0;
         this._lastAdjust = now;
         this._lastScaleAdjust = now;
       }

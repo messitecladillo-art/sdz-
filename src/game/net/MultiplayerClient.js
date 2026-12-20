@@ -185,6 +185,10 @@ export class MultiplayerClient {
       parachute: Boolean(flags & 2),
       alive: Boolean(flags & 4),
       lean: ((flags >> 3) & 3) - 1,
+      vaulting: Boolean(flags & 32),
+      swimming: Boolean(flags & 64),
+      sliding: Boolean(flags & 128),
+      reloading: Boolean(flags & 256),
     };
     if (msg.tm) expanded.team = msg.tm;
     if (msg.w) expanded.weaponId = msg.w;
@@ -292,7 +296,11 @@ export class MultiplayerClient {
       (state.crouch ? 1 : 0) |
       (state.parachute ? 2 : 0) |
       (state.alive !== false ? 4 : 0) |
-      (((Math.max(-1, Math.min(1, Math.round(state.lean || 0))) + 1) & 3) << 3);
+      (((Math.max(-1, Math.min(1, Math.round(state.lean || 0))) + 1) & 3) << 3) |
+      (state.vaulting ? 32 : 0) |
+      (state.swimming ? 64 : 0) |
+      (state.sliding ? 128 : 0) |
+      (state.reloading ? 256 : 0);
 
     const vdMask = Array.isArray(state.vp) && state.vp.length >= 7 ? Math.round(state.vp[6]) : -1;
     const prev = this._lastSent;
@@ -502,9 +510,29 @@ export class MultiplayerClient {
         const voiceLevel = p._talkTimer > 0
           ? Math.min(1, 0.36 + 0.56 * Math.abs(Math.sin(p._talkTimer * 14.2)))
           : 0;
+        p._reloadPhase = p.state.reloading ? Math.min(1, (p._reloadPhase || 0) + animStepDt / 1.55) : 0;
+        p._vaultPhase = p.state.vaulting ? Math.min(1, (p._vaultPhase || 0) + animStepDt / 0.40) : 0;
+        const dxMove = p.targetPos.x - p.pos.x;
+        const dzMove = p.targetPos.z - p.pos.z;
+        const pyaw = p.state.yaw || 0;
+        const pFwdX = -Math.sin(pyaw), pFwdZ = -Math.cos(pyaw);
+        const pRightX = Math.cos(pyaw), pRightZ = -Math.sin(pyaw);
+        const pVFwd = dxMove * pFwdX + dzMove * pFwdZ;
+        const pVLat = dxMove * pRightX + dzMove * pRightZ;
+        const pBack = pVFwd < -0.025;
+        const pStrafe = (p.state.speed || 0) > 0.35
+          ? THREE.MathUtils.clamp(Math.atan2(pVLat, Math.abs(pVFwd) + 0.02) * (pBack ? -0.7 : 0.85), -0.60, 0.60)
+          : 0;
         p.avatar.updateAnimation(animStepDt, {
           speed: p.state.speed || 0,
           crouch: !!p.state.crouch,
+          sliding: !!p.state.sliding,
+          swimming: !!p.state.swimming,
+          vaulting: !!p.state.vaulting,
+          vaultProgress: p._vaultPhase || 0,
+          reloadProg: p._reloadPhase || 0,
+          strafeAngle: pStrafe,
+          backpedal: pBack,
           lean: p.state.lean || 0,
           pitch: p.state.pitch || 0,
           parachute: !!p.state.parachute,

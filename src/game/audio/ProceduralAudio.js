@@ -40,7 +40,15 @@ export class ProceduralAudio {
     this.fastRopeCount = 0;
     this.tireScreechCount = 0;
     this.lightSwitchCount = 0;
+    this.vaultMantleCount = 0;
+    this.foliageRustleCount = 0;
+    this.coverMountCount = 0;
+    this.waterStrokeCount = 0;
+    this.ricochetCount = 0;
     this._lastScreechAt = 0;
+    this._lastFoliageAt = 0;
+    this._lastWaterStrokeAt = 0;
+    this._lastRicochetAt = 0;
     this._lastWhizAt = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
@@ -1434,6 +1442,157 @@ export class ProceduralAudio {
     }
   }
 
+  /**
+   * V5.7 战术翻越 / 攀爬上墙手掌按压 + 战靴蹬壁 + 校服布料摩擦拟音
+   */
+  playVaultMantle(isMantle = false, surface = 'stone', distance = 0) {
+    this.vaultMantleCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.12, 1 - Math.max(0, distance) / 26);
+
+    // 1. Tactile palm-plant / boot-kick impact tuned to material (metal rail vs stone/wood ledge)
+    const o = this.ctx.createOscillator();
+    o.type = surface === 'metal' ? 'triangle' : 'sine';
+    o.frequency.setValueAtTime(surface === 'metal' ? 340 : 190, t);
+    o.frequency.exponentialRampToValueAtTime(surface === 'metal' ? 140 : 82, t + (isMantle ? 0.14 : 0.09));
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.24 * atten, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + (isMantle ? 0.17 : 0.11));
+    o.connect(og);
+    this._route(og, 0.16);
+    o.start(t);
+    o.stop(t + 0.18);
+
+    // 2. Cloth whoosh & vault gear rustle
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isMantle ? 920 : 1280, t);
+      bp.frequency.exponentialRampToValueAtTime(520, t + 0.24);
+      bp.Q.value = 1.4;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, t);
+      ng.gain.exponentialRampToValueAtTime(0.16 * atten, t + 0.05);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + (isMantle ? 0.30 : 0.22));
+      src.connect(bp).connect(ng);
+      this._route(ng, 0.12);
+      src.start(t);
+      src.stop(t + 0.32);
+    }
+  }
+
+  /**
+   * V5.7 校园灌木绿篱穿梭枝叶沙沙摩擦声（180ms 节流）
+   */
+  playFoliageRustle(speed = 3.5, distance = 0) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastFoliageAt < 180) return;
+    this._lastFoliageAt = now;
+    this.foliageRustleCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.08, 1 - Math.max(0, distance) / 22) * Math.min(1.25, 0.35 + speed * 0.15);
+    for (const [freq, q, gainScale] of [[1750, 2.2, 0.12], [3900, 3.0, 0.08]]) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(freq, t);
+      bp.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.22);
+      bp.Q.value = q;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gainScale * atten, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      src.connect(bp).connect(g);
+      this._route(g, 0.10);
+      src.start(t);
+      src.stop(t + 0.26);
+    }
+  }
+
+  /**
+   * V5.7 战术掩体架枪稳镜护木贴壁轻响
+   */
+  playCoverMount(on = true) {
+    this.coverMountCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(on ? 230 : 175, t);
+    o.frequency.exponentialRampToValueAtTime(on ? 105 : 85, t + 0.045);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.11, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    o.connect(g);
+    this._route(g, 0.08);
+    o.start(t);
+    o.stop(t + 0.06);
+  }
+
+  /**
+   * V5.7 砚池 / 练湖深水划水推进拟音（420ms 节流）
+   */
+  playWaterStroke(distance = 0) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastWaterStrokeAt < 420) return;
+    this._lastWaterStrokeAt = now;
+    this.waterStrokeCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.08, 1 - Math.max(0, distance) / 28);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, t);
+    lp.frequency.exponentialRampToValueAtTime(210, t + 0.34);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.15 * atten, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    src.connect(lp).connect(g);
+    this._route(g, 0.14);
+    src.start(t);
+    src.stop(t + 0.40);
+  }
+
+  /**
+   * V5.8 浅角跳弹金属擦刮啸叫拟音（80ms 节流）
+   */
+  playRicochetWhine(distance = 0) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastRicochetAt < 80) return;
+    this._lastRicochetAt = now;
+    this.ricochetCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const atten = Math.max(0.06, 1 - Math.max(0, distance) / 48);
+    const o1 = this.ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.setValueAtTime(3100, t);
+    o1.frequency.exponentialRampToValueAtTime(1180, t + 0.24);
+    const o2 = this.ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(4400, t);
+    o2.frequency.exponentialRampToValueAtTime(1750, t + 0.20);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.14 * atten, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o1.connect(g);
+    o2.connect(g);
+    this._route(g, 0.22);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + 0.26);
+    o2.stop(t + 0.22);
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -1458,6 +1617,11 @@ export class ProceduralAudio {
       fastRopeCount: this.fastRopeCount,
       tireScreechCount: this.tireScreechCount,
       lightSwitchCount: this.lightSwitchCount,
+      vaultMantleCount: this.vaultMantleCount,
+      foliageRustleCount: this.foliageRustleCount,
+      coverMountCount: this.coverMountCount,
+      waterStrokeCount: this.waterStrokeCount,
+      ricochetCount: this.ricochetCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

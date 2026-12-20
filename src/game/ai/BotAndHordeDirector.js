@@ -100,6 +100,13 @@ export class BotAndHordeDirector {
     this._aiGrenadeGlobalCd = 0;
     this.aiGrenadesThrown = 0;
     this.aiGrenadeEvades = 0;
+    // V5.7 AI Obstacle Vaulting, Cover Corner-Lean & Foliage Interaction telemetry
+    this.aiVaultCount = 0;
+    this.aiCoverPeeks = 0;
+    this.aiFoliageTouches = 0;
+    // V5.8 Companion Crouch-Stealth Mirroring & Locational Leg-Shot Limp Stagger telemetry
+    this.companionStealthSyncs = 0;
+    this.legStaggerHits = 0;
 
     // Sandbox
     this.wantedLevel = 0;
@@ -138,6 +145,8 @@ export class BotAndHordeDirector {
     this.sectors = [];
     this.alphaTickets = 300;
     this.bravoTickets = 300;
+    this.companionStealthSyncs = 0;
+    this.legStaggerHits = 0;
     this._ticketBleedAcc = 0;
 
     // Single reusable PVE extraction beacon (also used for Hazard beacons)
@@ -336,6 +345,8 @@ export class BotAndHordeDirector {
     this.pendingGearDrops = [];
     this.alphaTickets = 300;
     this.bravoTickets = 300;
+    this.companionStealthSyncs = 0;
+    this.legStaggerHits = 0;
 
     if (mode === 'hazard') {
       // Delta Force 烽火地带 · 搜打撤: 24 Dreamcore Supply Cases offset cleanly beside stops (never under player spawn!)
@@ -634,6 +645,8 @@ export class BotAndHordeDirector {
       strafeTimer: 2 + Math.random() * 2,
       underFireTimer: 0,
       stunTimer: 0,
+      limpTimer: 0,
+      limpSide: -1,
       losBlocked: false,
       losBlockedSec: 0,
       grenadeCd: 4.5 + Math.random() * 5.0,
@@ -871,6 +884,11 @@ export class BotAndHordeDirector {
     bot.underFireTimer = 2.4;
     const part = bodyPart || (zone === 'torso' ? 'chest' : zone);
     bot.avatar?.applyHitImpulse?.(part, hitDir, bot.yaw, zone === 'head' ? 1.55 : 1.05);
+    if (bot.hp > 0 && (part === 'legL' || part === 'legR' || (zone === 'limb' && part !== 'armL' && part !== 'armR'))) {
+      bot.limpTimer = 2.4;
+      bot.limpSide = part === 'legR' ? 1 : -1;
+      this.legStaggerHits++;
+    }
 
     if (bot.hp <= 0) {
       if (bot.vehicle) {
@@ -1196,6 +1214,10 @@ export class BotAndHordeDirector {
       if (b.bypassTimer > 0) b.bypassTimer = Math.max(0, b.bypassTimer - dt);
       if (b.stunTimer > 0) b.stunTimer = Math.max(0, b.stunTimer - dt);
       if (b.grenadeCd > 0) b.grenadeCd = Math.max(0, b.grenadeCd - dt);
+      if (b.vaultCd > 0) b.vaultCd = Math.max(0, b.vaultCd - dt);
+      if (b.reloadTimer > 0) b.reloadTimer = Math.max(0, b.reloadTimer - dt);
+      if (b.foliageCd > 0) b.foliageCd = Math.max(0, b.foliageCd - dt);
+      if (b.limpTimer > 0) b.limpTimer = Math.max(0, b.limpTimer - dt);
       const botVoiceLevel = b.talkTimer > 0
         ? Math.min(1, 0.40 + 0.54 * Math.abs(Math.sin(b.talkTimer * 14.5)))
         : 0;
@@ -1525,12 +1547,17 @@ export class BotAndHordeDirector {
         }
       } else if (b.team === 'alpha' && (this.mode === 'pve' || b.name.includes('伴战') || b.name.includes('护卫')) && (!enemy || bestDist > 34)) {
         const dP = b.pos.distanceTo(localPlayer.pos);
+        const wantStealth = Boolean(localPlayer?.crouch && dP < 20);
+        if (wantStealth && !b.crouch) this.companionStealthSyncs++;
+        b.crouch = wantStealth;
+        b.lean = 0;
         if (dP > 5.5) {
           _toTarget.subVectors(localPlayer.pos, b.pos);
           const len = Math.hypot(_toTarget.x, _toTarget.z) || 1;
           b.yaw = Math.atan2(-_toTarget.x, -_toTarget.z);
-          moveX = (_toTarget.x / len) * (cfg.speed * 1.18);
-          moveZ = (_toTarget.z / len) * (cfg.speed * 1.18);
+          const followSpd = wantStealth ? cfg.speed * 0.72 : cfg.speed * 1.18;
+          moveX = (_toTarget.x / len) * followSpd;
+          moveZ = (_toTarget.z / len) * followSpd;
         }
       } else if (enemy) {
         _toTarget.subVectors(enemy.pos, b.pos);
@@ -1546,9 +1573,20 @@ export class BotAndHordeDirector {
         b.strafeTimer -= dt;
         if (b.strafeTimer <= 0) { b.strafeDir *= -1; b.strafeTimer = 1.6 + Math.random() * 2.0; }
 
-        // Tactical Crouch-Peek Discipline (marksmen long-range stability + reactive low-HP cover ducking)
-        b.crouch = (b.weaponId === 'awm' && dist > 18 && !b.losBlocked) ||
+        // Tactical Crouch-Peek Discipline (marksmen long-range stability + reload cover duck + reactive low-HP cover ducking)
+        b.crouch = (b.reloadTimer > 0) ||
+          (b.weaponId === 'awm' && dist > 18 && !b.losBlocked) ||
           (b.underFireTimer > 0 && b.hp < 58 && dist > 10 && Math.sin(b.strafeTimer * 2.2) > -0.25);
+
+        // V5.7 5Hz Contextual Corner-Lean Cover Peeking around doorways & pillars
+        b._coverAcc = (b._coverAcc || 0) + dt;
+        if (b._coverAcc >= 0.20) {
+          b._coverAcc = 0;
+          const cov = this.collider?.probeCoverBrace?.(b.pos, b.yaw, b.pitch || 0, b.crouch);
+          const nextLean = (cov && cov.braced && cov.mode === 'corner') ? cov.leanSide : 0;
+          if (nextLean !== 0 && nextLean !== (b.lean || 0)) this.aiCoverPeeks++;
+          b.lean = nextLean;
+        }
 
         const rx = -_toTarget.z / dist, rz = _toTarget.x / dist;
         if (b.losBlocked) {
@@ -1570,7 +1608,7 @@ export class BotAndHordeDirector {
         }
 
         b.fireCd -= dt;
-        if (b.fireCd <= 0 && dist < 68) {
+        if (b.fireCd <= 0 && (b.reloadTimer || 0) <= 0 && dist < 68) {
           _muzzle.set(b.pos.x, b.pos.y + (b.crouch ? 1.05 : 1.42), b.pos.z);
           _aimTmp.set(enemy.pos.x, enemy.pos.y + (enemy.crouch ? 0.85 : 1.2), enemy.pos.z).sub(_muzzle);
           const d3 = _aimTmp.length();
@@ -1585,12 +1623,18 @@ export class BotAndHordeDirector {
             this.weaponSys.spawnExternalShot(b.id, b.team, b.weaponId, _muzzle, _aimTmp, localPlayer.pos);
             b.avatar?.triggerFireKick?.();
             this.emitSound(_muzzle, 'fire');
+            b.shotsSinceReload = (b.shotsSinceReload || 0) + 1;
+            if (b.shotsSinceReload >= 14) {
+              b.shotsSinceReload = 0;
+              b.reloadTimer = 1.55;
+            }
           }
           b.fireCd = cfg.react * (0.65 + Math.random() * 0.7);
         }
       } else {
         b.pitch = THREE.MathUtils.lerp(b.pitch || 0, 0, Math.min(1, dt * 6));
         b.crouch = false;
+        b.lean = 0;
         b.losBlocked = false;
         b.losBlockedSec = 0;
         // V5.3 CS2-Style Tactical Smoke Clearing: chuck HE frag into smoke cloud hiding an opponent (8-27m)
@@ -1654,66 +1698,113 @@ export class BotAndHordeDirector {
         }
       }
 
-      // V3.7 Anti-Stuck Wall-Tangent Bypass Steering (prevents bots from rubbing campus fences/pillars/doorframes!)
-      const cmdSpd = Math.hypot(moveX, moveZ);
-      if (b.bypassTimer > 0 && cmdSpd > 0.4) {
-        moveX = Math.cos(b.bypassAngle) * cmdSpd;
-        moveZ = Math.sin(b.bypassAngle) * cmdSpd;
-        if (!enemy) b.yaw = Math.atan2(-moveX, -moveZ);
+      // V5.8 Leg-Wound Mobility Stagger (0.68x speed suppression during 2.4s limp window)
+      if (b.limpTimer > 0) {
+        moveX *= 0.68;
+        moveZ *= 0.68;
       }
-      const prevBx = b.pos.x;
-      const prevBz = b.pos.z;
-      const cmdDist = Math.hypot(moveX * dt, moveZ * dt);
-      const res = this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, {
-        crouch: b.crouch,
-        airborne: !b.grounded,
-      });
-      if (cmdDist > 0.015) {
-        const moved = Math.hypot(b.pos.x - prevBx, b.pos.z - prevBz);
-        if (moved < cmdDist * 0.30) {
-          b.stuckAcc = (b.stuckAcc || 0) + dt;
-          if (b.stuckAcc > 0.32) {
-            const baseAng = Math.atan2(moveZ, moveX);
-            const probes = [0.95, -0.95, 1.65, -1.65];
-            let foundClear = false;
-            for (let pi = 0; pi < probes.length; pi++) {
-              const cand = baseAng + probes[pi];
-              if (!this.collider.blocked(b.pos.x + Math.cos(cand) * 1.3, b.pos.y, b.pos.z + Math.sin(cand) * 1.3)) {
-                b.bypassAngle = cand;
-                b.bypassTimer = 1.05;
-                foundClear = true;
-                break;
+
+      // V5.7 Active AI Parkour Obstacle Vault / Ledge Mantle Trajectory + Wall-Tangent Bypass Fallback!
+      const cmdSpd = Math.hypot(moveX, moveZ);
+      let res = { grounded: b.grounded, groundY: b.pos.y, inWater: false, swimming: false, surface: 'stone' };
+      let botImpactVy = 0;
+
+      if (b.vaultState) {
+        const vs = b.vaultState;
+        vs.t += dt / Math.max(0.18, vs.duration || 0.38);
+        const u = Math.min(1, vs.t);
+        const arc = Math.sin(u * Math.PI);
+        b.pos.x = THREE.MathUtils.lerp(vs.startX, vs.endX, u);
+        b.pos.z = THREE.MathUtils.lerp(vs.startZ, vs.endZ, u);
+        const linY = THREE.MathUtils.lerp(vs.startY, vs.endY, u);
+        const peakBoost = Math.max(0.18, (vs.crestY + 0.14) - linY);
+        b.pos.y = linY + arc * peakBoost;
+        b.grounded = false;
+        b.vy = 0;
+        if (u >= 1) {
+          b.pos.set(vs.endX, vs.endY, vs.endZ);
+          this.collider.depenetrateCharacter?.(b.pos, vs.mustCrouch ? 1.15 : 1.68);
+          b.grounded = true;
+          b.vy = 0;
+          b.vaultState = null;
+          b.vaultCd = 1.4;
+        }
+      } else {
+        if (b.bypassTimer > 0 && cmdSpd > 0.4) {
+          moveX = Math.cos(b.bypassAngle) * cmdSpd;
+          moveZ = Math.sin(b.bypassAngle) * cmdSpd;
+          if (!enemy) b.yaw = Math.atan2(-moveX, -moveZ);
+        }
+        const prevBx = b.pos.x;
+        const prevBz = b.pos.z;
+        const cmdDist = Math.hypot(moveX * dt, moveZ * dt);
+        res = this.collider.moveCharacter(b.pos, moveX * dt, moveZ * dt, {
+          crouch: b.crouch,
+          airborne: !b.grounded,
+        });
+        if (cmdDist > 0.015) {
+          const dmx = b.pos.x - prevBx;
+          const dmz = b.pos.z - prevBz;
+          const moved = Math.hypot(dmx, dmz);
+          const fwdProgress = (dmx * moveX + dmz * moveZ) / Math.max(1e-4, cmdSpd);
+          if (moved < cmdDist * 0.35 || fwdProgress < cmdDist * 0.45) {
+            // Try tactical vault/mantle over waist/chest-high obstacles BEFORE sliding/spinning away!
+            let startedVault = false;
+            if (b.role !== 'juggernaut' && (b.vaultCd || 0) <= 0 && !res.swimming && this.collider.probeVaultOrMantle) {
+              const vp = this.collider.probeVaultOrMantle(b.pos, moveX, moveZ);
+              if (vp) {
+                b.vaultState = { ...vp, t: 0, handWorld: new THREE.Vector3(vp.handX, vp.handY, vp.handZ) };
+                b.stuckAcc = 0;
+                b.bypassTimer = 0;
+                this.aiVaultCount++;
+                startedVault = true;
               }
             }
-            if (!foundClear) b.targetWp = (b.targetWp + 1) % this.waypoints.length;
-            b.stuckAcc = 0;
+            if (!startedVault && moved < cmdDist * 0.35) {
+              b.stuckAcc = (b.stuckAcc || 0) + dt;
+              if (b.stuckAcc > 0.32) {
+                const baseAng = Math.atan2(moveZ, moveX);
+                const probes = [0.95, -0.95, 1.65, -1.65];
+                let foundClear = false;
+                for (let pi = 0; pi < probes.length; pi++) {
+                  const cand = baseAng + probes[pi];
+                  if (!this.collider.blocked(b.pos.x + Math.cos(cand) * 1.3, b.pos.y, b.pos.z + Math.sin(cand) * 1.3)) {
+                    b.bypassAngle = cand;
+                    b.bypassTimer = 1.05;
+                    foundClear = true;
+                    break;
+                  }
+                }
+                if (!foundClear) b.targetWp = (b.targetWp + 1) % this.waypoints.length;
+                b.stuckAcc = 0;
+              }
+            }
+          } else {
+            b.stuckAcc = Math.max(0, (b.stuckAcc || 0) - dt * 2);
+          }
+        }
+        // Realistic vertical gravity, floor grounding & buoyancy for Bots (ZERO mid-air hovering or underwater walking!)
+        if (res.swimming) {
+          const floatY = WATER_Y - 1.24;
+          b.pos.y = THREE.MathUtils.lerp(b.pos.y, floatY, Math.min(1, dt * 6));
+          b.vy = 0;
+          b.grounded = false;
+        } else if (!b.grounded || b.pos.y > res.groundY + 0.14) {
+          b.grounded = false;
+          b.vy -= 12.8 * dt;
+          b.pos.y += b.vy * dt;
+          if (b.pos.y <= res.groundY + 0.04) {
+            botImpactVy = Math.abs(b.vy);
+            b.pos.y = res.groundY;
+            b.vy = 0;
+            b.grounded = true;
+            if (botImpactVy > 2.2) b.avatar?.applyLandingImpact?.(botImpactVy);
           }
         } else {
-          b.stuckAcc = Math.max(0, (b.stuckAcc || 0) - dt * 2);
-        }
-      }
-      // Realistic vertical gravity, floor grounding & buoyancy for Bots (ZERO mid-air hovering or underwater walking!)
-      let botImpactVy = 0;
-      if (res.swimming) {
-        const floatY = WATER_Y - 1.24;
-        b.pos.y = THREE.MathUtils.lerp(b.pos.y, floatY, Math.min(1, dt * 6));
-        b.vy = 0;
-        b.grounded = false;
-      } else if (!b.grounded || b.pos.y > res.groundY + 0.14) {
-        b.grounded = false;
-        b.vy -= 12.8 * dt;
-        b.pos.y += b.vy * dt;
-        if (b.pos.y <= res.groundY + 0.04) {
-          botImpactVy = Math.abs(b.vy);
           b.pos.y = res.groundY;
           b.vy = 0;
           b.grounded = true;
-          if (botImpactVy > 2.2) b.avatar?.applyLandingImpact?.(botImpactVy);
         }
-      } else {
-        b.pos.y = res.groundY;
-        b.vy = 0;
-        b.grounded = true;
       }
 
       // Physical humanoid-to-humanoid cylinder separation (prevents bots stacking or clipping inside player/bots!)
@@ -1771,10 +1862,55 @@ export class BotAndHordeDirector {
           animStepDt = dt * 4; // 15Hz far-range (still animates cleanly in 9.5x sniper PiP!)
         }
         if (animStepDt > 0) {
+          // V5.7 Nearby Bot Soft-Foliage Brush VFX & Audio
+          if (distSq < 28 * 28 && cmdSpd > 1.0 && (b.foliageCd || 0) <= 0 && this.collider.queryFoliageOverlap) {
+            const fol = this.collider.queryFoliageOverlap(b.pos.x, b.pos.y, b.pos.z);
+            if (fol > 0.18) {
+              b.foliageCd = 0.42;
+              this.aiFoliageTouches++;
+              this.vfx?.spawnFoliageRustle?.(b.pos, null, 4);
+              this.audio?.playFoliageRustle?.(cmdSpd, Math.sqrt(distSq));
+            }
+          }
+          // V5.7 Lower-Body Strafe Twist, Backpedal & Companion/Idle Cervical Head Gaze!
+          const fwdX = -Math.sin(b.yaw), fwdZ = -Math.cos(b.yaw);
+          const rightX = Math.cos(b.yaw), rightZ = -Math.sin(b.yaw);
+          const vFwd = moveX * fwdX + moveZ * fwdZ;
+          const vLat = moveX * rightX + moveZ * rightZ;
+          const backpedal = vFwd < -0.35;
+          const strafeAngle = cmdSpd > 0.35
+            ? THREE.MathUtils.clamp(Math.atan2(vLat, Math.abs(vFwd) + 0.15) * (backpedal ? -0.7 : 0.85), -0.60, 0.60)
+            : 0;
+          let gazeYaw = 0;
+          let gazePitch = 0;
+          if (!enemy && localPlayer && distSq < 15 * 15 && distSq > 0.36) {
+            const gx = localPlayer.pos.x - b.pos.x;
+            const gz = localPlayer.pos.z - b.pos.z;
+            const targetGaze = Math.atan2(-gx, -gz) - b.yaw;
+            let diffG = targetGaze;
+            while (diffG > Math.PI) diffG -= Math.PI * 2;
+            while (diffG < -Math.PI) diffG += Math.PI * 2;
+            if (Math.abs(diffG) < 1.35) {
+              gazeYaw = THREE.MathUtils.clamp(diffG, -0.72, 0.72);
+              const gd = Math.hypot(gx, gz) || 1;
+              gazePitch = THREE.MathUtils.clamp(Math.atan2((localPlayer.pos.y - b.pos.y), gd), -0.35, 0.35);
+            }
+          }
           b.avatar.updateAnimation(animStepDt, {
-            speed: res.inWater ? Math.hypot(moveX, moveZ) * 0.62 : Math.hypot(moveX, moveZ),
+            speed: res.inWater ? cmdSpd * 0.62 : cmdSpd,
             crouch: b.crouch,
-            airborne: !b.grounded && !res.swimming,
+            airborne: !b.grounded && !res.swimming && !b.vaultState,
+            swimming: Boolean(res.swimming),
+            vaulting: Boolean(b.vaultState),
+            vaultProgress: b.vaultState ? b.vaultState.t : 0,
+            vaultHandWorld: b.vaultState?.handWorld || null,
+            lean: b.lean || 0,
+            strafeAngle,
+            backpedal,
+            reloadProg: b.reloadTimer > 0 ? Math.min(1, 1 - b.reloadTimer / 1.55) : 0,
+            gazeYaw,
+            gazePitch,
+            limp: b.limpTimer > 0 ? (b.limpSide || -1) : 0,
             pitch: b.pitch,
             collider: this.collider,
             nearCamera: distSq < 22 * 22,

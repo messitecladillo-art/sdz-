@@ -31,6 +31,10 @@ const _escPush = { x: 0, z: 0 };
 const _upOrig = new THREE.Vector3();
 const _upDir = new THREE.Vector3(0, 1, 0);
 const _upHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+const _probeOrig = new THREE.Vector3();
+const _probeDir = new THREE.Vector3();
+const _probeHitA = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+const _probeHitB = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
 
 /**
  * 门洞与改造区外壳裁剪表（精确世界坐标，同步对应 archviz v2/v3/v4 全部实拍室内外改造）
@@ -874,6 +878,252 @@ export class CampusCollider {
       }
     }
     return bestRole;
+  }
+
+  /**
+   * V5.7 查询刚性道具代理（课桌、餐桌、栏杆、集装箱、停放车辆等，不含灌木与树干）顶部可攀爬/翻越高度
+   */
+  proxyTopAt(x, z, minY = -Infinity, maxY = Infinity) {
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return null;
+    let best = -Infinity;
+    const proxies = bucket.proxy;
+    for (let i = 0; i < proxies.length; i++) {
+      const p = proxies[i];
+      if (p.kind === 'hedge' || p.kind === 'tree') continue;
+      if (p.hi < minY || p.hi > maxY || p.hi <= best) continue;
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const u = dx * p.ux + dz * p.uz;
+      const v = dx * p.vx + dz * p.vz;
+      const ru = p.rx + 0.08;
+      const rv = p.rz + 0.08;
+      if (p.round) {
+        if ((u / ru) ** 2 + (v / rv) ** 2 > 1) continue;
+      } else if (Math.abs(u) > ru || Math.abs(v) > rv) {
+        continue;
+      }
+      best = p.hi;
+    }
+    return best === -Infinity ? null : best;
+  }
+
+  /**
+   * V5.7 软灌木 / 绿篱身体重叠穿透度检测（0..1，供灌木枝叶拨动音效、树叶飞散 VFX 与轻度阻尼交互）
+   */
+  queryFoliageOverlap(x, y, z, radius = 0.36) {
+    const bucket = this._cellAt(x, z);
+    if (!bucket) return 0;
+    let best = 0;
+    const proxies = bucket.proxy;
+    for (let i = 0; i < proxies.length; i++) {
+      const p = proxies[i];
+      if (p.kind !== 'hedge') continue;
+      if (y + 1.45 <= p.lo || y + 0.12 >= p.hi) continue;
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const u = dx * p.ux + dz * p.uz;
+      const v = dx * p.vx + dz * p.vz;
+      const ru = p.rx + radius;
+      const rv = p.rz + radius;
+      const nDist = Math.hypot(u / Math.max(0.1, ru), v / Math.max(0.1, rv));
+      if (nDist < 1) {
+        const pen = 1 - nDist;
+        if (pen > best) best = pen;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * V5.7 战术跑酷翻越（Vault: 0.43–1.16m 低障/栏杆/课桌）与高台攀爬（Mantle: 0.43–1.74m 平台/货箱/窗台）空间探测
+   */
+  probeVaultOrMantle(pos, fwdX, fwdZ) {
+    const fLen = Math.hypot(fwdX, fwdZ);
+    if (!pos || fLen < 1e-4) return null;
+    const fx = fwdX / fLen;
+    const fz = fwdZ / fLen;
+    const rx = -fz;
+    const rz = fx;
+    const probeDists = [0.54, 0.78, 1.02];
+
+    for (let pi = 0; pi < probeDists.length; pi++) {
+      const d = probeDists[pi];
+      const crestX = pos.x + fx * d;
+      const crestZ = pos.z + fz * d;
+      const floorTop = this.floorAt(crestX, crestZ, pos.y + 1.74, pos.y + 0.43);
+      const proxyTop = this.proxyTopAt(crestX, crestZ, pos.y + 0.43, pos.y + 1.74);
+      let crestY = Math.max(floorTop ?? -Infinity, proxyTop ?? -Infinity);
+      let fromThinWall = false;
+
+      // Also catch thin railing/barrier wall triangles (no top floor slab) in 0.44m..1.18m range!
+      if (!Number.isFinite(crestY) && this.blocked(crestX, pos.y, crestZ, STAND_HEAD, RADIUS)) {
+        const bucket = this._cellAt(crestX, crestZ);
+        if (bucket) {
+          let bestHi = -Infinity;
+          const walls = bucket.wall;
+          for (let wi = 0; wi < walls.length; wi++) {
+            const w = walls[wi];
+            if (w.hi < pos.y + 0.44 || w.hi > pos.y + 1.18 || w.hi <= bestHi) continue;
+            if (intersectsBody(w, crestX, crestZ, pos.y + 0.25, w.hi, RADIUS + 0.14, _tmpContact)) {
+              bestHi = w.hi;
+            }
+          }
+          if (Number.isFinite(bestHi) && !this.blocked(crestX, bestHi + 0.05, crestZ, CROUCH_HEAD, RADIUS * 0.88)) {
+            crestY = bestHi;
+            fromThinWall = true;
+          }
+        }
+      }
+
+      if (!Number.isFinite(crestY)) continue;
+      const deltaY = crestY - pos.y;
+      if (deltaY < 0.43 || deltaY > 1.74) continue;
+
+      // Ensure headroom and body clearance directly above obstacle crest
+      const ceilAtCrest = this.ceilingAt(crestX, crestZ, crestY, STAND_HEAD + 0.25);
+      if (ceilAtCrest !== null && ceilAtCrest < crestY + CROUCH_HEAD + 0.08) continue;
+      if (this.blocked(crestX, crestY + 0.05, crestZ, CROUCH_HEAD, RADIUS * 0.86)) continue;
+
+      // Probe far side for low-obstacle hurdle vault (barrier / railing / desk)
+      const farD = d + 0.74;
+      const farX = pos.x + fx * farD;
+      const farZ = pos.z + fz * farD;
+      const farFloorY = this.floorAt(farX, farZ, crestY + 0.25, pos.y - 1.35);
+      const farProxyY = this.proxyTopAt(farX, farZ, pos.y + 0.35, crestY + 0.25);
+      const farY = Math.max(farFloorY ?? -Infinity, farProxyY ?? -Infinity);
+
+      if (
+        deltaY <= 1.16 &&
+        Number.isFinite(farY) &&
+        farY <= crestY - 0.30 &&
+        !this.blocked(farX, farY + 0.04, farZ, CROUCH_HEAD, RADIUS * 0.90)
+      ) {
+        const endCeil = this.ceilingAt(farX, farZ, farY, STAND_HEAD + 0.25);
+        if (endCeil !== null && endCeil < farY + CROUCH_HEAD + 0.08) continue;
+        return {
+          kind: 'vault',
+          startX: pos.x,
+          startY: pos.y,
+          startZ: pos.z,
+          crestX,
+          crestY,
+          crestZ,
+          handX: crestX - fx * 0.10 - rx * 0.18,
+          handY: crestY + 0.02,
+          handZ: crestZ - fz * 0.10 - rz * 0.18,
+          endX: farX,
+          endY: farY,
+          endZ: farZ,
+          duration: 0.36,
+          mustCrouch: !this.canStandUp(farX, farY, farZ),
+          surface: this.surfaceRoleAt(crestX, crestZ, crestY),
+        };
+      }
+
+      // Otherwise check high-ledge climb-up (mantle onto container / platform / stage / wide desk)
+      if (!fromThinWall) {
+        const landX = crestX + fx * 0.18;
+        const landZ = crestZ + fz * 0.18;
+        const landSupportFloor = this.floorAt(landX, landZ, crestY + 0.20, crestY - 0.22);
+        const landSupportProxy = this.proxyTopAt(landX, landZ, crestY - 0.22, crestY + 0.20);
+        const landY = Math.max(landSupportFloor ?? -Infinity, landSupportProxy ?? -Infinity);
+        const finalY = Number.isFinite(landY) ? landY : crestY;
+        if (!this.blocked(landX, finalY + 0.04, landZ, CROUCH_HEAD, RADIUS * 0.88)) {
+          const endCeil = this.ceilingAt(landX, landZ, finalY, STAND_HEAD + 0.25);
+          if (endCeil !== null && endCeil < finalY + CROUCH_HEAD + 0.08) continue;
+          return {
+            kind: 'mantle',
+            startX: pos.x,
+            startY: pos.y,
+            startZ: pos.z,
+            crestX,
+            crestY,
+            crestZ,
+            handX: crestX - fx * 0.10 - rx * 0.18,
+            handY: crestY + 0.02,
+            handZ: crestZ - fz * 0.10 - rz * 0.18,
+            endX: landX,
+            endY: finalY,
+            endZ: landZ,
+            duration: THREE.MathUtils.clamp(0.36 + deltaY * 0.08, 0.38, 0.50),
+            mustCrouch: !this.canStandUp(landX, finalY, landZ),
+            surface: this.surfaceRoleAt(crestX, crestZ, finalY),
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * V5.7 战术掩体架枪稳镜（顶部栏杆/窗台/课桌俯射 + 墙角/门框侧探）双射线探测
+   */
+  probeCoverBrace(pos, yaw, pitch = 0, crouch = false) {
+    if (!pos) return { braced: false, mode: 'none', peekLift: 0, leanSide: 0, dist: 0, surface: 'stone' };
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    _probeDir.set(fx, 0, fz);
+
+    // Case A: Waist/chest-high cover top mount (railing / windowsill / desk / barrier)
+    _probeOrig.set(pos.x, pos.y + (crouch ? 0.68 : 1.02), pos.z);
+    const chestHit = this.raycastWorld(_probeOrig, _probeDir, 0.98, _probeHitA);
+    if (chestHit && chestHit.distance >= 0.18 && chestHit.distance <= 0.96) {
+      _probeOrig.set(pos.x, pos.y + (crouch ? 1.34 : 1.60), pos.z);
+      const upperHit = this.raycastWorld(_probeOrig, _probeDir, 1.30, _probeHitB);
+      if (!upperHit || upperHit.distance > chestHit.distance + 0.45) {
+        const ceil = this.ceilingAt(pos.x, pos.z, pos.y, 1.95);
+        const maxLift = ceil !== null ? Math.max(0, ceil - (pos.y + 1.15) - 0.12) : 0.22;
+        return {
+          braced: true,
+          mode: 'top',
+          peekLift: crouch ? Math.min(0.20, maxLift) : 0,
+          leanSide: 0,
+          dist: +chestHit.distance.toFixed(3),
+          surface: chestHit.role || 'stone',
+        };
+      }
+    }
+
+    // Case B: Vertical wall/doorframe/pillar corner mount (suggests peek lean side)
+    const eyeY = pos.y + (crouch ? 1.12 : 1.54);
+    _probeOrig.set(pos.x, eyeY, pos.z);
+    const centerHit = this.raycastWorld(_probeOrig, _probeDir, 0.90, _probeHitA);
+    _probeOrig.set(pos.x - rx * 0.36, eyeY, pos.z - rz * 0.36);
+    const leftHit = this.raycastWorld(_probeOrig, _probeDir, 1.35, _probeHitB);
+    const leftDist = leftHit ? leftHit.distance : 99;
+    const leftRole = leftHit ? leftHit.role : 'stone';
+    _probeOrig.set(pos.x + rx * 0.36, eyeY, pos.z + rz * 0.36);
+    const rightHit = this.raycastWorld(_probeOrig, _probeDir, 1.35, _probeHitB);
+    const rightDist = rightHit ? rightHit.distance : 99;
+    const rightRole = rightHit ? rightHit.role : 'stone';
+
+    const leftWall = leftDist < 0.88;
+    const rightWall = rightDist < 0.88;
+    const centerWall = Boolean(centerHit && centerHit.distance < 0.88);
+    if ((centerWall || leftWall) && rightDist > 1.30) {
+      return {
+        braced: true,
+        mode: 'corner',
+        peekLift: 0,
+        leanSide: 1,
+        dist: +(centerWall ? centerHit.distance : leftDist).toFixed(3),
+        surface: centerWall ? (centerHit.role || 'stone') : leftRole,
+      };
+    }
+    if ((centerWall || rightWall) && leftDist > 1.30) {
+      return {
+        braced: true,
+        mode: 'corner',
+        peekLift: 0,
+        leanSide: -1,
+        dist: +(centerWall ? centerHit.distance : rightDist).toFixed(3),
+        surface: centerWall ? (centerHit.role || 'stone') : rightRole,
+      };
+    }
+    return { braced: false, mode: 'none', peekLift: 0, leanSide: 0, dist: 0, surface: 'stone' };
   }
 
   blocked(x, y, z, headHeight = STAND_HEAD, radius = RADIUS) {

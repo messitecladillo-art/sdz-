@@ -139,6 +139,25 @@ const player = {
   fastRopeCombatWindow: 0,
   fastRopeDrops: 0,
   fallDamageCount: 0,
+  vaultState: null,
+  vaultCount: 0,
+  mantleCount: 0,
+  slideCancelCount: 0,
+  glassVaultCount: 0,
+  stepSmoothY: 0,
+  gaitBobPhase: 0,
+  foliageOverlap: 0,
+  foliageRustleCd: 0,
+  foliageTouches: 0,
+  coverBraced: false,
+  coverMode: 'none',
+  coverPeekLift: 0,
+  coverPeekSmooth: 0,
+  _coverProbeAcc: 0,
+  _vaultPromptAcc: 0,
+  canVaultAhead: false,
+  canMantleAhead: false,
+  _slideFxCd: 0,
   inWater: false,
   swimming: false,
   surface: 'stone',
@@ -249,6 +268,44 @@ let activeHighlightStamp = null;
 const highlightAlbum = [];
 let highlightSeq = 0;
 
+// V5.8 Persistent 013 Career Ledger (localStorage guarded against private/sandboxed browsers)
+const CAREER_STORAGE_KEY = 'sdzgta_career_v58';
+function loadCareerLedger() {
+  const fallback = { extractions: 0, matchesWon: 0, totalLoot: 0, careerKills: 0, bestStreak: 0 };
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(CAREER_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return {
+      extractions: Math.max(0, Number(parsed?.extractions) || 0),
+      matchesWon: Math.max(0, Number(parsed?.matchesWon) || 0),
+      totalLoot: Math.max(0, Number(parsed?.totalLoot) || 0),
+      careerKills: Math.max(0, Number(parsed?.careerKills) || 0),
+      bestStreak: Math.max(0, Number(parsed?.bestStreak) || 0),
+    };
+  } catch {
+    return fallback;
+  }
+}
+const careerLedger = loadCareerLedger();
+function saveCareerLedger() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(careerLedger));
+    }
+  } catch {}
+}
+function recordCareerVictory(mode, bagVal = 0) {
+  careerLedger.matchesWon++;
+  if (mode === 'hazard') {
+    careerLedger.extractions++;
+    careerLedger.totalLoot += Math.max(0, Math.round(bagVal || 0));
+  }
+  saveCareerLedger();
+  return { ...careerLedger };
+}
+
 function getAfterActionTelemetry() {
   const shots = player.shotsFired || 0;
   const hits = player.shotsHit || 0;
@@ -285,7 +342,7 @@ function renderDarkroomAlbumDOM() {
   const telEl = $('darkroomTelemetryLine');
   if (telEl) {
     const t = getAfterActionTelemetry();
-    telEl.textContent = `命中率 ${t.accPct}%（${t.hits}/${t.shots}） · 爆头率 ${t.hsPct}% · 破甲伤害 ${t.dmg.toLocaleString()} · 王牌 ${t.sigWeapon} · 穿墙×${t.wallbang} 索降×${t.fastRope} 反投×${t.throwbacks}`;
+    telEl.textContent = `命中率 ${t.accPct}%（${t.hits}/${t.shots}） · 爆头率 ${t.hsPct}% · 破甲伤害 ${t.dmg.toLocaleString()} · 王牌 ${t.sigWeapon} · 穿墙×${t.wallbang} 索降×${t.fastRope} 反投×${t.throwbacks} · 生涯撤离 ${careerLedger.extractions}（累计 ₩${careerLedger.totalLoot.toLocaleString()}）`;
   }
   const host = $('darkroomAlbumFrames');
   if (!host) return;
@@ -354,10 +411,10 @@ function buildContactSheetCanvas() {
   ctx.font = '700 22px "Claude Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('省丹中 · SDZGTA V5.6 · 16:40 暗房结案战报底片', 24, 30);
+  ctx.fillText('省丹中 · SDZGTA V5.8 · 16:40 暗房结案战报底片', 24, 30);
 
   const opName = DREAMCORE_OPERATORS[player.operatorId]?.name || player.operatorId;
-  const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)}`;
+  const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)} · 生涯撤离 ${careerLedger.extractions} 次`;
   ctx.fillStyle = '#d8c9b4';
   ctx.font = '500 13px "Claude Sans", sans-serif';
   ctx.fillText(statsTxt, 24, 62);
@@ -501,6 +558,9 @@ function triggerHighlightStamp(title, sub = '', isSpecial = false, streakLabel =
 function registerLocalHighlightKill(bot, opts = {}) {
   player.killStreak = player.killStreakTimer > 0 ? player.killStreak + 1 : 1;
   player.killStreakTimer = 7.5;
+  careerLedger.careerKills++;
+  if (player.killStreak > careerLedger.bestStreak) careerLedger.bestStreak = player.killStreak;
+  saveCareerLedger();
   const streakNames = ['', '', '双连破敌', '三连席卷', '四连横扫', '五连绝尘'];
   const sLabel = player.killStreak >= 2 ? (streakNames[Math.min(5, player.killStreak)] || `${player.killStreak}连破敌`) : '';
   const victim = bot?.name || '目标';
@@ -2133,6 +2193,10 @@ function teleportToStop(stopIdOrIndex) {
   player.vel.set(0, 0, 0);
   player.parachute = false;
   player.fastRoping = false;
+  player.vaultState = null;
+  player.stepSmoothY = 0;
+  player.coverBraced = false;
+  player.coverPeekSmooth = 0;
   fastRopeMesh.visible = false;
   player.grounded = true;
   player.yaw = Math.atan2((safe.x + ORIGIN_X) - stop.tx, (safe.z + ORIGIN_Y) - stop.ty);
@@ -2154,8 +2218,52 @@ function triggerWeaponInspect() {
   return ok;
 }
 
+function tryStartPlayerVault(forceProbe = null) {
+  if (!world?.collider || player.vehicle || player.swimming || player.vaultState || player.downed || !player.alive) return null;
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  const probe = forceProbe || world.collider.probeVaultOrMantle(player.pos, fx, fz);
+  if (!probe) return null;
+  const fromSlide = player.slideTimer > 0.05;
+  const vaultDur = fromSlide ? Math.max(0.22, (probe.duration || 0.36) * 0.88) : (probe.duration || 0.36);
+  if (fromSlide) player.slideCancelCount++;
+  player.vaultState = {
+    ...probe,
+    duration: vaultDur,
+    t: 0,
+    handWorld: new THREE.Vector3(probe.handX, probe.handY, probe.handZ),
+  };
+  if (probe.kind === 'mantle') player.mantleCount++;
+  else player.vaultCount++;
+  player.slideTimer = 0;
+  player.grounded = false;
+  player.vel.y = 0;
+  player.coverBraced = false;
+  player.coverPeekLift = 0;
+  player.canVaultAhead = false;
+  player.canMantleAhead = false;
+  weapons?.addJumpImpulse?.(1.1);
+  audio.playVaultMantle(probe.kind === 'mantle', probe.surface, 0);
+  vfx.spawnFootContact(player.vaultState.handWorld, probe.surface, 0.9);
+  // V5.8 Glass-Breach Parkour: shatter window glass cleanly when vaulting through a glass sill/pane
+  const glassAhead = probe.surface === 'glass' ||
+    world.collider.raycastWorld(
+      new THREE.Vector3(player.pos.x, probe.crestY - 0.12, player.pos.z),
+      new THREE.Vector3(fx, 0, fz),
+      1.45
+    )?.role === 'glass';
+  if (glassAhead) {
+    player.glassVaultCount++;
+    vfx.spawnImpact(player.vaultState.handWorld, new THREE.Vector3(-fx, 0.18, -fz).normalize(), 'glass', 1.25);
+    audio.playGlassShatter(0);
+  }
+  hudAcc = 1.0;
+  return { ok: true, kind: probe.kind, crestY: +probe.crestY.toFixed(2), endY: +probe.endY.toFixed(2), surface: probe.surface, fromSlide, glassBreached: glassAhead };
+}
+
 function triggerJumpOrParachute() {
   if (player.vehicle) return;
+  if (player.vaultState) return;
   if (!player.grounded && player.pos.y > 4.5 && !player.parachute) {
     player.parachute = true;
     showNotice('已展开战术降落伞！');
@@ -2164,14 +2272,22 @@ function triggerJumpOrParachute() {
   if (player.swimming) {
     // Realistic water treading upward stroke in deep water
     player.vel.y = Math.min(3.2, player.vel.y + 3.0);
+    audio.playWaterStroke(0);
     world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.8);
     return;
   }
   if (player.grounded || player.inWater) {
+    // V5.7+V5.8 Priority-0 Parkour Hurdle Vault / High-Ledge Mantle (with Slide-Cancel momentum!)
+    if (tryStartPlayerVault()) return;
     const headRoom = world.collider.ceilingAt(player.pos.x, player.pos.z, player.pos.y, 2.2);
     if (headRoom !== null && headRoom < player.pos.y + 1.88) {
       showNotice('头顶空间不足，无法起跳', 1000);
       return;
+    }
+    if (player.slideTimer > 0.05) {
+      player.vel.x *= 1.14;
+      player.vel.z *= 1.14;
+      player.slideCancelCount++;
     }
     player.vel.y = 5.4;
     player.grounded = false;
@@ -2289,6 +2405,10 @@ function triggerPlayerUnstuck(manual = false) {
   player.grounded = true;
   player.parachute = false;
   player.fastRoping = false;
+  player.vaultState = null;
+  player.stepSmoothY = 0;
+  player.coverBraced = false;
+  player.coverPeekSmooth = 0;
   fastRopeMesh.visible = false;
   player._stuckCheckAcc = 0;
   player._stuckAnchor.copy(player.pos);
@@ -2369,6 +2489,10 @@ function enterVehicle(v, preferredSeat = -1) {
   player.awpZoomStage = 0;
   player.parachute = false;
   player.fastRoping = false;
+  player.vaultState = null;
+  player.stepSmoothY = 0;
+  player.coverBraced = false;
+  player.coverPeekSmooth = 0;
   fastRopeMesh.visible = false;
   if (seatIdx === 0) v.aiDriveInput = null;
   touchHud.setVehicleDomain(v.domain, seatIdx);
@@ -2935,7 +3059,7 @@ function tryFireLocal(opts = {}) {
   });
   if (fired) {
     player.shotsFired++;
-    const recoilScale = player.assistMode ? 0.48 : 1.0;
+    const recoilScale = (player.assistMode ? 0.48 : 1.0) * (player.coverBraced ? 0.58 : 1.0);
     const pitchKick = fired.pitchKick * recoilScale;
     const yawKick = fired.yawKick * recoilScale;
     player.pitch = THREE.MathUtils.clamp(player.pitch + pitchKick, -1.45, 1.45);
@@ -4341,6 +4465,58 @@ function updatePlayerLocomotion(dt) {
     if (fastRopeFadeTimer <= 0 && !player.fastRoping) fastRopeMesh.visible = false;
   }
 
+  // V5.7 Active Tactical Parkour Vault / High-Ledge Mantle Trajectory!
+  if (player.vaultState) {
+    const vs = player.vaultState;
+    vs.t += dt / Math.max(0.20, vs.duration || 0.36);
+    const u = Math.min(1, vs.t);
+    const arc = Math.sin(u * Math.PI);
+    player.pos.x = THREE.MathUtils.lerp(vs.startX, vs.endX, u);
+    player.pos.z = THREE.MathUtils.lerp(vs.startZ, vs.endZ, u);
+    const linY = THREE.MathUtils.lerp(vs.startY, vs.endY, u);
+    const crestLift = Math.max(0.16, (vs.crestY + (vs.kind === 'vault' ? 0.18 : 0.08)) - linY);
+    player.pos.y = linY + arc * crestLift;
+    player.vel.set((vs.endX - vs.startX) / Math.max(0.2, vs.duration), 0, (vs.endZ - vs.startZ) / Math.max(0.2, vs.duration));
+    player.grounded = false;
+    player.stepSmoothY *= Math.exp(-19 * dt);
+    player.coverPeekSmooth *= Math.exp(-14 * dt);
+    if (u >= 1) {
+      player.pos.set(vs.endX, vs.endY, vs.endZ);
+      world.collider.depenetrateCharacter(player.pos, vs.mustCrouch ? 1.15 : 1.68);
+      player.grounded = true;
+      player.vel.y = 0;
+      if (vs.mustCrouch) player.crouch = true;
+      player.vaultState = null;
+      weapons?.addJumpImpulse?.(-1.2);
+      audio.playFootstep(vs.surface || 'stone', 4.2);
+      vfx.spawnFootContact(player.pos, vs.surface || 'stone', 0.9);
+      hudAcc = 1.0;
+    }
+    const avatarVisibleV = !player.firstPerson && !player.ads;
+    playerAvatar.root.visible = avatarVisibleV;
+    playerAvatar.root.position.copy(player.pos);
+    playerAvatar.root.rotation.y = player.yaw;
+    if (avatarVisibleV) {
+      playerAvatar.updateAnimation(dt, {
+        speed: Math.hypot(player.vel.x, player.vel.z),
+        crouch: false,
+        vaulting: Boolean(player.vaultState),
+        vaultProgress: player.vaultState ? player.vaultState.t : 1,
+        vaultHandWorld: vs.handWorld,
+        pitch: player.pitch,
+        collider: world.collider,
+        nearCamera: true,
+        voiceLevel: audio.getVoiceAmplitude(dt),
+      });
+    } else {
+      playerAvatar.updateFirstPersonHidden(dt, {
+        airborne: false,
+        voiceLevel: audio.getVoiceAmplitude(dt),
+      });
+    }
+    return;
+  }
+
   // Realistic crouch stand-up headroom guard (NEVER clip head upward into desks, stairs or low ceilings!)
   const wantsCrouch = player.ctrlCrouch || player.toggleCrouch || player.slideTimer > 0;
   if (wantsCrouch) {
@@ -4421,6 +4597,7 @@ function updatePlayerLocomotion(dt) {
     }
   }
 
+  const preMoveY = player.pos.y;
   const res = world.collider.moveCharacter(player.pos, player.vel.x * dt, player.vel.z * dt, {
     crouch: player.crouch || player.slideTimer > 0,
     airborne: !player.grounded,
@@ -4428,6 +4605,25 @@ function updatePlayerLocomotion(dt) {
   player.inWater = res.inWater;
   player.swimming = !!res.swimming;
   player.surface = res.surface || 'stone';
+
+  // V5.7 Smooth Stair & Curb Step-Up Camera Spring (eliminates 1-frame 18–35cm vertical stair pops!)
+  if (player.grounded && !player.swimming) {
+    const dyStep = player.pos.y - preMoveY;
+    if (Math.abs(dyStep) > 0.015 && Math.abs(dyStep) <= 0.46) {
+      player.stepSmoothY = THREE.MathUtils.clamp(player.stepSmoothY - dyStep, -0.34, 0.34);
+    }
+  }
+  player.stepSmoothY *= Math.exp(-19 * dt);
+  if (Math.abs(player.stepSmoothY) < 0.0005) player.stepSmoothY = 0;
+
+  // V5.7 Campus Soft-Foliage / Hedge Physical Brushing (gentle drag, leaf scatter VFX, organic rustle foley & stealth trade-off!)
+  player.foliageOverlap = world.collider.queryFoliageOverlap(player.pos.x, player.pos.y, player.pos.z);
+  if (player.foliageRustleCd > 0) player.foliageRustleCd = Math.max(0, player.foliageRustleCd - dt);
+  if (player.foliageOverlap > 0.05) {
+    const brushDrag = 1 - 0.12 * player.foliageOverlap * Math.min(1, dt * 12);
+    player.vel.x *= brushDrag;
+    player.vel.z *= brushDrag;
+  }
 
   // Physical Solid Separation against Bots & Parked Vehicles (ZERO walking straight through bodies or cars!)
   const pushFromCircle = (ox, oz, oy, minR, maxDy) => {
@@ -4476,8 +4672,9 @@ function updatePlayerLocomotion(dt) {
       player.fastRoping = false;
       fastRopeFadeTimer = 0.4;
     }
-    if (Math.hypot(player.vel.x, player.vel.z) > 0.6 && Math.random() < dt * 4.5) {
-      world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.65);
+    if (Math.hypot(player.vel.x, player.vel.z) > 0.55) {
+      audio.playWaterStroke(0);
+      if (Math.random() < dt * 4.5) world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.72);
     }
   } else if (!player.grounded) {
     const nextY = player.pos.y + player.vel.y * dt;
@@ -4524,6 +4721,7 @@ function updatePlayerLocomotion(dt) {
       weapons?.addJumpImpulse(-Math.min(3.4, 1.4 + landedImpactVy * 0.35));
       playerAvatar.applyLandingImpact(landedImpactVy);
       audio.playFootstep(player.inWater ? 'water' : player.surface, Math.min(8, 3.5 + landedImpactVy * 0.5));
+      vfx.spawnFootContact(player.pos, player.inWater ? 'water' : player.surface, Math.min(1.5, 0.7 + landedImpactVy * 0.12));
       if (player.inWater) world.pond?.addRipple?.(player.pos.x, player.pos.z, 1.2);
       if (wasFastRope) {
         player.fastRopeCombatWindow = 5.5;
@@ -4557,6 +4755,23 @@ function updatePlayerLocomotion(dt) {
   player.hitPunchRoll = THREE.MathUtils.lerp(player.hitPunchRoll, 0, Math.min(1, dt * 11));
 
   const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+  if (player.grounded && horizSpeed > 0.5) {
+    player.gaitBobPhase += horizSpeed * dt * 2.15;
+  }
+  // V5.7 Foliage brush rustle & dislodged leaves when pushing through hedges
+  if (player.foliageOverlap > 0.15 && horizSpeed > 1.05 && player.foliageRustleCd <= 0) {
+    player.foliageRustleCd = 0.28;
+    player.foliageTouches++;
+    vfx.spawnFoliageRustle({ x: player.pos.x, y: player.pos.y + 0.9, z: player.pos.z }, player.vel, 5);
+    audio.playFoliageRustle(horizSpeed, 0);
+    if (!isSilentWalk && !player.crouch) director?.emitSound?.(player.pos, 'step');
+  }
+  // V5.7 Tactical Slide surface friction dust trail
+  if (player._slideFxCd > 0) player._slideFxCd = Math.max(0, player._slideFxCd - dt);
+  if (player.slideTimer > 0 && horizSpeed > 3.0 && player._slideFxCd <= 0) {
+    player._slideFxCd = 0.09;
+    vfx.spawnFootContact(player.pos, player.inWater ? 'water' : player.surface, 1.25);
+  }
   // CS:GO Silent Walk (Shift) & Crouch emit zero audible footsteps!
   if (player.grounded && horizSpeed > 1.2 && !isSilentWalk && !player.crouch && player.slideTimer <= 0) {
     player.stepPhase += horizSpeed * dt * 2.2;
@@ -4564,7 +4779,42 @@ function updatePlayerLocomotion(dt) {
     if (half !== player.lastStepHalf) {
       player.lastStepHalf = half;
       audio.playFootstep(player.inWater ? 'water' : player.surface, horizSpeed);
+      if (horizSpeed > 3.5 || player.inWater) {
+        vfx.spawnFootContact(player.pos, player.inWater ? 'water' : player.surface, 0.8);
+      }
       if (player.inWater) world.pond?.addRipple?.(player.pos.x, player.pos.z, 0.55);
+    }
+  }
+
+  // V5.7 20Hz Contextual Cover Bracing (ADS / Crouch Weapon Rest + Smart Low-Cover Tiptoe Peek) & 12Hz Forward Vault Prompt
+  player._coverProbeAcc += dt;
+  if (player._coverProbeAcc >= 0.05) {
+    player._coverProbeAcc = 0;
+    if (!player.swimming && !player.downed && horizSpeed < 1.85 && (player.ads || player.crouch)) {
+      const cb = world.collider.probeCoverBrace(player.pos, player.yaw, player.pitch, player.crouch);
+      const nextBraced = Boolean(cb.braced);
+      if (nextBraced && !player.coverBraced && player.ads) audio.playCoverMount(true);
+      player.coverBraced = nextBraced;
+      player.coverMode = nextBraced ? cb.mode : 'none';
+      player.coverPeekLift = (nextBraced && player.ads) ? cb.peekLift : 0;
+    } else {
+      player.coverBraced = false;
+      player.coverMode = 'none';
+      player.coverPeekLift = 0;
+    }
+  }
+  player.coverPeekSmooth = THREE.MathUtils.lerp(player.coverPeekSmooth, player.coverPeekLift, Math.min(1, dt * 14));
+
+  player._vaultPromptAcc += dt;
+  if (player._vaultPromptAcc >= 0.085) {
+    player._vaultPromptAcc = 0;
+    if (player.grounded && !player.swimming && !player.downed && !player.ads) {
+      const vpAhead = world.collider.probeVaultOrMantle(player.pos, fx, fz);
+      player.canVaultAhead = Boolean(vpAhead);
+      player.canMantleAhead = Boolean(vpAhead && vpAhead.kind === 'mantle');
+    } else {
+      player.canVaultAhead = false;
+      player.canMantleAhead = false;
     }
   }
 
@@ -4608,12 +4858,22 @@ function updatePlayerLocomotion(dt) {
   playerAvatar.root.position.copy(player.pos);
   playerAvatar.root.rotation.y = player.yaw;
   if (avatarVisible) {
+    const vFwdLocal = player.vel.x * fx + player.vel.z * fz;
+    const vLatLocal = player.vel.x * rrx + player.vel.z * rrz;
+    const backpedalLocal = vFwdLocal < -0.35;
+    const strafeAngLocal = horizSpeed > 0.35
+      ? THREE.MathUtils.clamp(Math.atan2(vLatLocal, Math.abs(vFwdLocal) + 0.15) * (backpedalLocal ? -0.7 : 0.85), -0.60, 0.60)
+      : 0;
     playerAvatar.updateAnimation(dt, {
       speed: horizSpeed,
       crouch: player.crouch,
       sliding: player.slideTimer > 0,
-      airborne: !player.grounded && !player.parachute,
+      swimming: player.swimming,
+      airborne: !player.grounded && !player.parachute && !player.swimming,
       lean: player.lean,
+      strafeAngle: strafeAngLocal,
+      backpedal: backpedalLocal,
+      reloadProg: weapons?.reloading ? Math.min(1, 1 - weapons.reloadTimer / Math.max(0.1, weapons.reloadDuration)) : 0,
       pitch: player.pitch,
       parachute: player.parachute,
       downed: player.downed,
@@ -4706,7 +4966,8 @@ function updateCamera(dt) {
       const magLabel = def.id === 'awm' ? (player.awpZoomStage === 2 ? '9.5×' : '4.0×') : '3.2×';
       const distStr = weapons.rangefinderDist > 0.5 ? `${weapons.rangefinderDist.toFixed(1)}M` : '---.-M';
       const lockTag = weapons.rangefinderOnTarget ? ' [目标]' : '';
-      rfBadge.textContent = `PiP ${magLabel} · RNG ${distStr}${lockTag} · ${player.breathHold ? '屏息稳定中' : 'SHIFT 屏息'}`;
+      const braceTag = player.coverBraced ? ' · [架枪稳镜]' : '';
+      rfBadge.textContent = `PiP ${magLabel} · RNG ${distStr}${lockTag}${braceTag} · ${player.breathHold ? '屏息稳定中' : 'SHIFT 屏息'}`;
     }
   }
 
@@ -4763,12 +5024,19 @@ function updateCamera(dt) {
   const eyeH = player.downed ? 0.55 : player.slideTimer > 0 ? 0.85 : player.crouch ? 1.15 : 1.62;
   const rx = Math.cos(lookYaw), rz = -Math.sin(lookYaw);
   const landEyeDip = (playerAvatar.impulseSim?.landOffset || 0) * 0.55;
+  const hSpdCam = Math.hypot(player.vel.x, player.vel.z);
+  const gaitBobY = (player.grounded && !player.ads && !player.vaultState && !player.swimming && player.slideTimer <= 0 && hSpdCam > 0.85)
+    ? Math.sin(player.gaitBobPhase * 2) * Math.min(0.020, hSpdCam * 0.0036)
+    : 0;
+  const vaultPitch = player.vaultState ? Math.sin(player.vaultState.t * Math.PI * 2) * 0.042 : 0;
+  const vaultRoll = player.vaultState ? -0.045 * Math.sin(player.vaultState.t * Math.PI) : 0;
+  const dynamicEyeY = player.pos.y + eyeH - landEyeDip + player.stepSmoothY + player.coverPeekSmooth + gaitBobY;
 
   // Anti-Wall-Peek Lean Raycast Clamp (ZERO camera clipping through walls when leaning Q/E/Z!)
   let safeLeanOff = player.lean * 0.42;
   if (Math.abs(safeLeanOff) > 0.01) {
     const sign = Math.sign(safeLeanOff);
-    _camOrigin.set(player.pos.x, player.pos.y + eyeH - landEyeDip, player.pos.z);
+    _camOrigin.set(player.pos.x, dynamicEyeY, player.pos.z);
     _camDir.set(rx * sign, 0, rz * sign);
     const leanHit = world.collider.raycastWorld(_camOrigin, _camDir, Math.abs(safeLeanOff) + 0.22, _camHit);
     if (leanHit) {
@@ -4780,13 +5048,13 @@ function updateCamera(dt) {
   if (player.firstPerson || player.ads) {
     camera.position.set(
       player.pos.x + rx * leanOff,
-      player.pos.y + eyeH - landEyeDip,
+      dynamicEyeY,
       player.pos.z + rz * leanOff
     );
     camera.rotation.set(
-      THREE.MathUtils.clamp(player.pitch + player.hitPunchPitch, -1.44, 1.44),
+      THREE.MathUtils.clamp(player.pitch + player.hitPunchPitch + vaultPitch, -1.44, 1.44),
       lookYaw,
-      -player.lean * 0.12 + player.hitPunchRoll,
+      -player.lean * 0.12 + player.hitPunchRoll + vaultRoll,
       'YXZ'
     );
   } else {
@@ -4842,7 +5110,7 @@ function updateHUD(stats) {
 
   const stanceStr = player.vehicle
     ? `${isLocalDriver() ? '驾驶' : '乘员'}[${player.vehicle.spec.seats?.[player.vehicleSeat]?.label || '座'}] · ${vehicles.countOccupants(player.vehicle)}/${player.vehicle.seats.length}`
-    : `${player.downed ? '重伤' : player.swimming ? '游泳' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
+    : `${player.downed ? '重伤' : player.vaultState ? (player.vaultState.kind === 'mantle' ? '攀爬' : '翻越') : player.swimming ? '游泳' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.coverBraced ? (player.crouch ? '蹲架' : '架枪') : player.foliageOverlap > 0.18 ? '灌木潜行' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
   setCachedText('hudStance', stanceStr);
 
   const th = weapons.activeThrowable;
@@ -5012,15 +5280,20 @@ function updateHUD(stats) {
     setCachedText('interactPrompt', `按 E 登车：${nearVeh.spec.name}（${occ}/${nearVeh.seats.length} 座）`);
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
+  } else if (!player.vehicle && !uiPaused && !player.vaultState && player.canVaultAhead) {
+    setCachedText('interactPrompt', player.canMantleAhead ? '按 Space 攀爬上台' : '按 Space 战术翻越障碍');
+    promptEl.hidden = false;
+    promptEl.style.opacity = adsFade.toFixed(2);
   } else {
     promptEl.hidden = true;
   }
 
-  // V5.4 Mobile Touch Parity: dynamic [反投活雷] / [弹片温雷 R] / driver [纳米修复 R] buttons
+  // V5.4+V5.7 Mobile Touch Parity: dynamic [反投活雷] / [弹片温雷 R] / driver [纳米修复 R] / jump [翻越/攀爬] buttons
   if (touchHud?.enabled) {
     touchHud.setThrowbackPrompt(Boolean(nearThrowback), nearThrowback ? nearThrowback.grenade.fuse : 0);
     const holdingFrag = !isLocalDriver() && !uiPaused && def.category === 'THROWABLE' && th?.id === 'frag' && (weapons.throwableCounts.frag || 0) > 0;
     touchHud.setCookPrompt(holdingFrag || weapons.throwCookingLive, weapons.throwCookingLive ? weapons.throwCookFuse : 0);
+    touchHud.setVaultPrompt(Boolean(!player.vehicle && player.canVaultAhead), Boolean(player.canMantleAhead));
     if (player.vehicle) {
       touchHud.setExitLabel(dynamicTouchExit);
     } else {
@@ -5112,7 +5385,12 @@ function animate(now) {
       breathHold: player.breathHold,
       strafeVel,
       crouch: player.crouch,
-      sprinting: spd > 4.2 && !player.crouch && !isSilentWalkNow && !player.ads && !player.vehicle,
+      sprinting: spd > 4.2 && !player.crouch && !isSilentWalkNow && !player.ads && !player.vehicle && !player.vaultState,
+      swimming: player.swimming,
+      inWater: player.inWater,
+      foliageOverlap: player.foliageOverlap,
+      coverBraced: player.coverBraced,
+      vaultProgress: player.vaultState ? player.vaultState.t : 0,
       actors,
       vehicles,
     });
@@ -5300,8 +5578,15 @@ function animate(now) {
         }
       },
       onVictory: (msg) => {
+        recordCareerVictory(director.mode, director.bagValue);
+        triggerHighlightStamp(
+          director.mode === 'hazard' ? '绿烟撤离' : '演训夺冠',
+          `带出 ₩${(director?.bagValue || 0).toLocaleString()} · 淘汰 ${player.kills}`,
+          true,
+          '结案归档'
+        );
         renderDarkroomAlbumDOM();
-        showNotice(`${msg}（按 Esc 可在暗房相册一键冲洗 013 战报底片 PNG）`, 6500);
+        showNotice(`${msg}（已写入 013 生涯卷宗 · 按 Esc 可一键冲洗暗房战报 PNG）`, 6500);
       },
     }, camera, vehicles);
 
@@ -5312,6 +5597,10 @@ function animate(now) {
       yaw: player.yaw, pitch: player.pitch,
       speed: spd,
       crouch: player.crouch, lean: player.lean, parachute: player.parachute,
+      vaulting: Boolean(player.vaultState),
+      swimming: player.swimming,
+      sliding: player.slideTimer > 0,
+      reloading: Boolean(weapons?.reloading || weapons?.plateInsertTimer > 0),
       weaponId: isLocalTurretGunner() ? getLocalTurret().spec.weaponId : weapons.activeId,
       operatorId: player.operatorId,
       vehicleId: veh?.id || null,
@@ -5705,9 +5994,14 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.6)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.8)
   window.__SDZGTA__ = {
-    version: '5.6.0',
+    version: '5.8.0',
+    getCareerLedger: () => ({ ...careerLedger }),
+    triggerVaultOrMantle: (forceProbe = null) => tryStartPlayerVault(forceProbe),
+    probeVaultAhead: () => world.collider.probeVaultOrMantle(player.pos, -Math.sin(player.yaw), -Math.cos(player.yaw)),
+    probeCoverBrace: () => world.collider.probeCoverBrace(player.pos, player.yaw, player.pitch, player.crouch),
+    queryFoliageAtPlayer: () => world.collider.queryFoliageOverlap(player.pos.x, player.pos.y, player.pos.z),
     toggleVehicleLights: (forceState = null) => toggleLocalVehicleLights(forceState),
     refreshRooms: () => refreshLobbyRooms(),
     setWeatherPreset: (idx) => {
@@ -5900,6 +6194,10 @@ async function boot() {
       return !el.hidden;
     },
     resetPerfStats: () => {
+      governor.setMode(governor.mode || 'auto');
+      governor.emaMs = 12.0;
+      governor.fps = 83;
+      governor._slowStreak = 0;
       postPipeline?.resetFboResizes?.();
       activeHighlightStamp = null;
       pendingHighlightSnapshot = false;
@@ -5908,6 +6206,15 @@ async function boot() {
       player.fastRoping = false;
       player.fastRopeCombatWindow = 0;
       player.fallDamageCount = 0;
+      player.vaultState = null;
+      player.stepSmoothY = 0;
+      player.coverBraced = false;
+      player.coverMode = 'none';
+      player.coverPeekLift = 0;
+      player.coverPeekSmooth = 0;
+      player.foliageOverlap = 0;
+      player.canVaultAhead = false;
+      player.canMantleAhead = false;
       fastRopeFadeTimer = 0;
       fastRopeMesh.visible = false;
       if (director) {
@@ -6007,7 +6314,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.6.0',
+      version: '5.8.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -6173,6 +6480,10 @@ async function boot() {
       player.grounded = true;
       player.parachute = false;
       player.fastRoping = false;
+      player.vaultState = null;
+      player.stepSmoothY = 0;
+      player.coverBraced = false;
+      player.coverPeekSmooth = 0;
       fastRopeMesh.visible = false;
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, false);
@@ -6186,6 +6497,10 @@ async function boot() {
       player.grounded = true;
       player.parachute = false;
       player.fastRoping = false;
+      player.vaultState = null;
+      player.stepSmoothY = 0;
+      player.coverBraced = false;
+      player.coverPeekSmooth = 0;
       fastRopeMesh.visible = false;
       $('noticeToast').hidden = true;
       atmosphere.update(player.pos, 0, false);
@@ -6289,7 +6604,23 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.6.0',
+      version: '5.8.0',
+      vaulting: Boolean(player.vaultState),
+      vaultCount: player.vaultCount || 0,
+      mantleCount: player.mantleCount || 0,
+      slideCancelCount: player.slideCancelCount || 0,
+      glassVaultCount: player.glassVaultCount || 0,
+      ricochetShots: weapons.ricochetShots || 0,
+      companionStealthSyncs: director.companionStealthSyncs || 0,
+      legStaggerHits: director.legStaggerHits || 0,
+      careerExtractions: careerLedger.extractions,
+      coverBraced: Boolean(player.coverBraced),
+      coverMode: player.coverMode || 'none',
+      foliageOverlap: +Number(player.foliageOverlap || 0).toFixed(3),
+      foliageTouches: player.foliageTouches || 0,
+      stepSmoothY: +Number(player.stepSmoothY || 0).toFixed(4),
+      aiVaultCount: director.aiVaultCount || 0,
+      aiCoverPeeks: director.aiCoverPeeks || 0,
       headlightsOn: Boolean(player.vehicle?.headlightsOn),
       sharedLightIntensity: Number((vehicles.sharedHeadlight?.intensity || 0).toFixed(1)),
       shotsFired: player.shotsFired || 0,

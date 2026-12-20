@@ -20,7 +20,7 @@ import { VehicleSystem, VEHICLE_SPECS, TURRET_SPECS } from '../src/game/vehicles
 import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
 import { TacticalAvatar, OPERATOR_ORDER, stripZeroMorphTargets } from '../src/game/entities/TacticalAvatar.js';
 import { spatializeStaticMeshes } from '../src/engine/CampusWorld.js';
-import { WorldPartitionHLOD } from '../src/engine/render/PerformanceOptimizer.js';
+import { WorldPartitionHLOD, AdaptiveQualityGovernor } from '../src/engine/render/PerformanceOptimizer.js';
 import { buildFarCanopyGeometry } from '../src/engine/render/CampusNature.js';
 import {
   solveTwoBoneIK,
@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.6.0', `Expected server version 5.6.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.8.0', `Expected server version 5.8.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.6.0', `Server /api/health must report version 5.6.0 (got ${health52.version})`);
+      assert.equal(health52.version, '5.8.0', `Server /api/health must report version 5.8.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1847,7 +1847,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '5.6.0', `/api/rooms must report version 5.6.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '5.8.0', `/api/rooms must report version 5.8.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1872,7 +1872,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V5.6'), 'index.html must expose V5.6 live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V5.8'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -1887,8 +1887,340 @@ async function run() {
     }
   })();
 
+  // 21. V5.7 44-Bone Character Biomechanics (Strafe Twist, Gaze, Swim, Vault Plant IK, 3P Reload IK) + Parkour Vault/Mantle + Foliage + Cover Brace + Zero-Byte MP Pose Flags
+  await (async () => {
+    const t35 = performance.now();
+    try {
+      // 21a. Synthetic Arena: Ground Floor + 0.85m Hurdle Vault Barrier + 1.35m High Ledge Platform + 2.35m Reject Wall + Soft Hedge Proxy
+      const col57 = new CampusCollider();
+      const addBoxMesh = (name, matName, w, h, d, cx, cy, cz) => {
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshBasicMaterial({ name: matName })
+        );
+        m.name = name;
+        m.position.set(cx, cy, cz);
+        m.updateMatrixWorld(true);
+        col57._ingestMesh(m, name, true);
+      };
+      // Walkable 30m x 30m arena floor at y = 0 (top surface at y = 0)
+      addBoxMesh('arena_floor', 'stone_floor', 30, 0.2, 30, 0, -0.1, 0);
+      // 0.85m thin hurdle barrier at z = -1.0 (from z = -0.82 to -1.18, y = 0..0.85)
+      addBoxMesh('low_barrier_rail', 'metal_rail', 4.0, 0.85, 0.36, 0, 0.425, -1.0);
+      // 1.35m high climbable platform at x = 6, z = -1.8 (2.6m deep so top is walkable!)
+      addBoxMesh('high_ledge_crate', 'wood_crate', 3.0, 1.35, 2.6, 6, 0.675, -2.0);
+      // 2.35m tall un-climbable wall at x = -6, z = -1.0
+      addBoxMesh('tall_wall', 'stone_wall', 3.0, 2.35, 0.4, -6, 1.175, -1.0);
+      // Soft campus hedge proxy at x = 0, z = 4.5
+      const hedgeMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 1.4), new THREE.MeshBasicMaterial({ name: 'hedge_bush' }));
+      hedgeMesh.name = '~hedge_qa';
+      hedgeMesh.position.set(0, 0.6, 4.5);
+      hedgeMesh.updateMatrixWorld(true);
+      col57._addProxy(hedgeMesh, 'hedge');
+
+      // Test 1: Vault over 0.85m barrier onto far side (z < -1.2)
+      const vaultProbe = col57.probeVaultOrMantle(new THREE.Vector3(0, 0, -0.25), 0, -1);
+      assert.ok(vaultProbe && vaultProbe.kind === 'vault', `Expected 'vault' over 0.85m barrier, got ${JSON.stringify(vaultProbe)}`);
+      assert.ok(vaultProbe.crestY >= 0.80 && vaultProbe.crestY <= 0.90, `Vault crestY should be ~0.85m (got ${vaultProbe.crestY})`);
+      assert.ok(vaultProbe.endZ < -1.18 && Math.abs(vaultProbe.endY) < 0.08, `Vault must land cleanly on far ground (endZ=${vaultProbe.endZ}, endY=${vaultProbe.endY})`);
+
+      // Test 2: Mantle onto 1.35m platform (endY ~ 1.35m)
+      const mantleProbe = col57.probeVaultOrMantle(new THREE.Vector3(6, 0, -0.15), 0, -1);
+      assert.ok(mantleProbe && mantleProbe.kind === 'mantle', `Expected 'mantle' onto 1.35m platform, got ${JSON.stringify(mantleProbe)}`);
+      assert.ok(mantleProbe.endY >= 1.30 && mantleProbe.endY <= 1.40, `Mantle must climb onto 1.35m top (got ${mantleProbe.endY})`);
+
+      // Test 3: Reject 2.35m tall wall
+      const wallReject = col57.probeVaultOrMantle(new THREE.Vector3(-6, 0, -0.25), 0, -1);
+      assert.equal(wallReject, null, `2.35m tall wall must NOT be vaultable/mantleable (got ${JSON.stringify(wallReject)})`);
+
+      // Test 4: Soft foliage overlap sensor (0 outside, > 0 inside hedge)
+      assert.equal(col57.queryFoliageOverlap(0, 0, 0), 0, 'Clear road must report 0 foliage overlap');
+      const hedgePen = col57.queryFoliageOverlap(0, 0, 4.5);
+      assert.ok(hedgePen > 0.5, `Inside ~hedge proxy must report strong overlap (got ${hedgePen})`);
+
+      // Test 5: Contextual Cover Brace behind 0.85m barrier (crouched -> mode='top' & peekLift > 0)
+      const braceTop = col57.probeCoverBrace(new THREE.Vector3(0, 0, -0.22), 0, 0, true);
+      assert.ok(braceTop.braced && braceTop.mode === 'top' && braceTop.peekLift > 0.1, `Crouched behind 0.85m barrier must trigger top cover brace + peekLift (got ${JSON.stringify(braceTop)})`);
+
+      // 21b. VFXPool & ProceduralAudio V5.7 zero-DC contact particles & acoustic foley
+      const sc57 = new THREE.Scene();
+      const cam57 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
+      const vfx57 = new VFXPool(sc57);
+      const aud57 = new ProceduralAudio();
+      const childCountBefore = sc57.children.length;
+      vfx57.spawnFoliageRustle(new THREE.Vector3(0, 0.9, 4.5), new THREE.Vector3(2, 0, 0), 6);
+      vfx57.spawnFootContact(new THREE.Vector3(0, 0, 0), 'grass', 1.1);
+      assert.equal(sc57.children.length, childCountBefore, 'V5.7 foliage & foot contact VFX must add ZERO new scene meshes');
+      assert.ok(vfx57.foliageRustleCount >= 1 && vfx57.footContactCount >= 1 && vfx57.sparkItems.length >= 9, 'VFXPool must track foliage & foot contact particles in sparks pool');
+      aud57.playVaultMantle(false, 'metal', 0);
+      aud57.playFoliageRustle(4.0, 0);
+      aud57.playCoverMount(true);
+      aud57.playWaterStroke(0);
+      const diagAud57 = aud57.getAcousticDiagnostics();
+      assert.ok(
+        diagAud57.vaultMantleCount >= 1 && diagAud57.foliageRustleCount >= 1 && diagAud57.coverMountCount >= 1 && diagAud57.waterStrokeCount >= 1,
+        `ProceduralAudio must report all 4 V5.7 acoustic counters (${JSON.stringify(diagAud57)})`
+      );
+
+      // 21c. 44-Bone Skinned Avatar Biomechanics (Vault Plant IK, Swim Pose, Strafe Twist, Backpedal, Gaze & 3P Reload IK)
+      const buildSynthetic44BoneScene = () => {
+        const rigRoot = new THREE.Group();
+        const mkBone = (name, x, y, z, parent) => {
+          const b = new THREE.Bone();
+          b.name = name;
+          b.position.set(x, y, z);
+          parent.add(b);
+          return b;
+        };
+        const pelvis = mkBone('Pelvis', 0, 0.92, 0, rigRoot);
+        const spine1 = mkBone('Spine1', 0, 0.14, 0, pelvis);
+        const spine2 = mkBone('Spine2', 0, 0.16, 0, spine1);
+        const chest = mkBone('Chest', 0, 0.18, 0, spine2);
+        const neck = mkBone('Neck', 0, 0.16, 0, chest);
+        mkBone('Head', 0, 0.14, 0, neck);
+        for (const [side, sx] of [['L', 1], ['R', -1]]) {
+          const cl = mkBone(`Clavicle_${side}`, sx * 0.08, 0.12, 0, chest);
+          const ua = mkBone(`UpperArm_${side}`, sx * 0.12, 0, 0, cl);
+          const fa = mkBone(`ForeArm_${side}`, 0, -0.26, 0, ua);
+          const tw = mkBone(`ForeArmTwist_${side}`, 0, -0.12, 0, fa);
+          const hd = mkBone(`Hand_${side}`, 0, -0.12, 0, tw);
+          for (const fn of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
+            const f1 = mkBone(`${fn}1_${side}`, 0, -0.05, 0, hd);
+            mkBone(`${fn}2_${side}`, 0, -0.03, 0, f1);
+          }
+          const th = mkBone(`Thigh_${side}`, sx * 0.10, -0.04, 0, pelvis);
+          const sh = mkBone(`Shin_${side}`, 0, -0.42, 0, th);
+          mkBone(`Foot_${side}`, 0, -0.40, 0, sh);
+        }
+        const dummyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ name: 'Jacket' }));
+        rigRoot.add(dummyMesh);
+        const makeClip = (name) => new THREE.AnimationClip(name, 1.0, [
+          new THREE.VectorKeyframeTrack('Pelvis.position', [0, 0.5, 1], [0, 0.92, 0, 0, 0.94, 0, 0, 0.92, 0]),
+        ]);
+        return { scene: rigRoot, animations: ['Idle', 'Walk', 'Run', 'CrouchIdle', 'CrouchWalk', 'Jump'].map(makeClip) };
+      };
+      const av57 = new TacticalAvatar({ team: 'alpha', role: 'operator', operatorId: 'student', weaponId: 'qbz191' });
+      av57._mountSkinnedAsset('student', buildSynthetic44BoneScene());
+      sc57.add(av57.root);
+      av57.root.position.set(0, 0, -0.25);
+
+      // Strafe twist + Cervical Gaze + 3P Chest-Pouch Reload IK + Backpedal negative timeScale
+      for (let k = 0; k < 10; k++) {
+        av57.updateAnimation(0.05, {
+          speed: 3.6,
+          crouch: false,
+          pitch: 0,
+          strafeAngle: 0.55,
+          backpedal: true,
+          gazeYaw: 0.62,
+          gazePitch: 0.12,
+          reloadProg: 0.45,
+          collider: col57,
+          nearCamera: true,
+        });
+      }
+      const rigStrafe = av57.getRigDiagnostics();
+      assert.ok(av57.actions.Walk.getEffectiveTimeScale() < 0, `Backpedal must reverse Walk NLA timeScale (got ${av57.actions.Walk.getEffectiveTimeScale()})`);
+      assert.ok(Math.abs(rigStrafe.strafeTwist) > 0.25, `44-bone avatar must apply lower-body strafeTwist (got ${rigStrafe.strafeTwist})`);
+      assert.ok(Math.abs(rigStrafe.gazeYaw) > 0.25, `44-bone avatar must track cervical gazeYaw (got ${rigStrafe.gazeYaw})`);
+      assert.ok(rigStrafe.reloadIk >= 0.40, `44-bone avatar must execute 3P chest-pouch reload IK (got ${rigStrafe.reloadIk})`);
+
+      // Vault Left-Hand Crest Plant IK
+      const handPt = new THREE.Vector3(vaultProbe.handX, vaultProbe.handY, vaultProbe.handZ);
+      av57.updateAnimation(0.05, {
+        speed: 3.8,
+        vaulting: true,
+        vaultProgress: 0.5,
+        vaultHandWorld: handPt,
+        collider: col57,
+        nearCamera: true,
+      });
+      const rigVault = av57.getRigDiagnostics();
+      assert.ok(rigVault.vaulting && rigVault.vaultPlant > 0.9, `Vaulting 44-bone avatar must plant left hand on crest (got ${JSON.stringify(rigVault)})`);
+
+      // Aquatic Swimming Posture
+      av57.updateAnimation(0.05, { speed: 2.2, swimming: true, collider: col57, nearCamera: true });
+      const rigSwim = av57.getRigDiagnostics();
+      assert.equal(rigSwim.swimming, true, '44-bone avatar must report active swimming posture');
+
+      // 21d. AI Bot Autonomous Obstacle Vaulting over 0.85m barrier
+      const w57 = new WeaponSystem(sc57, cam57, col57, vfx57, aud57, null);
+      const dir57 = new BotAndHordeDirector(sc57, col57, w57, vfx57, aud57);
+      dir57.mode = 'sandbox';
+      dir57.waypoints = [{ id: 'goal_far', name: 'Far', pos: new THREE.Vector3(0, 0, -9.5), indoor: false, outer: false }];
+      const vBot = dir57._spawnBot({ team: 'bravo', role: 'operator', operatorId: 'student', customPos: new THREE.Vector3(0, 0, -0.20) });
+      vBot.pos.set(0, 0, -0.20);
+      vBot.avatar.root.position.set(0, 0, -0.20);
+      vBot.targetWp = 0;
+      const mockPlayer57 = { id: 'local', pos: new THREE.Vector3(120, 0, 120), alive: true, team: 'bravo', crouch: false, downed: false };
+      for (let step = 0; step < 30; step++) {
+        dir57.update(0.04, mockPlayer57, [], null, null, null);
+      }
+      assert.ok(dir57.aiVaultCount >= 1, `AI bot must autonomously vault over 0.85m barrier (aiVaultCount=${dir57.aiVaultCount})`);
+      assert.ok(vBot.pos.z < -1.18, `Vaulting AI bot must cross onto far side of barrier (z=${vBot.pos.z.toFixed(2)})`);
+
+      // 21e. MultiplayerClient Zero-Byte Pose Flags Bits 5..8 (vaulting, swimming, sliding, reloading) Round-Trip
+      const net57 = new MultiplayerClient(sc57, {});
+      const encodedFlags = 1 | 4 | (1 << 3) | 32 | 64 | 128 | 256;
+      net57._applyCompactPeer({ id: 'p_v57', p: [1, 0, 2, 0.4, 0.1, 3.2], f: encodedFlags, tm: 'alpha', w: 'qbz191', o: 'student' });
+      const peer57 = net57.peers.get('p_v57');
+      assert.ok(
+        peer57 && peer57.state.vaulting === true && peer57.state.swimming === true && peer57.state.sliding === true && peer57.state.reloading === true,
+        `MultiplayerClient must unpack Bits 5..8 pose flags cleanly (got ${JSON.stringify(peer57?.state)})`
+      );
+
+      // 21f. Static Guards for V5.7
+      const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+      const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+      const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
+      assert.ok(html57.includes('SDZGTA V5.8'), 'index.html must declare SDZGTA V5.8');
+      assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
+      assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
+      assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
+
+      report.passed++;
+      report.checks.push({ name: 'V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8', ok: true, ms: +(performance.now() - t35).toFixed(1) });
+      console.log(`  [PASS] V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8 (${(performance.now() - t35).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed = (report.failed || 0) + 1;
+      report.checks.push({ name: 'V5.7 check 35', ok: false, error: err.message });
+      console.error('  [FAIL] V5.7 check 35:', err.message);
+      throw err;
+    }
+  })();
+
+  // 22. V5.8 Shallow-Angle Bullet Ricochet + Companion Stealth Crouch Sync + Leg-Shot Limp + Governor Spike Immunity + Career Dossier
+  (() => {
+    const t36 = performance.now();
+    try {
+      const sc58 = new THREE.Scene();
+      const cam58 = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 500);
+      cam58.position.set(0, 1.6, 0);
+      const vfx58 = new VFXPool(sc58);
+      const aud58 = new ProceduralAudio();
+
+      // 22a. Grazing Bullet Ricochet (< ~16 deg off 1.2m thick metal wall) vs 90 deg Perpendicular Stop
+      const col58 = new CampusCollider();
+      const floor58 = new THREE.Mesh(new THREE.BoxGeometry(160, 0.2, 160), new THREE.MeshBasicMaterial({ name: 'stone_floor' }));
+      floor58.name = 'arena58_floor';
+      floor58.position.set(0, -0.1, 0);
+      floor58.updateMatrixWorld(true);
+      col58._ingestMesh(floor58, 'arena58_floor', true);
+      const thickMetalWall = new THREE.Mesh(new THREE.BoxGeometry(10, 4, 1.2), new THREE.MeshBasicMaterial({ name: 'metal_wall' }));
+      thickMetalWall.name = 'metal_barrier_thick';
+      thickMetalWall.position.set(0, 2.0, -4.0); // front face at z = -3.4, normal (0, 0, +1)
+      thickMetalWall.updateMatrixWorld(true);
+      col58._ingestMesh(thickMetalWall, 'metal_barrier_thick', true);
+
+      const wpn58 = new WeaponSystem(sc58, cam58, col58, vfx58, aud58);
+      wpn58.equip('qbz191');
+      // 10 deg grazing angle toward front face z = -3.4
+      const grazeDir = new THREE.Vector3(Math.cos(0.1745), 0, -Math.sin(0.1745)).normalize();
+      wpn58.spawnExternalShot('local', 'alpha', 'qbz191', new THREE.Vector3(-1.2, 1.5, -3.12), grazeDir, cam58.position);
+      wpn58.update(0.016, [], null, null, null, null);
+      assert.ok(wpn58.ricochetShots >= 1, `10° grazing shot on thick metal wall must ricochet (ricochetShots=${wpn58.ricochetShots})`);
+      assert.ok(aud58.getAcousticDiagnostics().ricochetCount >= 1, 'Grazing ricochet must trigger ProceduralAudio playRicochetWhine');
+      assert.equal(wpn58.projectiles.length, 1, 'Ricocheted bullet must stay alive for its reflected bounce');
+      assert.ok(wpn58.projectiles[0].vel.z > 0, `Reflected bullet must bounce outward (+Z, got vel.z=${wpn58.projectiles[0].vel.z})`);
+      wpn58.projectiles.length = 0;
+
+      // 90 deg perpendicular shot into 1.2m metal wall must terminate without ricochet or wallbang
+      const ricBeforeSteep = wpn58.ricochetShots;
+      wpn58.spawnExternalShot('local', 'alpha', 'qbz191', new THREE.Vector3(0, 1.5, -2.5), new THREE.Vector3(0, 0, -1), cam58.position);
+      wpn58.update(0.016, [], null, null, null, null);
+      assert.equal(wpn58.ricochetShots, ricBeforeSteep, '90° perpendicular hit must NOT ricochet');
+      assert.equal(wpn58.projectiles.length, 0, '90° perpendicular hit on 1.2m wall must terminate projectile');
+
+      // 22b. Companion Crouch-Stealth Mirroring & Leg-Shot Mobility Stagger + 44-Bone Limp Gait
+      const dir58 = new BotAndHordeDirector(sc58, col58, wpn58, vfx58, aud58);
+      dir58.configureMode('hazard', 6, 'standard', new THREE.Vector3(0, 0, 0));
+      for (const b of dir58.bots) {
+        if (b.team !== 'alpha') {
+          b.pos.set(64, 0, 64);
+          b.avatar.root.position.copy(b.pos);
+        }
+      }
+      const ally58 = dir58.bots.find((b) => b.team === 'alpha' && b.name.includes('伴战'));
+      assert.ok(ally58, 'Hazard mode must include friendly Alpha-02 伴战 companion');
+      ally58.pos.set(3.2, 0, 2.0);
+      ally58.avatar.root.position.copy(ally58.pos);
+      const localP58 = { id: 'local', pos: new THREE.Vector3(0, 0, 2.0), alive: true, team: 'alpha', crouch: true, downed: false };
+      dir58.update(0.05, localP58, [], null, null, null);
+      assert.equal(ally58.crouch, true, 'Companion within 20m must mirror player crouch stealth');
+      assert.ok(dir58.companionStealthSyncs >= 1, `companionStealthSyncs must increment (got ${dir58.companionStealthSyncs})`);
+      localP58.crouch = false;
+      dir58.update(0.05, localP58, [], null, null, null);
+      assert.equal(ally58.crouch, false, 'Companion must stand back up when player exits crouch');
+
+      const enemy58 = dir58.bots.find((b) => b.team === 'bravo' && b.alive);
+      assert.ok(enemy58, 'Need active Bravo bot for leg-shot limp verification');
+      dir58.damageBot(enemy58, 28, 'limb', 'local', null, new THREE.Vector3(0, 0, -1), 'legL');
+      assert.ok(enemy58.limpTimer > 2.0, `Leg hit must activate >2.0s limpTimer (got ${enemy58.limpTimer})`);
+      assert.ok(dir58.legStaggerHits >= 1, `legStaggerHits must increment (got ${dir58.legStaggerHits})`);
+
+      const av58 = new TacticalAvatar({ team: 'bravo', operatorId: 'student', weaponId: 'akm' });
+      const mkB58 = (n, x, y, z) => { const b = new THREE.Bone(); b.name = n; b.position.set(x, y, z); return b; };
+      const root58 = new THREE.Group();
+      const pelvis58 = mkB58('Pelvis', 0, 0.90, 0);
+      const sp158 = mkB58('Spine1', 0, 0.14, 0);
+      const chest58 = mkB58('Chest', 0, 0.22, 0);
+      pelvis58.add(sp158); sp158.add(chest58); root58.add(pelvis58);
+      root58.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ name: 'Jacket' })));
+      const mkClip58 = (n) => new THREE.AnimationClip(n, 0.8, [new THREE.VectorKeyframeTrack('Pelvis.position', [0, 0.4, 0.8], [0, 0.90, 0, 0, 0.92, 0, 0, 0.90, 0])]);
+      av58._mountSkinnedAsset('student', { scene: root58, animations: ['Idle', 'Walk', 'Run', 'CrouchIdle', 'CrouchWalk', 'Jump'].map(mkClip58) });
+      av58.timeAcc = 0;
+      let peakLimpRoll = 0;
+      for (let f = 0; f < 24; f++) {
+        av58.updateAnimation(0.04, { speed: 3.2, limp: -1, pitch: 0, nearCamera: true });
+        assert.ok(Number.isFinite(av58.skinnedWrap.rotation.z), 'Limp roll must be finite');
+        peakLimpRoll = Math.max(peakLimpRoll, Math.abs(av58.skinnedWrap.rotation.z));
+      }
+      assert.ok(
+        peakLimpRoll > 0.02,
+        `44-bone avatar must apply asymmetric limp roll across gait cycle (peak=${peakLimpRoll})`
+      );
+
+      // 22c. AdaptiveQualityGovernor Single-Spike Immunity vs Sustained Heavy Load
+      const prevWin = globalThis.window;
+      globalThis.window = { devicePixelRatio: 1, innerWidth: 1920, innerHeight: 1080 };
+      try {
+        const mockRenderer = { setPixelRatio() {}, setSize() {} };
+        const gov58 = new AdaptiveQualityGovernor(mockRenderer, false);
+        assert.equal(gov58.postQuality, 0.85, 'Desktop auto governor must start at postQuality 0.85');
+        for (let k = 0; k < 65; k++) gov58.tick(11.0, k * 16);
+        // Inject isolated 72ms screenshot/GC stall -> must NOT degrade quality!
+        gov58.tick(72.0, 5000);
+        assert.equal(gov58.postQuality, 0.85, `Single 72ms spike must NOT lower postQuality (got ${gov58.postQuality})`);
+        // Inject sustained heavy GPU frames (>23ms) so emaMs > 22 & _slowStreak >= 3 -> must gracefully step down
+        for (let k = 0; k < 25; k++) gov58.tick(34.0, 8000 + k * 34);
+        assert.ok(gov58.postQuality < 0.85, `Sustained heavy load must still trigger adaptive postQuality step-down (got ${gov58.postQuality})`);
+      } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+      }
+
+      // 22d. Static Guards for V5.8
+      const mainSrc58 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+      assert.ok(
+        mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
+        'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
+      );
+      assert.ok(mainSrc58.includes("version: '5.8.0'"), 'main.js must report version 5.8.0');
+      assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
+
+      report.passed++;
+      report.checks.push({ name: 'V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger', ok: true, ms: +(performance.now() - t36).toFixed(1) });
+      console.log(`  [PASS] V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger (${(performance.now() - t36).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed = (report.failed || 0) + 1;
+      report.checks.push({ name: 'V5.8 check 36', ok: false, error: err.message });
+      console.error('  [FAIL] V5.8 check 36:', err.message);
+      throw err;
+    }
+  })();
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.8 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

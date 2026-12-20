@@ -48,6 +48,7 @@ export class WeaponSystem {
     this.meleeHeavy = false;
     this.throwbackCount = 0;
     this.wallbangShots = 0;
+    this.ricochetShots = 0;
     this._nadeSeq = 1;
     this.thermiteZones = [];
     this.smokeVents = [];
@@ -113,6 +114,9 @@ export class WeaponSystem {
     this.jumpVel = 0;
     this.walkPhase = 0;
     this.wallPull = 0;
+    this.swimBlend = 0;
+    this.foliageBrush = 0;
+    this.coverBraceBlend = 0;
     this.boltKick = 0;
     this.charmSwing = 0;
 
@@ -1151,16 +1155,40 @@ export class WeaponSystem {
     this.throwCookBlend = THREE.MathUtils.lerp(this.throwCookBlend, this.throwCookActive ? 1 : 0, Math.min(1, dt * 13));
     if (this.throwAnimTimer > 0) this.throwAnimTimer = Math.max(0, this.throwAnimTimer - dt);
 
-    // Subtle organic scoped breathing sway (calmed 85% while holding Shift breath!)
+    // Subtle organic scoped breathing sway (calmed 85% while holding Shift breath, and 80% when cover-braced!)
+    this.coverBraceBlend = THREE.MathUtils.lerp(this.coverBraceBlend, opts.coverBraced ? 1 : 0, Math.min(1, dt * 12));
     if (isAds && !this.reloading && this.boltActionTimer <= 0) {
       const bt = performance.now() * 0.0018;
-      const bAmp = this.breathHold ? 0.00025 : 0.0017;
+      const bAmp = (this.breathHold ? 0.00025 : 0.0017) * (1 - this.coverBraceBlend * 0.80);
       tx += Math.sin(bt * 0.85) * bAmp;
       ty += Math.cos(bt * 1.15) * bAmp * 1.15;
     }
+    if (this.coverBraceBlend > 0.005) {
+      // Strictly zero shift at adsBlend === 1 so 3D PiP & 1x Reflex optical alignment remains 100% dead-center!
+      rz -= 0.022 * this.coverBraceBlend * (1 - this.adsBlend);
+    }
+
+    // V5.7 1P Aquatic Buoyant High-Water Carry (keeps firearm receiver cleanly above waterline!)
+    const targetSwim = opts.swimming ? 1.0 : opts.inWater ? 0.42 : 0.0;
+    this.swimBlend = THREE.MathUtils.lerp(this.swimBlend, targetSwim, Math.min(1, dt * 7));
+    if (this.swimBlend > 0.005) {
+      const sw = this.swimBlend * (1 - this.adsBlend);
+      ty += (0.044 + Math.sin(this.idlePhase * 1.6) * 0.008) * sw;
+      rx += 0.12 * sw;
+      rz -= 0.08 * sw;
+    }
+
+    // V5.7 1P Soft-Foliage Barrel Brush Deflection when pushing through campus hedges
+    const targetFol = (opts.foliageOverlap || 0) * Math.min(1, speed / 3.2) * (1 - this.adsBlend * 0.85);
+    this.foliageBrush = THREE.MathUtils.lerp(this.foliageBrush, targetFol, Math.min(1, dt * 10));
+    if (this.foliageBrush > 0.004) {
+      ry += this.foliageBrush * 0.14;
+      tz += this.foliageBrush * 0.032;
+      rz -= this.foliageBrush * 0.075;
+    }
 
     // Near-wall barrel tuck (throttled 25Hz raycast prevents 1P barrel from clipping inside walls!)
-    if (this.collider && this.camera && !isAds) {
+    if (this.collider && this.camera && !isAds && !(opts.vaultProgress > 0.001)) {
       this._wallCheckAcc += dt;
       if (this._wallCheckAcc >= 0.04) {
         this._wallCheckAcc = 0;
@@ -1174,6 +1202,22 @@ export class WeaponSystem {
     } else {
       this._wallTargetPull = 0;
       this.wallPull = THREE.MathUtils.lerp(this.wallPull, 0, Math.min(1, dt * 16));
+    }
+
+    // V5.7 1P Tactical Parkour Vault / Ledge-Mantle One-Handed Right Carry + Left-Hand Obstacle Crest Plant!
+    const vaultProg = THREE.MathUtils.clamp(opts.vaultProgress || 0, 0, 1);
+    if (vaultProg > 0.001) {
+      const venv = Math.sin(vaultProg * Math.PI);
+      tx += 0.105 * venv;
+      ty -= 0.048 * venv;
+      tz += 0.045 * venv;
+      rx += 0.20 * venv;
+      ry -= 0.34 * venv;
+      rz -= 0.28 * venv;
+      if (ud?.leftHandGroup) {
+        ud.leftHandGroup.position.set(-0.125 * venv, -0.085 * venv, 0.025 * venv);
+        ud.leftHandGroup.rotation.set(0.22 * venv, 0.18 * venv, 0.14 * venv);
+      }
     }
 
     // 0.26s CS:GO Flip-Up Weapon Draw Animation (damped cleanly when immediately snapping into ADS)
@@ -1871,6 +1915,29 @@ export class WeaponSystem {
           }
         }
         if (didWallbang) continue;
+
+        // V5.8 Shallow-Angle Grazing Bullet Ricochet off Stone / Metal (< ~16.2 deg, 0 extra DC!)
+        if (
+          !p.ricocheted &&
+          p.weaponId !== 's12k' &&
+          (worldHit.role === 'stone' || worldHit.role === 'metal') &&
+          Math.abs(_dir.dot(worldHit.normal)) < 0.28
+        ) {
+          const vn = p.vel.dot(worldHit.normal);
+          if (vn < 0) {
+            p.vel.addScaledVector(worldHit.normal, -2 * vn);
+            p.vel.multiplyScalar(0.54);
+            p.pos.copy(worldHit.point).addScaledVector(worldHit.normal, 0.05);
+            p.damage *= 0.55;
+            p.life = Math.min(p.life ?? 1.2, 0.45);
+            p.ricocheted = true;
+            this.ricochetShots++;
+            this.vfx?.spawnFuseSpark?.(worldHit.point, 0xffd782, 4, 1.05);
+            const distR = this.camera ? worldHit.point.distanceTo(this.camera.position) : 6;
+            this.audio?.playRicochetWhine?.(distR);
+            continue;
+          }
+        }
 
         if (worldHit.role === 'water') this.pond?.addRipple(worldHit.point.x, worldHit.point.z, 0.7);
         applyAutocannonSplash(worldHit.point, null);
