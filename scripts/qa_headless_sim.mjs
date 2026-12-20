@@ -54,35 +54,37 @@ async function run() {
 
   console.log('\n=== SDZGTA V2.0 Headless CLI Full-Map Simulation & Multiplayer QA ===');
 
-  // 1. Load real 3D GLB assets (campus + all 3 V5 full-campus sectors + 1.4km urban/Lian Lake ring)
-  const [campusGltf, nwGltf, swGltf, eastGltf] = await Promise.all([
-    loadGlbNode(path.join(ROOT, 'public/assets/campus.glb')),
-    loadGlbNode(path.join(ROOT, 'public/assets/interiors_nw_v5.glb')),
-    loadGlbNode(path.join(ROOT, 'public/assets/interiors_sw_v5.glb')),
-    loadGlbNode(path.join(ROOT, 'public/assets/interiors_east_v5.glb')),
-  ]);
+  // 1. Load unified V7.5 quantized campus sector GLBs + 1.4km urban/Lian Lake ring
+  const v75ManifestPath = path.join(ROOT, 'public/assets/campus_v75_manifest.json');
+  const v75Manifest = JSON.parse(fs.readFileSync(v75ManifestPath, 'utf8'));
+  const v75Sectors = await Promise.all(
+    v75Manifest.sectors.map((sec) => loadGlbNode(path.join(ROOT, 'public/assets', sec.file)))
+  );
+  const v75Group = new THREE.Group();
+  v75Group.userData.v75Unified = true;
+  for (const sGltf of v75Sectors) v75Group.add(sGltf.scene);
 
-  const cutTris = openTacticalPortals(campusGltf.scene);
+  const cutTris = openTacticalPortals(v75Group);
   const collider = new CampusCollider();
-  collider.ingestCampus(campusGltf.scene);
-  collider.ingestInteriors(nwGltf.scene);
-  collider.ingestInteriors(swGltf.scene);
-  collider.ingestInteriors(eastGltf.scene);
+  for (const sGltf of v75Sectors) {
+    collider.ingestV75Sector(sGltf.scene);
+  }
   const urbanRing = buildFullMapUrbanRing({ value: 0 });
   collider.ingestUrbanRing(urbanRing);
 
   check(
-    `Full-campus 3-sector V5 GLBs + 1.4km urban ring loaded (cuts=${cutTris}, faces=${collider.faceCount}, floors=${collider.floorCount}, outerBldgs=${urbanRing.buildingCount})`,
+    `Unified V7.5 campus (${v75Manifest.sectors.length} sectors, ${v75Manifest.totalArchTris.toLocaleString()} arch tris) + 1.4km urban ring loaded (legacyCuts=${cutTris}, faces=${collider.faceCount}, floors=${collider.floorCount}, outerBldgs=${urbanRing.buildingCount})`,
     () => {
-      assert.ok(cutTris > 150, `Expected full-map portal cuts > 150, got ${cutTris}`);
-      assert.ok(collider.floorCount > 12000, `Expected rich full-map floor index, got ${collider.floorCount}`);
+      assert.equal(v75Manifest.build, 'danyang-1640-v7', `Expected danyang-1640-v7 build, got ${v75Manifest.build}`);
+      assert.equal(cutTris, 0, `Legacy V1/V4 PORTAL_CUTS must be 0 on unified V7.5, got ${cutTris}`);
+      assert.ok(collider.floorCount > 35000, `Expected rich V7.5 full-campus floor index (>35k), got ${collider.floorCount}`);
       assert.ok(urbanRing.buildingCount >= 50, 'Expected >= 50 outer Danyang urban blocks');
     }
   );
 
-  // 2. Verify all 28 full-map tactical stops spawn validly on walkable floors
-  check(`All ${TACTICAL_STOPS.length} full-map stops (campus + 10 interiors + 4 outer 1.4km) spawn cleanly`, () => {
-    assert.equal(TACTICAL_STOPS.length, 28, 'Expected 28 full-map stops');
+  // 2. Verify all 34 full-map tactical stops spawn validly on walkable floors
+  check(`All ${TACTICAL_STOPS.length} full-map stops (campus + 10 interiors + 6 V7.5 corridors + 4 outer 1.4km) spawn cleanly`, () => {
+    assert.equal(TACTICAL_STOPS.length, 34, 'Expected 34 full-map stops');
     for (const s of TACTICAL_STOPS) {
       const w = siteToWorld(s.x, s.y, s.z);
       const p = collider.spawn(w.x, w.z, s.z);
@@ -93,6 +95,9 @@ async function run() {
       if (s.id === 'gym_stage') assert.ok(p.y > 5.2, `Gym 2F main court should be ~5.7m, got ${p.y}`);
       if (s.id === 'gym_pingpong') assert.ok(p.y >= -0.2 && p.y < 1.2, `Gym 1F pingpong should be ~0.16m, got ${p.y}`);
       if (s.id === 'laixiu_3f') assert.ok(p.y > 7.4 && p.y < 9.0, `Laixiu 3F classroom should be ~7.9m, got ${p.y}`);
+      if (s.id === 'v75_dacheng_bridge2') assert.ok(p.y > 3.4 && p.y < 4.9, `V7.5 Dacheng 2F red-line bridge should be ~4.09m, got ${p.y}`);
+      if (s.id === 'v75_laixiu_glass5') assert.ok(p.y > 14.8 && p.y < 16.5, `V7.5 Laixiu 5F shifted glass bridge should be ~15.74m, got ${p.y}`);
+      if (s.id === 'v75_lianxi_corner') assert.ok(p.y > 4.2 && p.y < 5.6, `V7.5 Lianxi 2F corner walkway should be ~4.82m, got ${p.y}`);
       if (s.id === 'outer_helipad') assert.ok(p.y > 5.2, `East elevated helipad should be ~5.8m, got ${p.y}`);
     }
   });
@@ -804,11 +809,11 @@ async function run() {
     assert.equal(frontBox.visible, true, 'Front HLOD chunk must stay visible');
     assert.equal(backBox.visible, false, 'Behind-camera HLOD chunk must be frustum-culled');
 
-    // 10d. Source-level & runtime invariants: 180m instanced quadrants, single shared SpotLight, shared avatar material cache, zero shadowBlur in main.js
-    const batchSrc = fs.readFileSync(path.join(ROOT, 'src/viewer/batching.js'), 'utf8');
+    // 10d. Source-level & runtime invariants: V7.5 spatial instancing, single shared SpotLight, shared avatar material cache, zero shadowBlur in main.js
+    const worldSrc = fs.readFileSync(path.join(ROOT, 'src/engine/CampusWorld.js'), 'utf8');
     const avatarSrc = fs.readFileSync(path.join(ROOT, 'src/game/entities/TacticalAvatar.js'), 'utf8');
     const mainSrc = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
-    assert.ok(batchSrc.includes('/180)'), 'batching.js must use 180m spatial quadrants for repeated instances');
+    assert.ok(worldSrc.includes('instanceRepeatedV75Templates') && worldSrc.includes('/ 84'), 'CampusWorld.js must instance repeated V7.5 templates in 84m spatial cells');
     assert.ok(vehicles.sharedHeadlight?.isSpotLight, 'VehicleSystem must pool a single shared headlight SpotLight (NUM_SPOT_LIGHTS=1)');
     let spotCount = 0;
     vehicles.scene.traverse((o) => { if (o.isSpotLight) spotCount++; });
@@ -972,7 +977,7 @@ async function run() {
     const perfSrc4 = fs.readFileSync(path.join(ROOT, 'src/engine/render/PerformanceOptimizer.js'), 'utf8');
     const html4 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
     assert.ok(mainSrc4.includes('ARMOR_TIERS') && mainSrc4.includes('triggerUseArmorPlate') && mainSrc4.includes('triggerPlayerUnstuck'), 'main.js must wire tiered armor, plates & anti-stuck');
-    assert.ok(surfSrc4.includes('surfDist2>3844.0') && surfSrc4.includes('sdzgta-surface-6'), 'CampusSurfaces must apply 62m zero-loss micro-relief LOD');
+    assert.ok(surfSrc4.includes('surfDist2>3844.0') && surfSrc4.includes('sdzgta-surface-75'), 'CampusSurfaces must apply 62m zero-loss micro-relief LOD');
     assert.ok(perfSrc4.includes('rawZ >= 0.9995'), 'DeltaPostPipeline must early-out CAS & non-sun Bloom on pure sky pixels');
     assert.ok(html4.includes('data-slot="6"') && html4.includes('data-slot="7"') && html4.includes('data-slot="8"') && html4.includes('id="hudArmorTier"'), 'index.html must expose Slots 6/7/8 and tiered armor HUD');
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc4), 'main.js must remain 100% shadowBlur-free in V4.0');
@@ -984,7 +989,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '6.0.0', `Expected server version 6.0.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '7.5.0', `Expected server version 7.5.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1022,7 +1027,8 @@ async function run() {
     checkClear('Laixiu 3F stairwell landing', 89.2, 219.1, 8.1, 3.2);
     checkClear('Laixiu 4F stairwell landing', 89.2, 219.1, 11.9, 3.2);
     checkClear('Laixiu 5F stairwell landing', 89.2, 219.1, 15.8, 3.2);
-    checkClear('Laixiu exterior grand stairs', 125.0, 224.2, 3.0, 2.6);
+    checkClear('Laixiu exterior grand stairs (v7.5 lower flight)', 126.5, 225.045, 1.1, 2.6);
+    checkClear('Laixiu exterior grand stairs (v7.5 upper flight)', 129.94, 222.82, 2.7, 2.6);
     checkClear('Chengda NorthStair 2F', 131.8, 94.0, 4.4, 3.0);
     checkClear('Chengda NorthStair 3F', 133.7, 94.0, 8.2, 3.0);
     checkClear('Chengda NorthStair 4F', 131.8, 94.0, 12.0, 3.0);
@@ -1031,7 +1037,7 @@ async function run() {
     checkClear('Wenchangyuan 1F hall', 176.0, 368.0, 1.2, 2.6);
 
     const surfSrc5 = fs.readFileSync(path.join(ROOT, 'src/engine/render/CampusSurfaces.js'), 'utf8');
-    assert.ok(surfSrc5.includes("DOOR = 14") && surfSrc5.includes("paints(DOOR, '414D53')"), 'CampusSurfaces must shade #414D53 doors as role DOOR=14');
+    assert.ok(surfSrc5.includes('TILEFLOOR = 14, GLAZETILE = 15, DOOR = 16') && surfSrc5.includes("paints(DOOR, '414D53')"), 'CampusSurfaces must shade v7.5 TILEFLOOR=14, GLAZETILE=15 and #414D53 DOOR=16');
 
     // 13b. CS:GO / CS2 equipCsSlot(1..5) + 3-mode chorded grenade throw (0.52 / 0.76 / 1.0) + #buyModal editorial DOM
     const cam5 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 1000);
@@ -1402,7 +1408,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '6.0.0', `Server /api/health must report version 6.0.0 (got ${health52.version})`);
+      assert.equal(health52.version, '7.5.0', `Server /api/health must report version 7.5.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1847,7 +1853,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '6.0.0', `/api/rooms must report version 6.0.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '7.5.0', `/api/rooms must report version 7.5.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1872,7 +1878,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V5.9'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V7.5'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2073,7 +2079,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V5.9'), 'index.html must declare SDZGTA V5.9');
+      assert.ok(html57.includes('SDZGTA V7.5'), 'index.html must declare SDZGTA V7.5');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2205,7 +2211,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '6.0.0'"), 'main.js must report version 6.0.0');
+      assert.ok(mainSrc58.includes("version: '7.5.0'"), 'main.js must report version 7.5.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -2364,8 +2370,90 @@ async function run() {
     }
   })();
 
+  // 24. Check 38: V7.5 Upstream Alignment (Manifest, <45MB Sectors, 10 Review Points, 11 Climb Views & Multi-Story Corridor/Stair Walkability)
+  (() => {
+    const t38 = performance.now();
+    try {
+      assert.equal(v75Manifest.upstreamTag, 'v7.5', 'Manifest must target upstream tag v7.5');
+      assert.equal(v75Manifest.build, 'danyang-1640-v7', 'Manifest build must match danyang-1640-v7');
+      assert.ok(v75Manifest.totalArchTris >= 11500000, `Expected >= 11.5M preserved architectural tris, got ${v75Manifest.totalArchTris}`);
+      assert.ok(v75Manifest.plantPlacements >= 1060, `Expected >= 1060 v7.5 plant placements, got ${v75Manifest.plantPlacements}`);
+      for (const s of v75Manifest.sectors) {
+        const szMb = fs.statSync(path.join(ROOT, 'public/assets', s.file)).size / (1024 * 1024);
+        assert.ok(szMb < 45.0, `${s.file} exceeds 45MB Git safety limit (${szMb.toFixed(2)} MB)`);
+      }
+
+      const routesCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/v75_routes.json'), 'utf8'));
+      assert.equal(routesCatalog.views.length, 167, `Expected 167 views7.json cameras, got ${routesCatalog.views.length}`);
+      assert.equal(routesCatalog.reviewPoints.length, 10, `Expected 10 reviewPoints, got ${routesCatalog.reviewPoints.length}`);
+      assert.equal(routesCatalog.climbViews.length, 11, `Expected 11 climbViews, got ${routesCatalog.climbViews.length}`);
+      assert.ok(routesCatalog.tours.length >= 135, `Expected ~140 tours73 routes, got ${routesCatalog.tours.length}`);
+
+      // Verify all 10 reviewPoints and all 11 climbViews resolve valid walkable floor near surveyed elevation
+      for (const pt of [...routesCatalog.reviewPoints, ...routesCatalog.climbViews]) {
+        const w = siteToWorld(pt.eye[0], pt.eye[1], pt.eye[2] - 1.66);
+        const hintY = pt.eye[2] - 1.66;
+        const p = collider.spawn(w.x, w.z, hintY);
+        assert.ok(Number.isFinite(p.y) && Math.abs(p.y - hintY) <= 1.85, `V7.5 viewpoint ${pt.key} failed floor spawn (got y=${p.y.toFixed(2)} vs hint=${hintY.toFixed(2)})`);
+        assert.equal(collider.blocked(p.x, p.y, p.z), false, `V7.5 viewpoint ${pt.key} spawned blocked`);
+      }
+
+      // Verify multi-story walking traversal across flagship V7.5 tours73 corridors & stairs
+      const tourMap = new Map(routesCatalog.tours.map((t) => [t.key, t]));
+      const flagshipKeys = [
+        'walk73_bridge_main',
+        'walk73_north75_2',
+        'walk73_east75_glass5',
+        'walk73_fw75_west',
+        'walk73_cd75_side1',
+        'walk73_east75_dining',
+        'walk73_lib_main',
+      ];
+      let totalStepsWalked = 0;
+      for (const key of flagshipKeys) {
+        const tour = tourMap.get(key);
+        assert.ok(tour && tour.ps?.length >= 2, `Missing flagship V7.5 tour ${key}`);
+        const p0 = tour.ps[0];
+        const w0 = siteToWorld(p0[0], p0[1], p0[2]);
+        const pos = collider.spawn(w0.x, w0.z, p0[2]);
+        assert.ok(Math.abs(pos.y - p0[2]) <= 0.85, `${key} start elevation drift: ${pos.y.toFixed(2)} vs ${p0[2]}`);
+        let movedDist = 0;
+        for (let seg = 1; seg < tour.ps.length; seg++) {
+          const target = siteToWorld(tour.ps[seg][0], tour.ps[seg][1], tour.ps[seg][2]);
+          const maxIter = Math.max(12, Math.ceil(Math.hypot(target.x - pos.x, target.z - pos.z) / 0.14) + 12);
+          for (let step = 0; step < maxIter; step++) {
+            const dx = target.x - pos.x;
+            const dz = target.z - pos.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 0.25) break;
+            const stepLen = Math.min(0.16, d);
+            const prevX = pos.x, prevZ = pos.z;
+            collider.moveCharacter(pos, (dx / d) * stepLen, (dz / d) * stepLen, { crouch: false, airborne: false, radius: 0.20 });
+            movedDist += Math.hypot(pos.x - prevX, pos.z - prevZ);
+            totalStepsWalked++;
+            assert.ok(pos.y > -2.5 && pos.y < 24.0, `${key} fell out of bounds (y=${pos.y.toFixed(2)})`);
+          }
+        }
+        assert.ok(movedDist >= Math.min(3.5, tour.length * 0.35), `${key} made insufficient walking progress (${movedDist.toFixed(2)}m of ${tour.length}m)`);
+      }
+
+      report.passed++;
+      report.checks.push({
+        name: `V7.5 upstream alignment (danyang-1640-v7, ${v75Manifest.sectors.length} sectors <45MB, 10 reviewPoints + 11 climbViews + 7 multi-floor tours walked ${totalStepsWalked} steps)`,
+        ok: true,
+        ms: +(performance.now() - t38).toFixed(1),
+      });
+      console.log(`  [PASS] V7.5 upstream alignment (${v75Manifest.sectors.length} sectors <45MB, 21 viewpoints + 7 flagship tours walked ${totalStepsWalked} steps) (${(performance.now() - t38).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed = (report.failed || 0) + 1;
+      report.checks.push({ name: 'V7.5 check 38', ok: false, error: err.message });
+      console.error('  [FAIL] V7.5 check 38:', err.message);
+      throw err;
+    }
+  })();
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V6.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V7.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

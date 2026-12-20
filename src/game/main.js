@@ -65,13 +65,14 @@ const pipTarget = new THREE.WebGLRenderTarget(pipRes, pipRes, {
   type: THREE.UnsignedByteType,
   depthBuffer: true,
 });
-const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 440);
+const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 285);
 const _pipFrustum = new THREE.Frustum();
 const _pipProjMat = new THREE.Matrix4();
 const _pipSphere = new THREE.Sphere();
 const _pipHiddenBots = [];
 const _pipHiddenVehs = [];
 const _pipHiddenLoots = [];
+const _pipHiddenWorld = [];
 let pipActiveThisFrame = false;
 
 const governor = new AdaptiveQualityGovernor(renderer, isMobile || isSoftwareGpu);
@@ -411,7 +412,7 @@ function buildContactSheetCanvas() {
   ctx.font = '700 22px "Claude Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('省丹中 · SDZGTA V5.9 · 16:40 暗房结案战报底片', 24, 30);
+  ctx.fillText('省丹中 · SDZGTA V7.5 · 16:40 暗房结案战报底片', 24, 30);
 
   const opName = DREAMCORE_OPERATORS[player.operatorId]?.name || player.operatorId;
   const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)} · 生涯撤离 ${careerLedger.extractions} 次`;
@@ -3555,28 +3556,196 @@ function setMapNavAtWorld(wx, wz, label = null) {
   showNotice(`已设 ✦ 代驾终点：${lbl}（${distM}m · 点「AI 代驾去终点」或按 Alt+P 发车）`, 2400);
 }
 
-function buildMapUI() {
+// V7.5 Upstream 140 Floor-by-Floor Tours + 167 Survey Cameras + 21 Review/Climb Viewpoints
+let v75RoutesIndex = [];
+const v75ViewByKey = new Map();
+let mapListTab = 'stops'; // 'stops' | 'v75'
+
+function normalizeV75Query(s) {
+  return String(s || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s·]/g, '')
+    .replace(/([1-9])(?:层|楼|f)/g, (_, n) => '一二三四五六七八九'[+n - 1] + '层')
+    .replace(/([一二三四五六七八九])楼/g, '$1层')
+    .replace(/首层/g, '一层');
+}
+
+async function loadV75RoutesCatalog() {
+  try {
+    const res = await fetch('/assets/v75_routes.json');
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = [];
+    const ingest = (arr, badge) => {
+      for (const item of arr || []) {
+        if (!item?.key || !Array.isArray(item.eye)) continue;
+        const entry = {
+          ...item,
+          badge,
+          terms: normalizeV75Query([item.title, item.key, item.kind, ...(item.refs || [])].join(' ')),
+        };
+        list.push(entry);
+        v75ViewByKey.set(entry.key, entry);
+      }
+    };
+    ingest(data.tours, 'v7.5 路线');
+    ingest(data.reviewPoints, 'v7.5 核验');
+    ingest(data.climbViews, '来秀上行');
+    ingest(data.views, 'v7.5 机位');
+    v75RoutesIndex = list;
+    if (mapListTab === 'v75') renderMapList();
+  } catch (err) {
+    console.warn('[SDZGTA V7.5] v75_routes.json load warning:', err);
+  }
+}
+
+function jumpToV75Key(rawKey, opts = {}) {
+  const clean = String(rawKey || '').replace(/^#/, '').replace(/^tour:/, '').trim();
+  if (!clean) return false;
+  const entry = v75ViewByKey.get(clean) || v75ViewByKey.get('walk73_' + clean);
+  if (!entry || !world?.collider) return false;
+  if (player.vehicle) exitVehicle(false);
+  closeLootDrawer();
+
+  const eye = entry.eye;
+  const aim = entry.aim || [eye[0], eye[1] - 4, eye[2]];
+  const startPt = Array.isArray(entry.ps) && entry.ps.length ? entry.ps[0] : null;
+  const sx = startPt ? startPt[0] : eye[0];
+  const sy = startPt ? startPt[1] : eye[1];
+  const footHint = startPt ? startPt[2] : Math.max(-1.8, (eye[2] ?? 1.75) - 1.66);
+
+  const wpos = siteToWorld(sx, sy, footHint);
+  let safe = world.collider.spawn(wpos.x, wpos.z, footHint);
+  // If spawned far from surveyed route start, place safely on nearest floor within 1.5m or surveyed elevation
+  if (Math.hypot(safe.x - wpos.x, safe.z - wpos.z) > 2.2 || Math.abs(safe.y - footHint) > 1.8) {
+    const exactY = world.collider.floorAt(wpos.x, wpos.z, footHint + 1.1, footHint - 1.1, footHint);
+    safe = new THREE.Vector3(wpos.x, exactY !== null ? exactY : footHint, wpos.z);
+  }
+
+  player.pos.copy(safe);
+  player.vel.set(0, 0, 0);
+  player.parachute = false;
+  player.fastRoping = false;
+  player.vaultState = null;
+  player.stepSmoothY = 0;
+  player.coverBraced = false;
+  player.coverPeekSmooth = 0;
+  fastRopeMesh.visible = false;
+  player.grounded = true;
+
+  const dx = aim[0] - (safe.x + ORIGIN_X);
+  const dz = aim[1] - (safe.z + ORIGIN_Y);
+  const dy = (aim[2] ?? (safe.y + 1.62)) - (safe.y + 1.62);
+  const horiz = Math.max(0.01, Math.hypot(dx, dz));
+  player.yaw = Math.atan2(-dx, -dz);
+  player.pitch = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -1.2, 1.2);
+  playerAvatar.root.position.copy(player.pos);
+  atmosphere.update(player.pos, 0, true);
+
+  // Project route endpoint onto 3D HUD waypoint marker when jumping to a multi-point tour!
+  if (Array.isArray(entry.ps) && entry.ps.length >= 2) {
+    const endPt = entry.ps[entry.ps.length - 1];
+    const endW = siteToWorld(endPt[0], endPt[1], endPt[2]);
+    director?.setNavWaypoint?.(endW, `${entry.title} 终点`);
+  }
+  if (!opts.skipHash && typeof history !== 'undefined' && history.replaceState) {
+    try { history.replaceState(null, '', '#' + entry.key); } catch {}
+  }
+  if (!opts.silent) {
+    showNotice(`v7.5 漫游直达：${entry.title}`, 2400);
+  }
+  return true;
+}
+
+function renderMapList() {
   const list = $('stopList');
-  TACTICAL_STOPS.forEach((s, idx) => {
+  if (!list) return;
+  list.innerHTML = '';
+  if (mapListTab === 'stops') {
+    TACTICAL_STOPS.forEach((s, idx) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'stop-item' + (s.outer ? ' outer' : s.indoor ? ' indoor' : '');
+      item.textContent = `${String(idx + 1).padStart(2, '0')} · ${s.name}`;
+      item.title = '左键：空降部署 · 右键：设为 3D 导航终点与 AI 代驾目的地';
+      item.onclick = () => {
+        if (mapNavPickMode) {
+          setMapNavAtWorld(s.x - ORIGIN_X, s.y - ORIGIN_Y, s.name);
+          return;
+        }
+        teleportToStop(idx);
+        closeAllModals();
+      };
+      item.oncontextmenu = (e) => {
+        e.preventDefault();
+        setMapNavAtWorld(s.x - ORIGIN_X, s.y - ORIGIN_Y, s.name);
+      };
+      list.appendChild(item);
+    });
+    return;
+  }
+
+  const rawQ = ($('v75RouteSearch')?.value || '').trim();
+  const tokens = rawQ ? rawQ.split(/\s+/).map(normalizeV75Query).filter(Boolean) : [];
+  const matches = tokens.length
+    ? v75RoutesIndex.filter((it) => tokens.every((t) => it.terms.includes(t)))
+    : v75RoutesIndex;
+  const shown = matches.slice(0, 120);
+  for (const it of shown) {
     const item = document.createElement('button');
     item.type = 'button';
-    item.className = 'stop-item' + (s.outer ? ' outer' : s.indoor ? ' indoor' : '');
-    item.textContent = `${String(idx + 1).padStart(2, '0')} · ${s.name}`;
-    item.title = '左键：空降部署 · 右键：设为 3D 导航终点与 AI 代驾目的地';
+    item.className = 'stop-item' + (it.ps ? ' indoor' : '');
+    const meta = it.length ? ` · ${it.length}m` : '';
+    item.textContent = `[${it.badge}] ${it.title}${meta}`;
+    item.title = `左键直达 #${it.key}（${it.kind || it.badge}）· 右键设为 AI 导航终点`;
     item.onclick = () => {
       if (mapNavPickMode) {
-        setMapNavAtWorld(s.x - ORIGIN_X, s.y - ORIGIN_Y, s.name);
+        setMapNavAtWorld(it.eye[0] - ORIGIN_X, it.eye[1] - ORIGIN_Y, it.title);
         return;
       }
-      teleportToStop(idx);
+      jumpToV75Key(it.key);
       closeAllModals();
     };
     item.oncontextmenu = (e) => {
       e.preventDefault();
-      setMapNavAtWorld(s.x - ORIGIN_X, s.y - ORIGIN_Y, s.name);
+      setMapNavAtWorld(it.eye[0] - ORIGIN_X, it.eye[1] - ORIGIN_Y, it.title);
     };
     list.appendChild(item);
-  });
+  }
+  if (!shown.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'padding:10px;font-size:12px;color:var(--ink-soft);font-style:italic;';
+    empty.textContent = v75RoutesIndex.length ? '未检索到匹配的 v7.5 路线或机位' : '正在载入 v7.5 328 处路线目录...';
+    list.appendChild(empty);
+  }
+}
+
+function setMapTab(tab, focusSearch = false) {
+  mapListTab = tab === 'v75' ? 'v75' : 'stops';
+  $('btnMapTabStops')?.classList.toggle('active', mapListTab === 'stops');
+  $('btnMapTabV75')?.classList.toggle('active', mapListTab === 'v75');
+  const inp = $('v75RouteSearch');
+  if (inp) {
+    inp.hidden = mapListTab !== 'v75';
+    if (focusSearch && mapListTab === 'v75') setTimeout(() => inp.focus(), 20);
+  }
+  renderMapList();
+}
+
+function buildMapUI() {
+  renderMapList();
+  if ($('btnMapTabStops')) $('btnMapTabStops').onclick = () => setMapTab('stops');
+  if ($('btnMapTabV75')) $('btnMapTabV75').onclick = () => setMapTab('v75', true);
+  if ($('v75RouteSearch')) {
+    $('v75RouteSearch').addEventListener('input', () => renderMapList());
+    $('v75RouteSearch').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.target.blur();
+        closeAllModals();
+      }
+    });
+  }
 
   const canvasToWorldXZ = (e) => {
     const rect = fullMapCanvas.getBoundingClientRect();
@@ -3989,6 +4158,12 @@ window.addEventListener('keydown', (e) => {
       scoreboardHeld = true;
       renderScoreboard();
     }
+    return;
+  }
+  if (e.code === 'KeyK' && e.altKey && !e.repeat) {
+    e.preventDefault();
+    if ($('mapModal')?.hidden) toggleModal('mapModal');
+    setMapTab('v75', true);
     return;
   }
   if (e.code === 'KeyM' && !e.repeat) { toggleModal('mapModal'); return; }
@@ -5681,6 +5856,30 @@ function animate(now) {
     _pipHiddenBots.length = 0;
     _pipHiddenVehs.length = 0;
     _pipHiddenLoots.length = 0;
+    _pipHiddenWorld.length = 0;
+    if (world?.hlod?.items) {
+      const hItems = world.hlod.items;
+      const cx = pipCam.position.x, cy = pipCam.position.y, cz = pipCam.position.z;
+      for (let i = 0; i < hItems.length; i++) {
+        const it = hItems[i];
+        if (!it.obj.visible) continue;
+        const dx = it.center.x - cx, dy = it.center.y - cy, dz = it.center.z - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        let hide = false;
+        if (it.tier === 'micro' && d2 > 45 * 45) hide = true;
+        else if (it.tier === 'metal_trim' && d2 > 95 * 95) hide = true;
+        else if (!it.isExterior && d2 > 85 * 85) hide = true;
+        else if (d2 > (it.radius + 6) * (it.radius + 6)) {
+          _pipSphere.center.copy(it.center);
+          _pipSphere.radius = it.radius + 2.5;
+          if (!_pipFrustum.intersectsSphere(_pipSphere)) hide = true;
+        }
+        if (hide) {
+          it.obj.visible = false;
+          _pipHiddenWorld.push(it.obj);
+        }
+      }
+    }
     if (director?.bots) {
       for (let i = 0; i < director.bots.length; i++) {
         const b = director.bots[i];
@@ -5727,9 +5926,11 @@ function animate(now) {
     for (let i = 0; i < _pipHiddenBots.length; i++) _pipHiddenBots[i].visible = true;
     for (let i = 0; i < _pipHiddenVehs.length; i++) _pipHiddenVehs[i].visible = true;
     for (let i = 0; i < _pipHiddenLoots.length; i++) _pipHiddenLoots[i].visible = true;
+    for (let i = 0; i < _pipHiddenWorld.length; i++) _pipHiddenWorld[i].visible = true;
     _pipHiddenBots.length = 0;
     _pipHiddenVehs.length = 0;
     _pipHiddenLoots.length = 0;
+    _pipHiddenWorld.length = 0;
     weapons.viewModelPivot.visible = prevVis;
     if (vfx.shells) vfx.shells.visible = prevShellsVis;
     camera.updateMatrixWorld(true);
@@ -5929,7 +6130,18 @@ async function boot() {
   if ($('optTeam')) $('optTeam').value = initTeam;
   net.connect(room, player.name, initTeam);
 
-  teleportToStop(0);
+  await loadV75RoutesCatalog();
+  const initHash = typeof location !== 'undefined' ? location.hash : '';
+  if (!(initHash && initHash.length > 1 && jumpToV75Key(initHash, { silent: true, skipHash: true }))) {
+    teleportToStop(0);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('hashchange', () => {
+      if (location.hash && location.hash.length > 1) {
+        jumpToV75Key(location.hash, { skipHash: true });
+      }
+    });
+  }
 
   // V3.7 360° Cardinal VRAM / Texture / PSO + All 7 Instanced-Color VFX Pools + All 5 Weapon Optics & Muzzle Flames Pre-Warm
   // Forces ANGLE/D3D11 to compile every USE_INSTANCING_COLOR, Reflex, PiP & MuzzleFlame PSO while #splash is still up!
@@ -6014,9 +6226,16 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V6.0)
+  // Expose deterministic QA & visual inspection API (SDZGTA V7.5)
   window.__SDZGTA__ = {
-    version: '6.0.0',
+    version: '7.5.0',
+    jumpToV75Key: (key) => jumpToV75Key(key, { silent: true }),
+    getV75Summary: () => ({
+      build: world.stats.v75Build,
+      archTris: world.stats.v75ArchTris,
+      sectorsLoaded: world.stats.sectorsLoaded,
+      routesTotal: v75RoutesIndex.length,
+    }),
     setMeleePreview: (prog = -1, heavy = false, combo = 0) => {
       if (weapons.activeId !== 'karambit') {
         weapons.equip('karambit');
@@ -6365,7 +6584,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '6.0.0',
+      version: '7.5.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -6655,7 +6874,9 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '6.0.0',
+      version: '7.5.0',
+      v75Build: world.stats.v75Build,
+      v75Routes: v75RoutesIndex.length,
       vaulting: Boolean(player.vaultState),
       vaultCount: player.vaultCount || 0,
       mantleCount: player.mantleCount || 0,

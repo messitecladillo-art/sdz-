@@ -258,6 +258,7 @@ const PORTAL_CUTS = [
  * 视觉渲染和物理碰撞共享裁剪结果，保证无空气墙、无重面遮挡。
  */
 export function openTacticalPortals(campusRoot) {
+  if (campusRoot?.userData?.v75Unified) return 0;
   campusRoot.updateMatrixWorld(true);
   let removedTriangles = 0;
 
@@ -466,6 +467,16 @@ function inferSurfaceRole(name, matName) {
   return 'stone';
 }
 
+const F_OUTDOOR = 1;
+const F_HILLSIDE = 2;
+const F_INTERIOR = 4;
+const F_STAIR = 8;
+
+const ROLE_BYTE_TO_AUDIO = [
+  'stone', 'stone', 'stone', 'stone', 'stone', 'stone', 'grass', 'glass',
+  'track', 'stone', 'stone', 'wood', 'grass', 'stone', 'stone', 'stone', 'door',
+];
+
 export class CampusCollider {
   constructor() {
     this.cells = new Map();
@@ -476,6 +487,8 @@ export class CampusCollider {
     this.floorCount = 0;
     this.wallCount = 0;
     this.proxyCount = 0;
+    this.v75Unified = false;
+    this._lastFloorFlags = 0;
     this._rayStamp = 0;
   }
 
@@ -701,6 +714,178 @@ export class CampusCollider {
   }
 
   /**
+   * V7.5 统一全校模型碰撞建树（对齐上游 src/viewer/terrain.js 精度规范：
+   * treadStrip 窄踏面保留、minArea2 倒角细条过滤、skipcol 零开销跳过、家具仅墙非地、嵌套楼板免壳检）
+   */
+  _ingestV75Mesh(mesh, ownerName) {
+    const g = mesh.geometry;
+    const p = g?.attributes?.position;
+    if (!p) return;
+    const matName = mesh.material?.name || '';
+    if (/Water375845|砚池.*@|@375845/i.test(matName)) return;
+    if (ownerName.startsWith('v75_skipcol_') || ownerName.startsWith('v75_water_')) return;
+
+    const isHillside = ownerName.startsWith('v75_hillside_');
+    const isBridgeHill = isHillside || ownerName.startsWith('v75_bridgehill_');
+    const isStair = ownerName.startsWith('v75_stair_');
+    const isBasement = ownerName.startsWith('v75_basement_');
+    const isRoad = ownerName.startsWith('v75_road_');
+    const isFurn = ownerName.startsWith('v75_furn_');
+    const isOrnament = ownerName.startsWith('v75_ornament_');
+    const isInterior = ownerName.startsWith('v75_ind_struct_');
+    const isExtStruct = ownerName.startsWith('v75_ext_struct_');
+
+    const minArea2 = isBridgeHill
+      ? 1e-6
+      : isStair || isBasement
+      ? 0.0036
+      : isFurn
+      ? 0.011
+      : 0.018;
+
+    const colAttr = g.getAttribute('color');
+    const roleBytes =
+      colAttr?.isInterleavedBufferAttribute && colAttr.data?.stride === 4 && colAttr.data.array instanceof Uint8Array
+        ? colAttr.data.array
+        : null;
+    const fallbackRole = inferSurfaceRole(ownerName, matName);
+
+    const xyz = new Float32Array(p.count * 3);
+    const e = mesh.matrixWorld.elements;
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+      xyz[3 * i] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+      xyz[3 * i + 1] = e[1] * px + e[5] * py + e[9] * pz + e[13];
+      xyz[3 * i + 2] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+    }
+
+    const ids = g.index;
+    const indices = ids?.array;
+    const count = ids?.count ?? p.count;
+
+    for (let i = 0; i < count; i += 3) {
+      const ia = indices ? indices[i] : i;
+      const ib = indices ? indices[i + 1] : i + 1;
+      const ic = indices ? indices[i + 2] : i + 2;
+      const a = ia * 3, b = ib * 3, c = ic * 3;
+      const ax = xyz[a], ay = xyz[a + 1], az = xyz[a + 2];
+      const bx = xyz[b], by = xyz[b + 1], bz = xyz[b + 2];
+      const cx = xyz[c], cy = xyz[c + 1], cz = xyz[c + 2];
+
+      const lo = Math.min(ay, by, cy);
+      const hi = Math.max(ay, by, cy);
+      if (!isBasement && !isBridgeHill && hi < -0.15) continue;
+      if (lo > 48.0) continue;
+
+      const x1 = bx - ax, y1 = by - ay, z1 = bz - az;
+      const x2 = cx - ax, y2 = cy - ay, z2 = cz - az;
+      const nx = y1 * z2 - z1 * y2;
+      const ny = z1 * x2 - x1 * z2;
+      const nz = x1 * y2 - y1 * x2;
+      const area2 = nx * nx + ny * ny + nz * nz;
+
+      const treadStrip = isStair && (hi - lo) < 0.00025 && ny > 0.037;
+      if (area2 < minArea2 && !treadStrip) continue;
+
+      const area = Math.sqrt(area2);
+      if (area < 1e-6) continue;
+      const up = ny / area;
+
+      const isFloorCandidate =
+        !isFurn &&
+        !isOrnament &&
+        (up > 0.57 || (isRoad && hi < 0.34 && up < -0.98)) &&
+        (isBridgeHill || (isRoad && hi < 0.40) || ny > 0.049 || treadStrip) &&
+        (isBasement || isBridgeHill || lo >= -0.15);
+
+      const isSolidShell = isExtStruct && Math.abs(up) > 0.97 && area > 0.065;
+      const isWall =
+        (Math.abs(up) < 0.58 && (hi - lo > 0.08 || area > 0.056)) ||
+        (up < -0.58 && area > 0.048 && (isBasement || hi > 0.36));
+
+      if (!isFloorCandidate && !isWall && !isSolidShell) continue;
+
+      const minX = Math.min(ax, bx, cx), maxX = Math.max(ax, bx, cx);
+      const minZ = Math.min(az, bz, cz), maxZ = Math.max(az, bz, cz);
+      const earth = isBridgeHill || hi < 0.39;
+      const flags =
+        (isStair ? F_STAIR : 0) |
+        (earth ? F_OUTDOOR : 0) |
+        (isHillside ? F_HILLSIDE : 0) |
+        (isInterior || (!isExtStruct && !isRoad && ny > 0.22) ? F_INTERIOR : 0);
+
+      let role = fallbackRole;
+      if (roleBytes) {
+        const rb = roleBytes[ia * 4 + 3];
+        if (rb > 0 && rb < ROLE_BYTE_TO_AUDIO.length) role = ROLE_BYTE_TO_AUDIO[rb];
+      }
+
+      const face = {
+        v: [ax, ay, az, bx, by, bz, cx, cy, cz],
+        minX, maxX, minZ, maxZ, lo, hi,
+        nx, ny, nz,
+        inv: Math.abs(ny) > 1e-8 ? -1 / ny : 0,
+        naturalSlope: isHillside,
+        flags,
+        role,
+        rayStamp: 0,
+      };
+      this.faceCount++;
+
+      if (isFloorCandidate) {
+        this._store(face, 'floor');
+        this.floorCount++;
+        this.bounds.expandByPoint(_v.set(minX, lo, minZ));
+        this.bounds.expandByPoint(_v.set(maxX, hi, maxZ));
+        if (area > 3 && isRoad) {
+          this.samples.push([(ax + bx + cx) / 3, (az + bz + cz) / 3]);
+        }
+      }
+      if (isWall) {
+        this._store(face, 'wall', RADIUS);
+        this.wallCount++;
+      }
+      if (isSolidShell) {
+        this._store(face, 'shell');
+      }
+      if ((isFloorCandidate || isWall) && area > 0.015) {
+        this._store(face, 'ray');
+      }
+    }
+  }
+
+  ingestV75Sector(root) {
+    this.v75Unified = true;
+    root.updateMatrixWorld(true);
+    for (const owner of root.children) {
+      const name = owner.userData?.name || owner.name || '';
+      if (name.startsWith('v75_skipcol_') || name.startsWith('v75_water_')) continue;
+      const type = /^~?(cam[012]|cedar|willow|gold)(?:[.\d_]|$)/i.test(name)
+        ? 'tree'
+        : /^~?car[0-9]/i.test(name)
+        ? 'car'
+        : /^~?hedge/i.test(name)
+        ? 'hedge'
+        : null;
+      if (type) {
+        this._addProxy(owner, type);
+        continue;
+      }
+      // Repeated furniture instanced templates become lightweight OBB proxies (desks/chairs/tables) instead of thousands of wall triangles
+      if (name.startsWith('v75_furn_inst_')) {
+        this._addProxy(owner, 'car');
+        continue;
+      }
+      owner.traverse((o) => {
+        if (o.isMesh) {
+          const mname = o.name && o.name.startsWith('v75_') ? o.name : name;
+          this._ingestV75Mesh(o, mname);
+        }
+      });
+    }
+  }
+
+  /**
    * 将 1.4km 丹阳老城外环道路、停机坪坡道、练湖木栈道与96栋外环建筑/集装箱纳入空间碰撞哈希与弹道射线索引
    */
   ingestUrbanRing(urbanRing) {
@@ -798,24 +983,68 @@ export class CampusCollider {
     }
   }
 
-  floorAt(x, z, limit = Infinity, min = -Infinity) {
+  floorAt(x, z, limit = Infinity, min = -Infinity, hint = undefined) {
     const bucket = this._cellAt(x, z);
-    if (!bucket) return null;
+    if (!bucket) {
+      this._lastFloorFlags = 0;
+      return null;
+    }
     let best = -Infinity;
+    let bestCost = Infinity;
+    let flags = 0;
+    const useHint = Number.isFinite(hint);
     const floors = bucket.floor;
     for (let i = 0; i < floors.length; i++) {
       const f = floors[i];
       if (f.naturalSlope && f.hi > limit + 1e-4) {
         const top = atXZ(f, x, z);
-        if (top !== null && top > limit + 1e-4) return null;
+        if (top !== null && top > limit + 1e-4) {
+          this._lastFloorFlags = 0;
+          return null;
+        }
       }
-      if (f.lo > limit || f.hi < min || f.hi <= best) continue;
+      if (f.lo > limit || f.hi < min) continue;
+      if (!useHint && f.hi <= best - 0.012) continue;
       const y = atXZ(f, x, z);
-      if (y !== null && y <= limit + 1e-4 && y >= min - 1e-4 && y > best) {
+      if (y === null || y > limit + 1e-4 || y < min - 1e-4) continue;
+      const fFlags = f.flags || 0;
+      const cost = useHint ? Math.max(0, Math.abs(y - hint) - 0.25) - 0.001 * y : -y;
+      if (cost < bestCost) {
+        bestCost = cost;
         best = y;
+        flags = fFlags;
+      } else if (Math.abs(y - best) < 0.012) {
+        flags |= fFlags;
       }
     }
+    this._lastFloorFlags = best === -Infinity ? 0 : flags;
     return best === -Infinity ? null : best;
+  }
+
+  /**
+   * V7.5 扫掠头部净空探测（对齐 terrain.js limitLift，精准拦截薄门楣与楼梯底板）
+   */
+  limitLift(pos, extra, headHeight = STAND_HEAD, radius = RADIUS) {
+    if (!(extra > 0) || !Number.isFinite(extra)) return 0;
+    const bucket = this._cellAt(pos.x, pos.z);
+    if (!bucket) return extra;
+    const top = pos.y + headHeight;
+    let limit = extra;
+    const walls = bucket.wall;
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i];
+      if (w.hi < top || w.lo >= top + limit) continue;
+      if (!intersectsBody(w, pos.x, pos.z, top - 0.0001, top + limit, radius, _tmpContact)) continue;
+      let lo = 0, hi = limit;
+      while (hi - lo > 0.001) {
+        const mid = (lo + hi) * 0.5;
+        if (intersectsBody(w, pos.x, pos.z, top - 0.0001, top + mid, radius, _tmpContact)) hi = mid;
+        else lo = mid;
+      }
+      limit = lo;
+      if (!limit) break;
+    }
+    return limit;
   }
 
   /**
@@ -1126,13 +1355,13 @@ export class CampusCollider {
     return { braced: false, mode: 'none', peekLift: 0, leanSide: 0, dist: 0, surface: 'stone' };
   }
 
-  blocked(x, y, z, headHeight = STAND_HEAD, radius = RADIUS) {
+  blocked(x, y, z, headHeight = STAND_HEAD, radius = RADIUS, raisedBase = -Infinity) {
     const bucket = this._cellAt(x, z);
     if (!bucket) return false; // Allow exploring beyond plinth & high altitude / space
     _contact.x = 0;
     _contact.z = 0;
     const bottom = y + STEP_HEIGHT + 0.02;
-    const top = y + headHeight;
+    const top = Math.max(y, raisedBase) + headHeight;
 
     const proxies = bucket.proxy;
     for (let i = 0; i < proxies.length; i++) {
@@ -1165,9 +1394,10 @@ export class CampusCollider {
       if (intersectsBody(walls[i], x, z, bottom, top, radius, _contact)) return true;
     }
 
-    // Inside explicitly modelled open tactical interiors (Chengda, Wenchang, Canteens),
-    // skip legacy closed-building shell winding check!
+    // Inside explicitly modelled open tactical interiors or V7.5 upper/interior slabs,
+    // skip legacy street-level closed-building shell winding check!
     if (isInsideOpenZone(x, y, z)) return false;
+    if (this.v75Unified && (y > 0.38 || y < -0.15 || (this._lastFloorFlags & F_INTERIOR))) return false;
 
     let winding = 0;
     const sample = y + 0.88;
@@ -1333,18 +1563,20 @@ export class CampusCollider {
 
   spawn(x, z, hintY = null) {
     if (this.bounds.isEmpty()) return new THREE.Vector3(x, hintY ?? 0.1, z);
-    const maxY = hintY !== null ? hintY + 1.2 : Infinity;
-    let y = this.floorAt(x, z, maxY, hintY !== null ? hintY - 1.5 : -Infinity);
+    const hasHint = hintY !== null && Number.isFinite(hintY);
+    const maxY = hasHint ? hintY + 1.65 : Infinity;
+    const minY = hasHint ? hintY - 1.65 : -Infinity;
+    let y = this.floorAt(x, z, maxY, minY, hasHint ? hintY : undefined);
     if (y !== null && !this.blocked(x, y, z)) return new THREE.Vector3(x, y, z);
 
     // Search outward spiral near requested hintY
-    for (let r = 0.5; r <= 18; r += 0.5) {
-      const n = Math.ceil((2 * Math.PI * r) / 0.8);
+    for (let r = 0.25; r <= (hasHint ? 6.0 : 18); r += r < 1.2 ? 0.22 : 0.5) {
+      const n = Math.ceil((2 * Math.PI * r) / (r < 1.5 ? 0.25 : 0.8));
       for (let i = 0; i < n; i++) {
         const a = (2 * Math.PI * i) / n;
         const xx = x + r * Math.cos(a);
         const zz = z + r * Math.sin(a);
-        y = this.floorAt(xx, zz, maxY, hintY !== null ? hintY - 1.5 : -Infinity);
+        y = this.floorAt(xx, zz, maxY, minY, hasHint ? hintY : undefined);
         if (y !== null && !this.blocked(xx, y, zz)) return new THREE.Vector3(xx, y, zz);
       }
     }
@@ -1382,9 +1614,43 @@ export class CampusCollider {
           pos.z = nz;
           return true;
         }
-        const y = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, pos.y - 0.55);
+        let y = this.floorAt(nx, nz, pos.y + STEP_HEIGHT, pos.y - 0.55);
+        // V7.5 ±7mm bevelled stair riser gap bridging (upstream terrain.js)
+        if (y === null || y < pos.y - 0.065) {
+          const savedFlags = this._lastFloorFlags;
+          let joined = false;
+          for (let di = 0; di < 2; di++) {
+            const d = di === 0 ? 0 : 0.007;
+            const h = 0.007 - d;
+            const a = this.floorAt(nx - d, nz - h, pos.y + 0.205, pos.y - 0.205);
+            const af = this._lastFloorFlags;
+            if (a === null || !(af & F_STAIR)) continue;
+            const b = this.floorAt(nx + d, nz + h, pos.y + 0.205, pos.y - 0.205);
+            if (b === null || !(this._lastFloorFlags & F_STAIR) || Math.abs(a - b) > 0.205) continue;
+            if (y !== null && Math.max(a, b) <= y + 0.004) continue;
+            y = Math.max(a, b);
+            this._lastFloorFlags |= af;
+            joined = true;
+            break;
+          }
+          if (!joined) this._lastFloorFlags = savedFlags;
+        }
+        // V7.5 ±45mm corridor/landing expansion joint straddling (upstream terrain.js)
+        if (y === null) {
+          for (let di = 0; di < 2; di++) {
+            const d = di === 0 ? 0 : 0.045;
+            const h = 0.045 - d;
+            const back = this.floorAt(nx - d, nz - h, pos.y + 0.048, pos.y - 0.048);
+            if (back === null) continue;
+            const front = this.floorAt(nx + d, nz + h, pos.y + 0.048, pos.y - 0.048);
+            if (front !== null) {
+              y = (back + front) * 0.5;
+              break;
+            }
+          }
+        }
         if (y !== null) {
-          if (this.blocked(nx, y, nz, head, radius)) return false;
+          if (this.blocked(nx, y, nz, head, radius, Math.max(pos.y, y))) return false;
           pos.x = nx;
           pos.y = y;
           pos.z = nz;

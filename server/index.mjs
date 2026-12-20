@@ -10,7 +10,7 @@ const IMAGES_DIR = path.join(ROOT, 'images');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const AOI_RADIUS_SQ = 240 * 240;
-const MAX_GZIP_CACHE_BYTES = 110 * 1024 * 1024;
+const MAX_GZIP_CACHE_BYTES = 165 * 1024 * 1024;
 const VALID_TEAMS = new Set(['alpha', 'bravo', 'ffa']);
 
 const MIME = {
@@ -217,7 +217,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '6.0.0',
+        version: '7.5.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -240,7 +240,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify({ ok: true, version: '6.0.0', rooms: list }));
+      res.end(JSON.stringify({ ok: true, version: '7.5.0', rooms: list }));
       return;
     }
 

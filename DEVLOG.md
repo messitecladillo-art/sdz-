@@ -559,3 +559,24 @@
 ### 3. V6.0 全链路验收结果
 - **无头 CLI QA (`npm run test:sim`)**：**37/37 PASS（`5.36s`）**（Check 37 实跑 60 FPS 多帧实时 `meleeAttack` 与奔跑步进，验证 LMB 跨准星水平扫掠 `>0.34m`、`minX < -0.05` & `maxX > 0.24`、Combo 2 与 RMB 收刀 `<-5.2 rad` 整圈转环、走跑摆环 `>0.20 rad`）。
 - **RTX 4060 实机 1080p + `844×390` 手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：真实 `MouseEvent` 实测爪刀实时跨屏扫掠 **`51.6 cm`（`x ∈ [-0.215m, +0.301m]`）、重刺前突 `-0.585m`、转环 `-6.482 rad`**；南门稳态 **`381 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿、180 帧综合 `76.7 FPS` / `hipfirePan 87.8 FPS` / `walkAcrossTrees 85.7 FPS` / `pipAdsFiring 62.4 FPS` / `p99 25.3ms`）**；逐帧目视复检 `v60_karambit_crosshair_slash_live.png`、`v60_karambit_heavy_plunge_live.png` 与 `v59_karambit_inspect_open_fingers.png` 均无任何断层或穿模；实机浏览器纯键鼠检验 `SDZGTA V6.0`（`?v=6.0.0`）`3` 切爪刀、三连轻斩、重刺与 `F` 转刀 `0` 报错通过。
+
+
+---
+
+## V7.5 全面对齐上游 `messitecladillo-art/sdz` Release `v7.5` (`a903476` / `danyang-1640-v7`) × 1,230 万面零损分块量化 × 328 处逐层连廊速达（418 DC / 72.2 FPS / PiP 60.0 FPS）
+
+### 1. 零磁盘爆盘 4 线程 HTTP Range 流式转换与 84m 无拆分量化分块（`scripts/sync_v75_campus.py`, `scripts/repack_v75_cells.py`, `scripts/restore_assets.py`）
+- 同步上游 `messitecladillo-art/sdz@a903476` 全部 18 份 `src/viewer/*` 实测文件（新版 `map.jpg`、`trees7.npz`、`views7.json` 167 机位、`tours73.js` 140 逐层路线、`shots7.js` 21 处核验/上行机位、`terrain.js`、`surfaces.js`、`fullsurfaces.js` 等），生成 `public/assets/v75_routes.json`（`88.6 KB`）。
+- 针对 C 盘剩余仅 `~3.3 GB` 与上游完整 `campus.glb` 高达 `1.315 GB` 的硬约束，开发 4 线程 `8 MB` HTTP Range 流水线直读转换器：仅流式读取架构 BIN 段（`0 .. 909.18 MB`，跳过末尾 `393.4 MB` Cycles 离线高模树叶，窗口内存峰值仅 `43.5 MB`，零 `1.3 GB` 临时文件），在 Node `three@0.170.0` `GLTFLoader` 实证规范（`UNSIGNED_BYTE` `COLOR_0` 线性解码 + `flatShading` 自动启用）下，以 `KHR_mesh_quantization`（`int16` 坐标 `<1.1mm` 精度 + 4 字节 `[r,g,b,role]`）与 `84m` 空间格无拆分 `uint16/uint32` 索引焊接输出 6 个 `< 34 MB` 扇区（`campus_v75_s0..s5.glb`，`3.35 / 28.90 / 33.66 / 33.55 / 33.88 / 33.80 MB`，合计 `167.14 MB`），100% 保留 **`12,299,412` 校内建筑三角面**、**`50` 类硬件实例化道具**与 **`1,063` 棵非量化 `float32` `trees7.npz` 植栽点位**（与 `canopy.bin` 1:1 米制同轴对齐）；删除已废弃 V1 `campus.glb` 与 V4 `interiors_*_v5.glb`（净释放 `146.4 MB`）。
+
+### 2. 对齐上游 `v7.5` 毫米级碰撞、零拷贝釉面瓷砖着色与零损三阶渲染调度（`CampusCollider.js`, `CampusSurfaces.js`, `CampusNature.js`, `CampusWorld.js`, `PerformanceOptimizer.js`, `main.js`）
+- **碰撞 (`CampusCollider.js`)**：在统一 `v7.5` 模型上关闭旧 V1/V4 `PORTAL_CUTS`，南北门机动车道仅将伸缩门/道闸栏杆 `7,208` 面标为 `skipcol` 保留外观同时畅通 SUV 驶入 1.4km 外环；移植上游 `terrain.js` `treadStrip` 窄踏面保留、`minArea2` 倒角细条过滤、`±7mm` 倒角踏步缝桥接、`±45mm` 连廊伸缩缝跨步、`limitLift` 门楣扫掠净空与嵌套楼板免壳检。
+- **着色 (`CampusSurfaces.js`, `CampusNature.js`)**：实现 4 字节交错 `COLOR_0` 零拷贝 `campusRole` 挂载与 `flatShading` 偏导世界法线，新增 `TILEFLOOR = 14`（`0.60×0.60m` 室内地砖）与 `GLAZETILE = 15`（`0.30×0.20m` 走廊白釉墙裙），教室门顺延至 `DOOR = 16`；修正 `Canopy` 风动着色器 `#ifdef USE_INSTANCING` 以兼容非实例化静态花池/岸坡绿篱（0 WebGL 报错）。
+- **零损性能攻坚 (`CampusWorld.js`, `PerformanceOptimizer.js`, `main.js`)**：初版 `72m / 42k-tri` 切片下南门曾达 `768 DC / 47 FPS` → 通过 `84m` 无拆分离线重打包（`521 -> 283` 静态网格）、`106m` 阴影视锥动态 `castShadow` 裁剪、`Metal/Light` 细构 `128m` HLOD、楼梯 `132m` HLOD 及 3D PiP `18°` 窄锥剔除（`pipCam.far = 285`），将南门降至 **`418 DC`**、真 3D PiP 开镜帧率由 `41.1 FPS` 拉升至 **`60.0 FPS`**、全程锁定满画质 `postQuality = 0.85`。
+
+### 3. 34 处据点、328 处 `v7.5` 路线检索与 URL `#hash` 深链（`CampusCoords.js`, `public/index.html`, `src/game/main.js`, `server/index.mjs`）
+- 扩展 `OPEN_INTERIOR_ZONES` 覆盖全部 `v7.5` 教学楼/连桥/场馆，新增 6 处 `v7.5` 旗舰战术部署点（大成二层红线斜桥、来秀五层错位玻璃连桥、西端弧形门阶与双北梯、成达食堂侧墨绿门与报告厅、濂溪二层与文昌苑转角廊、体育馆一层游泳馆门厅）；前端支持直接访问 `#walk73_north75_2` / `#walk73_east75_glass5` 等上游 `#hash` 深链并在 `M` 舆图 / `Alt+K` 内实时检索空降与 3D 终点路标投影；全端与 `/api/health`、`/api/rooms` 升至 `7.5.0`（缓存上限提至 `165 MB`），重新子集化 Claude 字体至 `4,267` 码位。
+
+### 4. V7.5 全链路验收结果
+- **无头 CLI QA (`npm run test:sim`)**：**38/38 PASS（`4.32s`）**（Check 38 全量校验 `danyang-1640-v7` 清单、6 分块 `<45 MB`、34 据点、全部 21 处 `reviewPoints + climbViews` 与 7 条跨层旗舰路线 2,090 步零卡死通行）。
+- **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态 **`418 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿、180 帧综合 `72.2 FPS` / `hipfirePan 80.0 FPS` / `walkAcrossTrees 80.9 FPS` / `pipAdsFiring 60.0 FPS` / `p99 24.7ms` / `max 25.0ms`）**，手机横屏 `844×390` 步战/载具 **`overlaps = []`**；视觉逐帧复检 `v75_dacheng_2f_redline_bridge.png`、`v75_laixiu_5f_glass_bridge.png`、`v75_west_wing_north_stairs.png`、`v50_laixiu_grand_stairs_fixed.png`、`v50_laixiu_stairwell_fixed.png` 与 `v35_ads_pip_firing_muzzle.png` 零瑕疵；实机浏览器纯键鼠自检 `http://localhost:3000/#walk73_north75_2`、`M` 检索 `玻璃桥` 跳转来秀五层玻璃桥及 `3` 爪刀挥砍/检视（实机 HUD `64 FPS · 368 DC`）`0` 报错通过。

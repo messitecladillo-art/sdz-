@@ -53,29 +53,31 @@ export function isInWaterXZ(wx, wz) {
   return isInPondXZ(wx, wz) || isInLianLakeXZ(wx, wz);
 }
 
-/** 已精细实景建模、允许无缝步入的全图室内建筑区域（禁用旧外壳绕数阻挡） */
+/** 已精细实景建模、允许无缝步入的全图室内建筑区域（V7.5 全校教学楼、连桥、梯井与场馆全贯通） */
 export const OPEN_INTERIOR_ZONES = [
-  // 1. 成达楼：东门厅 + 科创中心三层挑空厅 + 卷铁双梯 + 四层双草坪连廊 + 013高三教室 + 集备室
-  { name: '成达楼', minX: 105.0 - ORIGIN_X, maxX: 141.5 - ORIGIN_X, minZ: 90.0 - ORIGIN_Y, maxZ: 116.5 - ORIGIN_Y, minY: -0.2, maxY: 22.0 },
-  // 2. 文昌楼：挑空西门厅 + 44级大台阶 + 青花瓶 + 圆洞连廊 + 302语文组
-  { name: '文昌楼西厅', minX: 149.8 - ORIGIN_X, maxX: 170.5 - ORIGIN_X, minZ: 236.0 - ORIGIN_Y, maxZ: 260.5 - ORIGIN_Y, minY: -0.2, maxY: 16.0 },
-  // 3. 北苑蓝檐学生食堂：室外双折返梯 + 二层彩色连排餐桌大厅
-  { name: '北苑学生食堂', minX: 37.0 - ORIGIN_X, maxX: 93.0 - ORIGIN_X, minZ: 105.0 - ORIGIN_Y, maxZ: 134.0 - ORIGIN_Y, minY: 0.0, maxY: 12.0 },
-  // 4. 文昌苑一层售餐大厅（8窗口红屏）
-  { name: '文昌苑售餐厅', minX: 157.0 - ORIGIN_X, maxX: 205.0 - ORIGIN_X, minZ: 336.0 - ORIGIN_Y, maxZ: 383.0 - ORIGIN_Y, minY: -0.2, maxY: 7.9 },
-  // 5. 东区体育馆主比赛场（二层 z=5.69m：枫木地板/毕业典礼木台/8排看台/悬臂篮架）+ 底层乒乓球活动室
-  { name: '东区体育馆', minX: 257.5 - ORIGIN_X, maxX: 297.5 - ORIGIN_X, minZ: 136.5 - ORIGIN_Y, maxZ: 186.0 - ORIGIN_Y, minY: -0.2, maxY: 16.5 },
-  // 6. 来秀楼全楼南廊、西侧开敞楼梯间(1F-5F)、横向大阶、跨街连廊与三层七间连排教室
-  { name: '来秀楼', minX: 80.0 - ORIGIN_X, maxX: 151.5 - ORIGIN_X, minZ: 207.5 - ORIGIN_Y, maxZ: 226.8 - ORIGIN_Y, minY: -0.2, maxY: 20.5 },
-  // 7. 大成楼西翼沿窗长廊与北翼十一柱回廊
-  { name: '大成楼回廊', minX: 42.0 - ORIGIN_X, maxX: 102.0 - ORIGIN_X, minZ: 181.5 - ORIGIN_Y, maxZ: 208.5 - ORIGIN_Y, minY: -0.2, maxY: 19.5 },
-  // 8. 音美教学翼与课程基地英文弧厅艺术展廊
-  { name: '音美与英文弧厅', minX: 168.0 - ORIGIN_X, maxX: 236.0 - ORIGIN_X, minZ: 280.0 - ORIGIN_Y, maxZ: 325.0 - ORIGIN_Y, minY: -0.2, maxY: 18.0 },
-  // 9. 图书馆南门厅与馆前广场
-  { name: '图书馆门厅', minX: 108.0 - ORIGIN_X, maxX: 141.0 - ORIGIN_X, minZ: 166.0 - ORIGIN_Y, maxZ: 176.0 - ORIGIN_Y, minY: -0.2, maxY: 10.0 },
-  // 10. 校史陈列室、南门值班室与后勤地下非机动车库
-  { name: '校史陈列室', minX: 48.0 - ORIGIN_X, maxX: 68.0 - ORIGIN_X, minZ: 148.0 - ORIGIN_Y, maxZ: 164.0 - ORIGIN_Y, minY: -0.2, maxY: 6.0 },
-  { name: '南门值班室', minX: 109.0 - ORIGIN_X, maxX: 135.0 - ORIGIN_X, minZ: 365.0 - ORIGIN_Y, maxZ: 378.0 - ORIGIN_Y, minY: -0.2, maxY: 5.8 },
+  // 1. 成达楼：东门厅 + 科创中心挑空厅 + 168座阶梯报告厅 + 食堂侧墨绿门与1-3F侧廊 + 4-5F双草坪连廊与013教室
+  { name: '成达楼', minX: 96.0 - ORIGIN_X, maxX: 145.5 - ORIGIN_X, minZ: 86.0 - ORIGIN_Y, maxZ: 128.5 - ORIGIN_Y, minY: -0.3, maxY: 22.5 },
+  // 2. 文昌楼：挑空西门厅 + 44级大台阶 + 1-5F南北横翼与东走廊 + 302语文组 + 5F来秀玻璃连桥接口
+  { name: '文昌楼', minX: 147.5 - ORIGIN_X, maxX: 204.5 - ORIGIN_X, minZ: 208.0 - ORIGIN_Y, maxZ: 263.5 - ORIGIN_Y, minY: -0.3, maxY: 22.5 },
+  // 3. 北苑学生食堂与北苑 2/3/6 号楼、棕榈庭院、北门片区
+  { name: '北苑片区与食堂', minX: 36.0 - ORIGIN_X, maxX: 148.0 - ORIGIN_X, minZ: 44.0 - ORIGIN_Y, maxZ: 136.0 - ORIGIN_Y, minY: -0.3, maxY: 18.0 },
+  // 4. 文昌苑售餐大厅 + 濂溪楼 1-2F（英语教室、彩阶、文昌苑转角廊）
+  { name: '文昌苑与濂溪楼', minX: 145.0 - ORIGIN_X, maxX: 210.0 - ORIGIN_X, minZ: 278.0 - ORIGIN_Y, maxZ: 386.0 - ORIGIN_Y, minY: -0.3, maxY: 16.0 },
+  // 5. 东区体育馆：1F 游泳馆门厅与乒乓活动室 + 2F 主比赛场与水磨石侧梯
+  { name: '东区体育馆', minX: 254.0 - ORIGIN_X, maxX: 300.0 - ORIGIN_X, minZ: 134.0 - ORIGIN_Y, maxZ: 192.0 - ORIGIN_Y, minY: -0.3, maxY: 18.5 },
+  // 6. 来秀楼全楼 1-5F + 东西双梯 + 跨街连廊 + 五层错位玻璃连桥
+  { name: '来秀楼', minX: 78.0 - ORIGIN_X, maxX: 154.0 - ORIGIN_X, minZ: 204.0 - ORIGIN_Y, maxZ: 229.0 - ORIGIN_Y, minY: -0.3, maxY: 22.0 },
+  // 7. 西端楼翼（实验教学区）：四级弧形门阶 + 中部/东段双北梯 1-5F + 2-5F 连桥
+  { name: '西端楼翼', minX: 39.0 - ORIGIN_X, maxX: 83.0 - ORIGIN_X, minZ: 207.0 - ORIGIN_Y, maxZ: 235.0 - ORIGIN_Y, minY: -0.3, maxY: 22.0 },
+  // 8. 大成楼全楼 1-5F + 北翼/西翼/北端塔梯 + 二楼红线斜向跨院连廊 + 许杏虎纪念院
+  { name: '大成楼与红线连廊', minX: 40.0 - ORIGIN_X, maxX: 146.5 - ORIGIN_X, minZ: 165.0 - ORIGIN_Y, maxZ: 214.0 - ORIGIN_Y, minY: -0.3, maxY: 22.0 },
+  // 9. 音美教学翼 1-4F 折返梯与课程基地英文弧厅艺术展廊
+  { name: '音美与英文弧厅', minX: 166.0 - ORIGIN_X, maxX: 238.0 - ORIGIN_X, minZ: 278.0 - ORIGIN_Y, maxZ: 332.0 - ORIGIN_Y, minY: -0.3, maxY: 20.0 },
+  // 10. 图书馆 1-4F 北梯井、门厅与馆前广场
+  { name: '图书馆', minX: 104.0 - ORIGIN_X, maxX: 145.0 - ORIGIN_X, minZ: 139.0 - ORIGIN_Y, maxZ: 178.0 - ORIGIN_Y, minY: -0.3, maxY: 18.0 },
+  // 11. 校史陈列室、南门值班室与后勤地下非机动车库
+  { name: '校史陈列室', minX: 46.0 - ORIGIN_X, maxX: 70.0 - ORIGIN_X, minZ: 146.0 - ORIGIN_Y, maxZ: 166.0 - ORIGIN_Y, minY: -0.3, maxY: 8.0 },
+  { name: '南门值班室', minX: 109.0 - ORIGIN_X, maxX: 135.0 - ORIGIN_X, minZ: 365.0 - ORIGIN_Y, maxZ: 378.0 - ORIGIN_Y, minY: -0.3, maxY: 6.5 },
   { name: '后勤地下车库', minX: 177.0 - ORIGIN_X, maxX: 224.5 - ORIGIN_X, minZ: 274.0 - ORIGIN_Y, maxZ: 303.0 - ORIGIN_Y, minY: -3.6, maxY: 1.8 },
 ];
 
@@ -89,7 +91,7 @@ export function isInsideOpenZone(wx, wy, wz) {
   return '';
 }
 
-/** 28 处全图精准战术部署点（校园14大地标 + 10处全图精细室内 + 4处1.4km丹阳外环与练湖据点） */
+/** 34 处全图精准战术部署点（校园14大地标 + 10处室内据点 + 6处 V7.5 旗舰新连廊/梯厅 + 4处1.4km丹阳外环与练湖据点） */
 export const TACTICAL_STOPS = [
   // 校园经典室外 14 处
   { id: 'gate', name: '新民西路 · 南门', x: 120.88, y: 393.1, z: 0.08, tx: 124.27, ty: 370.8, indoor: false },
@@ -119,6 +121,14 @@ export const TACTICAL_STOPS = [
   { id: 'arts_curve', name: '[建筑] 英文弧厅与音美艺术展廊', x: 186.5, y: 318.0, z: 0.15, tx: 179.0, ty: 304.0, indoor: true },
   { id: 'wenchangyuan', name: '[室内] 文昌苑1F · 八窗口售餐大厅', x: 176.0, y: 353.0, z: 0.15, tx: 186.0, ty: 353.0, indoor: true },
 
+  // V7.5 上游实测旗舰连廊、双梯与新场馆 6 处
+  { id: 'v75_dacheng_bridge2', name: '[V7.5] 大成楼2F · 红线斜向跨院连廊', x: 94.0, y: 192.15, z: 4.09, tx: 116.2, ty: 198.05, indoor: true },
+  { id: 'v75_laixiu_glass5', name: '[V7.5] 来秀楼5F · 错位玻璃连桥', x: 142.65, y: 215.58, z: 15.74, tx: 149.0, ty: 211.37, indoor: true },
+  { id: 'v75_westwing_stairs', name: '[V7.5] 西端楼翼 · 弧形门阶与双北梯', x: 59.4, y: 232.68, z: 0.08, tx: 59.4, ty: 227.64, indoor: false },
+  { id: 'v75_chengda_theatre', name: '[V7.5] 成达楼 · 食堂侧墨绿门与报告厅', x: 105.73, y: 116.53, z: 0.06, tx: 131.98, ty: 116.53, indoor: true },
+  { id: 'v75_lianxi_corner', name: '[V7.5] 濂溪楼2F · 英语教室与文昌苑转角廊', x: 164.14, y: 330.26, z: 4.82, tx: 161.2, ty: 342.1, indoor: true },
+  { id: 'v75_gym_swim', name: '[V7.5] 体育馆1F · 游泳馆门厅与水磨石梯', x: 278.2, y: 183.57, z: 0.12, tx: 278.97, ty: 179.64, indoor: true },
+
   // 1.4 km 丹阳老城外环与练湖战略据点 4 处
   { id: 'outer_bus', name: '[外环] 新民西路 · 省丹中站16:40', x: 138.0, y: 425.0, z: -0.52, tx: 138.0, ty: 413.0, indoor: false, outer: true },
   { id: 'outer_lianlake', name: '[外环] 练湖湿地 · 亲水码头', x: -102.0, y: 233.0, z: -0.35, tx: -180.0, ty: 233.0, indoor: false, outer: true },
@@ -140,22 +150,38 @@ export function campusAreaName(wx, wy, wz) {
 
   const x = wx + ORIGIN_X;
   const y = wz + ORIGIN_Y;
-  if (x >= 105 && x <= 141 && y >= 90.0 && y <= 116.5) {
-    if (wy > 10.2) return y < 100.1 ? '成达楼4F · 高三(013)教室' : '成达楼4F · 双草坪连廊';
+  if (x >= 96 && x <= 145 && y >= 88.0 && y <= 128.0) {
+    if (wy > 10.2) return y < 100.1 ? '成达楼4F · 高三(013)教室' : '成达楼4-5F · 双草坪露台连廊';
+    if (wy > 4.6 && wy < 9.5 && y >= 103.0 && y <= 113.5 && x >= 112.0 && x <= 132.0) return '成达楼 · 168座阶梯报告厅';
+    if (y >= 115.0 && x <= 133.0) return wy < 3.0 ? '成达楼1F · 食堂侧墨绿门廊' : '成达楼 · 南翼侧廊与梯厅';
     if (wy > 3.6) return '成达楼 · 卷铁回廊与集备室';
     return '成达楼 · 科创中心门厅';
   }
-  if (x >= 150 && x <= 170.5 && y >= 236 && y <= 260.5) {
-    if (wy > 6.5) return '文昌楼3F · 302语文组圆洞廊';
+  if (x >= 149 && x <= 204 && y >= 209 && y <= 262) {
+    if (wy > 13.8 && y <= 219.5) return '文昌楼5F · 错位玻璃连桥接口';
+    if (wy > 6.5) return '文昌楼 · 高层连廊与302语文组';
     return '文昌楼 · 挑空西厅与44级台阶';
   }
-  if (x >= 257 && x <= 298 && y >= 136 && y <= 186) {
+  if (x >= 254 && x <= 300 && y >= 134 && y <= 192) {
+    if (wy < 4.0 && y >= 174) return '体育馆1F · 游泳馆门厅';
     return wy > 4.2 ? '体育馆主场 · 毕业典礼与分色看台' : '体育馆1F · 乒乓球活动室';
   }
-  if (x >= 80 && x <= 141.5 && y >= 207 && y <= 226.5) {
+  if (x >= 141.5 && x <= 152.5 && y >= 209.0 && y <= 219.5 && wy > 14.0) {
+    return '来秀楼5F · 错位玻璃连桥';
+  }
+  if (x >= 80 && x <= 145.5 && y >= 204 && y <= 227.5) {
     if (wy > 7.2 && wy < 11.4 && y <= 218.2) return '来秀楼3F · 教学样段与教室';
     if (x <= 91.5 && y >= 217.5) return '来秀楼 · 开敞西楼梯间';
     if (wy > 1.8) return '来秀楼 · 南向外廊与跨街连廊';
+  }
+  if (x >= 40 && x <= 82 && y >= 207 && y <= 235) {
+    return wy > 2.5 ? '西端楼翼 · 中廊、双北梯与连桥' : '西端楼翼 · 四级弧形门阶';
+  }
+  if (x >= 93 && x <= 146 && y >= 189 && y <= 208.5 && wy > 2.6 && wy < 6.4) {
+    return '大成楼2F · 红线斜向跨院连廊';
+  }
+  if (x >= 64 && x <= 82 && y >= 184 && y <= 202 && wy < 2.6) {
+    return '大成楼片区 · 许杏虎纪念院';
   }
   if (x >= 110.5 && x <= 120.0 && y >= 366.5 && y <= 373.0 && wy < 5.5) {
     return '南门 · 西侧门卫值班室';
@@ -168,9 +194,10 @@ export function campusAreaName(wx, wy, wz) {
   if ((x > 202 && y > 232 && y < 287) || (x > 251 && y >= 196 && y <= 232)) return '篮球场';
   if (x > 220 && y > 141 && y < 182) return '体育馆主席台网架';
   if (x >= 159 && y < 232) return '田径场';
+  if (x > 150 && y >= 332 && y <= 354 && wy > 3.2 && wy < 6.6) return '濂溪楼2F · 文昌苑转角廊';
   if (x > 150 && y >= 342) return wy < 4.0 ? '文昌苑 · 八窗口售餐大厅' : '文昌苑';
   if (x > 165 && y > 280 && y < 332) return '音美教学翼 · 英文弧厅';
-  if (x > 145 && y > 279) return '国际部 · 濂溪楼';
+  if (x > 145 && y > 279) return wy > 3.2 ? '濂溪楼2F · 英语教室与彩阶' : '国际部 · 濂溪楼';
   if (x < 122 && y >= 320) return '孔子广场 · 论语景墙与万里澄澈坊';
   if (x < 128 && y > 233 && y < 320) {
     if (Math.abs(y - 246) < 5.7 && Math.abs(x - 80.12) < 2.5) return '锁翠桥';

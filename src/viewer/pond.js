@@ -6,16 +6,17 @@ export function makePond(root,clock){
  root.traverse(o=>{if(o.isMesh&&o.material?.name?.includes('375845'))surface=o;});
  if(!surface)return {update:()=>false,dispose:()=>{}};
  const mirror=new THREE.PerspectiveCamera(),matrix=new THREE.Matrix4(),dir=new THREE.Vector3(),up=new THREE.Vector3();
- const target=new THREE.WebGLRenderTarget(768,432,{depthBuffer:true,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
+ const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:true,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
  const mat=surface.material.clone();
  surface.material=mat;surface.castShadow=false;mat.metalness=.02;mat.roughness=.3;
  const visible={value:0},waterY=-1.194;
- const refPoint=new THREE.Vector3(),look=new THREE.Quaternion();
+ const refPoint=new THREE.Vector3(),look=new THREE.Quaternion(),lastProjection=new THREE.Matrix4();
  const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-waterY);
  const clip=new THREE.Vector4(),q=new THREE.Vector4();
  const frustum=new THREE.Frustum(),vp=new THREE.Matrix4();
- const bounds=new THREE.Box3(new THREE.Vector3(-139,-1.3,22),new THREE.Vector3(-27,-1.07,104));
- let last=-1000,oldFov=-1,hasImage=false;
+ if(!surface.geometry.boundingBox)surface.geometry.computeBoundingBox();
+ const bounds=surface.geometry.boundingBox.clone().applyMatrix4(surface.matrixWorld);
+ let hasImage=false;
  mat.customProgramCacheKey=()=> 'yan-pond-24';
  mat.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,{uWaterTime:clock,uRefl:{value:target.texture},uReflMat:{value:matrix},uBlend:visible});
@@ -47,8 +48,8 @@ export function makePond(root,clock){
       outgoingLight=mix(jade,reflection*vec3(.86,.97,.91),blend)+vec3(.006,.009,.007)*(slope.x+slope.y)*fade;
       #include <opaque_fragment>`);
  };
- function update(renderer,scene,cam,now,enabled,force,quality){
-   if(!enabled||cam.position.y<waterY+.24||bounds.distanceToPoint(cam.position)>(quality?77:42)){
+ function update(renderer,scene,cam,now,enabled,force,visibility){
+   if(!enabled||cam.position.y<waterY+.24){
      visible.value=0;hasImage=false;return false;
    }
    cam.updateMatrixWorld();
@@ -56,10 +57,10 @@ export function makePond(root,clock){
    if(!frustum.intersectsBox(bounds)){hasImage=false;visible.value=0;return false;}
    visible.value=1;
    if(hasImage&&!force){
-     if(now-last<(quality?74:155))return true;
-     if(refPoint.distanceToSquared(cam.position)<.0004&&look.angleTo(cam.quaternion)<.0009&&oldFov===cam.fov)return true;
+     if(refPoint.equals(cam.position)&&look.equals(cam.quaternion)&&lastProjection.equals(cam.projectionMatrix)
+       &&target.width===renderer.domElement.width&&target.height===renderer.domElement.height)return true;
    }
-   hasImage=true;last=now;oldFov=cam.fov;refPoint.copy(cam.position);look.copy(cam.quaternion);
+   target.setSize(renderer.domElement.width,renderer.domElement.height);lastProjection.copy(cam.projectionMatrix);refPoint.copy(cam.position);look.copy(cam.quaternion);
    mirror.position.copy(cam.position);mirror.position.y=2*waterY-cam.position.y;
    cam.getWorldDirection(dir);dir.y*=-1;
    up.set(0,1,0).applyQuaternion(cam.quaternion);up.y*=-1;
@@ -75,7 +76,10 @@ export function makePond(root,clock){
    const old=renderer.getRenderTarget(),sh=renderer.shadowMap.needsUpdate;
    surface.visible=false;renderer.shadowMap.needsUpdate=false;
    try{
-     renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,mirror);
+     const draw=()=>{renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,mirror);};
+     if(visibility)visibility.renderMirror(mirror,cam,draw);
+     else draw();
+     hasImage=true;
    }finally{
      renderer.setRenderTarget(old);renderer.shadowMap.needsUpdate=sh;surface.visible=true;
    }

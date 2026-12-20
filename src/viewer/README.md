@@ -1,54 +1,69 @@
-# 从南门步行进入旧校区
+# 省丹中旧校区 · v7.5 完整几何漫游
 
-解压仓库根目录的 Danyang-offline.zip 后直接打开 HTML，支持断网使用。网页只需 WebGL 2。双击分离版 index.html 时，浏览器限制本地文件互读，可点“选择模型”或将仓库内的 campus.glb 拖入页面。
+西端楼翼补入两组北梯，大成楼西翼端塔补一组折返梯，跨院廊南端逐层接通来秀楼。来秀至文昌的五层玻璃连廊向北错开。成达楼补食堂侧小门和一至三层侧廊，濂溪二层接文昌苑的悬空横廊改为转角短廊。红线广场上方的外连廊仍为二层接二层。
 
-## 路线和控制
+按 **K** 搜索“跨院廊”“北梯”“食堂侧”或“网架”。 门洞、梯宽、过渡级数、隔间和部分层位为推定。
 
-单击画面捕获鼠标，Esc 释放。拖动和方向键也能转动视角。W A S D 行走，Shift 跑步，空格跳起。M 打开地图，可从 14 个地点出发。1 至 9 和 0 对应前 10 个地点。R 返回最近一次选择的落脚点，Home 回南门。F 切换鸟瞰，L 切换光照，H 收起界面。手机用左侧摇杆移动，在其余区域滑动转向。
+下载 [Danyang-offline.zip](https://github.com/messitecladillo-art/sdz/releases/download/v7.5/Danyang-offline.zip)，解压后双击 HTML。离线包已内嵌完整的校内几何。需要自行部署时，另取 [campus.glb](https://github.com/messitecladillo-art/sdz/releases/download/v7.5/campus.glb) 放在仓库根目录，与 `index.html` 同级。可在根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，访问 [本机预览](http://127.0.0.1:8000/)。
 
-从砚池北岸往南走，石桥和两条山径均可到山顶东亭。草地、道路、楼前台阶按真实模型高度通行。封闭楼体和水面不通行。跳跃为视点起落，保持行人的水平碰撞限制，无法越栏进入水中。当前只开放户外空间。
+预览时可在地址末尾加上 `#walk73_north75_2`、`#walk73_fw75_west`、`#walk73_east75_glass5` 或 `#walk73_bridge_view`，分别前往二楼跨院廊、西端北梯、五楼玻璃桥和红线广场。
 
-## 重新打包
+- 按 **K** 搜索“二层外连廊”，可从红线广场查看整座桥，也可从二楼桥面走到另一端。东端绕接、标高、局部踏步数和树池位置按模型推定。
+- 按 **K** 选择 **逐层步行**，可按楼名、楼层筛选 140 条路线。选中后点 **开始步行**，到达终点可点 **沿原路返回**。移动或拖动可接管，按 **R** 回起点。
+- 按 **K** 选“来秀楼上行”，从“门口大楼梯”点击“沿楼梯走到五楼”。全程按步行碰撞行进。拖动视角或按移动键可随时接管，按 **R** 回起点。一层东侧短阶和一层西梯也能跟走。上行分组共设 11 个视角，楼梯走向和尺寸含推定。
+- 按 **K** 搜索楼名、楼层或素材编号。原有 167 个校内机位，新设“教学楼核验”分组另含 10 个视角，可用左右方括号切换。推定的梯位、门位与房间格局不能视作实测。按 **M** 查看校园地图。
+- 拖动鼠标转向，**W A S D** 移动，**G** 切换步行和飞行，飞行中 **E** 上升、**Q** 下降。按 **F** 切换鸟瞰，**H** 收起界面。
 
-在本目录调用 Python 3。前两条生成独立网页或带独立 GLB 的静态站点，第三条只更新仓库的入口 HTML。
+仓库及发布包只提供静态漫游。制作工作站的 Blender 源场景、渲染服务和本地静帧缓存未随包发布。
 
-```shell
-python pack.py ../../campus.glb ../../out/Danyang.html
-python pack.py ../../campus.glb ../../out/site/index.html --external
-python pack.py --index ../../index.html
+## 模型与显示
+
+`export_full.py` 使用 Blender 依赖图求值网格，保留建筑倒角、场地、底景、街景、树木原始枝叶、绿篱和落叶。重复物体共享网格和原始变换。用于检查的场外研究单元保留在 .blend，不虚构校内位置。模型来源和三角面数量记录于 `export.json`。
+
+实时版用 WebGL 2 读取原始三角面、法线、UV、材质编号、逐叶色调及灯光参数。校内场景展开共 620,852,630 个三角面，含 1,065 组植被。网页始终保留完整树冠、枝叶、倒角和纹理，分辨率取设备原生像素比（至少 1）。完整画面需要较多内存和显存，鸟瞰及长视距可能降低帧率。碰撞判定与渲染网格分开计算。实时着色器和阴影贴图与 Cycles 路径追踪存在差别，按原始材质节点核对时以 Blender 原图为准。原实拍定位中的推定标注仍然保留。
+
+## 漫游性能
+
+- 建筑物的原始不透明三角面提供遮挡判断。只有整个包围盒都在视野外，或被更近的实体挡住时，才跳过该批植被。能看到的叶片保留原始顶点、索引顺序、法线和贴图。主画面沿用原有 HDR、抗锯齿、接触阴影和太阳阴影配置。
+- 只有水面可能出现在画面时才计算平面倒影。镜中单独判断可见性，保持与主画面同尺寸。切换机位、光照或窗口大小会刷新相关缓存。
+- 支持 WebGL 2 但缺少多重绘制扩展时按整组植被绘制。没有浮点颜色附件或足够多重采样支持时沿用原渲染路径。网页固定使用 Three.js r169 的索引批次接口，升级 Three.js 时须复测。
+- 方向键、鼠标和触屏摇杆的输入按事件时间推进。每次物理计算最多推进 1/60 秒，缩短慢帧中按下又松开时的漏步。暂停操作后停止重复渲染。全景、校门和水面仍会占用较多显存和绘制时间。
+
+## 修正前 v7 的实机对照
+
+在同一台 RTX 4060 Laptop GPU 笔记本上使用 Chrome，画布为 1260 × 780，设备像素比为 1。新旧版本使用同一份 GLB。每个机位先完成初次绘制，再以相同的 7 个角度转动视角。计时包括 CPU、GPU 和同步读取一个像素的时间，取每组中位数。测试关闭动态水波以便逐像素对照。数字不含初次载入、浏览器合成和按键等待，不能换算成所有设备的实际帧率。
+
+| 机位 | 优化前每帧 | 优化后每帧 | 耗时减少 |
+| --- | ---: | ---: | ---: |
+| 来秀楼教室 | 135.3 ms | 59.5 ms | 56.0% |
+| 成达楼四层连廊 | 1087.6 ms | 69.8 ms | 93.6% |
+| 南门 | 1421.2 ms | 284.1 ms | 80.0% |
+| 来秀楼三楼 P128 | 191.2 ms | 76.1 ms | 60.2% |
+| 教学区入口 | 313.8 ms | 127.8 ms | 59.3% |
+| 砚池 | 436.0 ms | 180.0 ms | 58.7% |
+| 万里澄澈坊 | 607.8 ms | 256.7 ms | 57.8% |
+| 运动场 | 622.8 ms | 113.9 ms | 81.7% |
+
+每个机位各检查转头后和回到原位两张稳定画面，16 组 RGB 像素全部相同。刚到机位时有 5 组与旧版首帧不同，最明显的是砚池倒影。新版在绘制倒影前刷新本机位的阴影，8 个机位的首帧都与旧版回到原位后的稳定画面相同。检查范围限于以上机位和画幅。
+
+v7.5 对 256 条通路和 48 条来秀楼分段路线各做 15 种步长的往返验证。现版 GLB 的 SHA‑256 为 `649077dd4a5ee1af3416ff450535302047e98e4338162822ec83ae47b8b64a9e`。
+
+修正前 GLB 的 SHA‑256 为 `1450c42d1bdbbc02e71b32b0aaecbeb3dbb77cfc050c3439a5dd91ccdfbd6626`。导航检查覆盖 167 个机位、14 个地图入口和 150 次路线模拟。
+
+## 构建与测试
+
+下列命令在仓库根目录执行，需先下载本版的 `campus.glb`。仓库已带编译好的查看器，可直接使用 Python 3 打包。修改 JS 后再使用 Three.js r169 和 esbuild 重新编译。导航测试需 Node.js 24 或更高版本。
+
+```sh
+python -X utf8 src/viewer/pack.py --index index.html
+python -X utf8 src/viewer/pack.py campus.glb 漫游.html
 ```
 
-Three.js r169、OrbitControls、GLTFLoader 和 BufferGeometryUtils 已打进 viewer.bundle.js。LICENSE-three.txt 的许可文本随 HTML 分发。修改源码后需先重建运行库，开发依赖可安装到仓库之外。
+在安装好 Three.js 和 esbuild 的环境中，可按以下命令重新构建并检查导航。
 
-```shell
-esbuild viewer.js --bundle --minify --format=iife --target=es2020 --legal-comments=inline --outfile=viewer.bundle.js
+```sh
+esbuild src/viewer/viewer.js --bundle --minify --format=iife --target=es2020 --legal-comments=inline --outfile=src/viewer/viewer.bundle.js
+node --expose-gc src/viewer/test-v7-nav.mjs
 ```
 
-开发版本使用 three@0.169.0 与 esbuild@0.24.2。若改动校舍或地形，请按[重建说明](../../MODEL.md)重新运行 Blender。bake_walk.py 从精细场景提取六种高精度树木并烘焙 3000 × 3600 的地面遮蔽图。地图使用 plan 机位的 4:5 正投影渲染，按以下命令用 Pillow 生成缩略图，然后重新打包。
-
-```shell
-python -c "from PIL import Image; Image.open('../../out/images/plan.jpg').resize((864,1080),Image.Resampling.LANCZOS).save('assets/map.jpg',quality=90,optimize=True)"
-```
-
-## 各模块
-
-| 文件 | 用途 |
-| --- | --- |
-| [walk.js](walk.js) · [terrain.js](terrain.js) | 视线、惯性、触摸、地图、声音与基于 GLB 三角面的地表高度和墙面碰撞 |
-| [batching.js](batching.js) · [nature.js](nature.js) | 重复网格实例化，近景替换树冠、风动和地面遮蔽 |
-| [surfaces.js](surfaces.js) · [scenery.js](scenery.js) | 13 类程序表面、铺地接缝、玻璃、落叶与校外街景 |
-| [pond.js](pond.js) · [contact.js](contact.js) | 砚池平面反射、波纹和基于深度的局部环境遮蔽 |
-| [viewer.js](viewer.js) · [view.html.in](view.html.in) | 场景、光照、设备适配、操作界面和键盘事件 |
-
-高性能设备优先使用近景树、半浮点渲染和屏幕空间遮蔽。软件渲染、触屏设备和持续低帧率时降低开销。地图与脚步声无需联网。尊重系统的减少动态效果设置。
-
-## 验证
-
-在仓库根目录运行。地形测试依赖 Node.js 和可解析的 three 包。网页检查使用 Python Playwright 和 Chromium，也可让 SDZ_CHROME 指向本机 Chrome。它会临时启动只监听本机的 HTTP 服务，并在断网上下文中另测 ZIP 内的 HTML。
-
-```shell
-node src/viewer/test-terrain.mjs
-python src/viewer/test_walk.py
-```
-
-地形测试覆盖南门、过街廊、双桥上山、池岸和建筑边界。网页测试检查起点、移动、地图、池面、光照、鸟瞰和步行状态恢复。
+浏览器回归脚本 `src/viewer/test_walk.py` 还需要 Playwright、Chromium 和下载到仓库根目录的 `Danyang-offline.zip`。制作端使用 Blender 4.3.2 和 `export_full.py` 导出，版本和三角面统计见 [export.json](export.json)。

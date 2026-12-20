@@ -1,0 +1,63 @@
+{
+  "version": "7.5.0",
+  "upstreamRepo": "https://github.com/messitecladillo-art/sdz",
+  "upstreamCommit": "a903476e46f57046f8ad14b762ec35dd9ecc8b29",
+  "upstreamTag": "v7.5",
+  "build": "danyang-1640-v7",
+  "sourceSHA256": "2a7eecded2c4b2f65311ac433617a284a5025ec742bc0b65d0c944f0f1ba5240",
+  "totalArchTris": 12299412,
+  "plantPlacements": 1063,
+  "instancedTemplates": 50,
+  "cellSize": 84.0,
+  "totalBytes": 175262708,
+  "sectors": [
+    {
+      "file": "campus_v75_s0.glb",
+      "bytes": 3512616,
+      "sha256": "3befefb39c7b323384bf58295ead6a0840305c31c73993450c5402c1b568bb37",
+      "meshes": 60,
+      "nodes": 2511,
+      "uniqueTris": 165407
+    },
+    {
+      "file": "campus_v75_s1.glb",
+      "bytes": 30302156,
+      "sha256": "19eed0966b9be66b149e5f7274cc54115c7092a6f4fdd27d0a6655127be6ca46",
+      "meshes": 50,
+      "nodes": 50,
+      "uniqueTris": 1757100
+    },
+    {
+      "file": "campus_v75_s2.glb",
+      "bytes": 35297784,
+      "sha256": "15ddfd507261c0debb9bc06fc3445a6f237aaa1fd29c80e28f9d9677bf41246d",
+      "meshes": 46,
+      "nodes": 46,
+      "uniqueTris": 2075807
+    },
+    {
+      "file": "campus_v75_s3.glb",
+      "bytes": 35184932,
+      "sha256": "245e913851b20005b6ea65fda6cfddb4bf05104ce2a92c1b6df337c25b7edb8e",
+      "meshes": 81,
+      "nodes": 81,
+      "uniqueTris": 2139854
+    },
+    {
+      "file": "campus_v75_s4.glb",
+      "bytes": 35524248,
+      "sha256": "4669b664d76ae12aab3b1abf0cbf3dd1db50ca3704d8d481513aa3eeb8bfd2be",
+      "meshes": 50,
+      "nodes": 50,
+      "uniqueTris": 2040335
+    },
+    {
+      "file": "campus_v75_s5.glb",
+      "bytes": 35440972,
+      "sha256": "9801e027d74cde571e46916b61f6810de2611d16d35e0d8fdd68dbc1d4d60d95",
+      "meshes": 56,
+      "nodes": 56,
+      "uniqueTris": 2061334
+    }
+  ]
+}

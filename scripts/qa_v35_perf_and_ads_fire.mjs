@@ -82,13 +82,15 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V6.0 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '6.0.0', `Expected version 6.0.0, got ${bootMetrics.version}`);
+    console.log('[V7.5 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '7.5.0', `Expected version 7.5.0, got ${bootMetrics.version}`);
+    assert.equal(bootMetrics.v75Build, 'danyang-1640-v7', `Expected v75Build danyang-1640-v7, got ${bootMetrics.v75Build}`);
+    assert.ok(bootMetrics.v75Routes >= 300, `Expected >=300 v7.5 routes/views loaded, got ${bootMetrics.v75Routes}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
-    assert.equal(bootMetrics.interiorsLoaded, true, 'All 3 V5 interior sectors must be loaded before splash hides!');
-    assert.equal(bootMetrics.sectorsLoaded, 3, 'Expected all 3 V5 interior sectors loaded');
+    assert.equal(bootMetrics.interiorsLoaded, true, 'All V7.5 campus sectors must be loaded before splash hides!');
+    assert.ok(bootMetrics.sectorsLoaded >= 4, `Expected >=4 V7.5 campus sectors loaded, got ${bootMetrics.sectorsLoaded}`);
 
     // Capture V3.9 Interactive Editorial SVG Tactical Flowchart Dossier screenshot & close cleanly
     const guideOpenOk = await page.evaluate(() => window.__SDZGTA__.setGuideOpen(true));
@@ -739,6 +741,24 @@ async function run() {
       window.__SDZGTA__.setMeleePreview(-1, false, 0);
       window.__SDZGTA__.setThrowPrepare(false, 'high');
       window.__SDZGTA__.setView({ firstPerson: true, ads: false, weaponId: 'qbz191' });
+    });
+
+    // (19) V7.5 Upstream Showcase Shots: Dacheng 2F Red-Line Oblique Bridge, Laixiu 5F Shifted Glass Bridge, West Wing North Stairs
+    const v75Shots = [
+      ['walk73_bridge_main', 'v75_dacheng_2f_redline_bridge.png'],
+      ['walk73_east75_glass5', 'v75_laixiu_5f_glass_bridge.png'],
+      ['walk73_fw75_west', 'v75_west_wing_north_stairs.png'],
+    ];
+    for (const [vKey, fname] of v75Shots) {
+      const ok = await page.evaluate((k) => window.__SDZGTA__.jumpToV75Key(k), vKey);
+      assert.equal(ok, true, `jumpToV75Key('${vKey}') must succeed`);
+      await settleFrames(page, 14);
+      await page.screenshot({ path: path.join(OUT_DIR, fname) });
+      const m = await page.evaluate(() => window.__SDZGTA__.getMetrics());
+      console.log(`[V7.5 SHOT] ${vKey} -> ${fname} (area=${m.area}, pos=${JSON.stringify(m.sitePos)}, dc=${m.drawCalls})`);
+    }
+
+    await page.evaluate(() => {
       window.__SDZGTA__.resetPerfStats();
     });
     await settleFrames(page, 20);
@@ -837,7 +857,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V6.0 GPU QA] ALL ADS FIRING, V6.0 FULL-SCREEN KINETIC KARAMBIT (LIVE 60FPS CROSSHAIR SWEEP + HEAVY PLUNGE), PARKOUR VAULT & 44-BONE BIOMECHANICS, NIGHT SEARCHLIGHT, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V7.5 GPU QA] ALL V7.5 FULL-CAMPUS CORRIDOR/BRIDGE SHOTS, ADS FIRING, FULL-SCREEN KINETIC KARAMBIT, PARKOUR VAULT & 44-BONE BIOMECHANICS, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

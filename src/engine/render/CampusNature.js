@@ -88,7 +88,12 @@ function applyBreezeShader(material, clockUniform) {
     shader.vertexShader = 'uniform float uBreeze; varying float vTip;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
-       vec2 origin=instanceMatrix[3].xz;float t=uBreeze;
+       #ifdef USE_INSTANCING
+       vec2 origin=instanceMatrix[3].xz;
+       #else
+       vec2 origin=modelMatrix[3].xz;
+       #endif
+       float t=uBreeze;
        vTip=smoothstep(2.35,8.5,position.y);
        float wave=sin(dot(origin,vec2(.171,.231))+t*1.27+position.y*.3)*.064+sin(t*1.99+position.x*1.6+origin.y*.42)*.024;
        transformed.xz+=vTip*vec2(wave,.33*wave+.02*sin(t*1.2+position.z));`

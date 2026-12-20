@@ -7,7 +7,8 @@ import * as THREE from 'three';
  * - 新增雨后 16:40 湿润路面与广场微积水反射 (uWetness)，对标 danyang-1640-v4 实拍质感
  */
 const OFF = 0, ROAD = 1, PAVER = 2, WALL = 3, STONE = 4, ROOF = 5, GRASS = 6,
-  GLASS = 7, TRACK = 8, PAINT = 9, CLAY = 10, TIMBER = 11, EARTH = 12, PLASTER = 13, DOOR = 14;
+  GLASS = 7, TRACK = 8, PAINT = 9, CLAY = 10, TIMBER = 11, EARTH = 12, PLASTER = 13,
+  TILEFLOOR = 14, GLAZETILE = 15, DOOR = 16;
 
 const pigment = new Map();
 function paints(role, list) {
@@ -109,13 +110,30 @@ function paneCoordinates(g) {
   const parent = Int32Array.from({ length: n }, (_, i) => i);
   function find(i) { while (i !== parent[i]) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
   const index = (i) => (inds ? inds.getX(i) : i);
+  let fNx = null, fNz = null;
+  if (!normal) {
+    fNx = new Float32Array(n);
+    fNz = new Float32Array(n);
+  }
   for (let i = 0; i + 2 < count; i += 3) {
-    const a = find(index(i)), b = find(index(i + 1)), c = find(index(i + 2));
+    const i0 = index(i), i1 = index(i + 1), i2 = index(i + 2);
+    const a = find(i0), b = find(i1), c = find(i2);
     parent[b] = a; parent[c] = a;
+    if (!normal) {
+      const ax = pos.getX(i0), ay = pos.getY(i0), az = pos.getZ(i0);
+      const x1 = pos.getX(i1) - ax, y1 = pos.getY(i1) - ay, z1 = pos.getZ(i1) - az;
+      const x2 = pos.getX(i2) - ax, y2 = pos.getY(i2) - ay, z2 = pos.getZ(i2) - az;
+      const cx = y1 * z2 - z1 * y2, cz = x1 * y2 - y1 * x2;
+      fNx[i0] += cx; fNz[i0] += cz;
+      fNx[i1] += cx; fNz[i1] += cz;
+      fNx[i2] += cx; fNz[i2] += cz;
+    }
   }
   const groups = new Map(), out = new Uint8Array(n * 3), along = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const nx = normal.getX(i), nz = normal.getZ(i), len = Math.hypot(nx, nz) || 1;
+    const nx = normal ? normal.getX(i) : fNx[i];
+    const nz = normal ? normal.getZ(i) : fNz[i];
+    const len = Math.hypot(nx, nz) || 1;
     const x = (nz * pos.getX(i) - nx * pos.getZ(i)) / len, y = pos.getY(i);
     along[i] = x;
     const id = find(i);
@@ -168,7 +186,8 @@ const evaluate = /* glsl */ `
 float surfaceRelief=0., surfaceRough=-1.;
 if(vCampusRole>.5){
   int kind=int(floor(vCampusRole+.5));
-  vec3 wn=normalize(vCampusNormal);
+  vec3 wn=dot(vCampusNormal,vCampusNormal)>.25?normalize(vCampusNormal):normalize(cross(dFdx(vCampusWorld),dFdy(vCampusWorld)));
+  if(!gl_FrontFacing)wn=-wn;
   bool horizontal=abs(wn.y)>.68;
   vec2 axis=length(wn.xz)>.01?normalize(vec2(wn.z,-wn.x)):vec2(1.,0.);
   vec2 uv=horizontal?vCampusWorld.xz:vec2(dot(axis,vCampusWorld.xz),vCampusWorld.y);
@@ -269,8 +288,17 @@ if(vCampusRole>.5){
     tint=1.+.31*grain+.13*cloud;surfaceRelief=.0019*grain;surfaceRough=.67;
   }else if(kind==12){
     tint=1.+.37*grit+.29*cloud;surfaceRelief=.0046*grit;surfaceRough=.91;
-  }else if(kind==14){
-    // V5.0 Architectural Chinese High-School Classroom Door (replaces flat #414D53 slate rectangle with frame, panels, vision glass & handle)
+  }else if(kind==14||kind==15){
+    // V7.5 Indoor 0.60x0.60m porcelain floor tiles (14) & 0.30x0.20m white glazed hallway dado tiles (15)
+    vec2 tileSize=kind==14?vec2(.60,.60):vec2(.30,.20);
+    if(kind==14 || !horizontal){
+      joints=reliefJoint(uv,tileSize,.0019,false);
+    }
+    tint=1.+.061*grit+.064*cloud-.36*joints;
+    surfaceRelief=.00032*grit-.0018*joints;
+    surfaceRough=(kind==14?.38:.28)+.18*joints+.08*cloud;
+  }else if(kind==16){
+    // V5.0/V7.5 Architectural Chinese High-School Classroom Door (replaces flat #414D53 slate rectangle with frame, panels, vision glass & handle)
     #ifdef CAMPUS_GLASS
     vec2 dp=vCampusPane.xy;
     bool inFrame=dp.x<.055||dp.x>.945||dp.y>.965||(dp.y>.755&&dp.y<.795);
@@ -328,8 +356,16 @@ function install(material, texture, glass, wetnessUniform) {
         varying vec3 vCampusPane;
         #endif`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-        vCampusWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+        vec4 campusPos=vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+        campusPos=instanceMatrix*campusPos;
+        #endif
+        vCampusWorld=(modelMatrix*campusPos).xyz;
+        #ifdef FLAT_SHADED
+        vCampusNormal=vec3(0.);
+        #else
         vCampusNormal=normalize(inverseTransformDirection(transformedNormal,viewMatrix));
+        #endif
         vCampusRole=campusRole;
         #ifdef CAMPUS_GLASS
         vCampusPane=campusPane;
@@ -340,7 +376,7 @@ function install(material, texture, glass, wetnessUniform) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif(surfaceRough>=0.)roughnessFactor=clamp(surfaceRough,.08,1.);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(abs(surfaceRelief)>1e-5&&vCampusRole>.5&&abs(vCampusRole-7.)>.4) normal=surfaceBump(normal,-vViewPosition,surfaceRelief);');
   };
-  copy.customProgramCacheKey = () => oldKey + '|sdzgta-surface-6' + (glass ? 'g' : 'm');
+  copy.customProgramCacheKey = () => oldKey + '|sdzgta-surface-75' + (glass ? 'g' : 'm') + (copy.flatShading ? 'f' : 's');
   return copy;
 }
 
@@ -348,11 +384,53 @@ export function applyCampusSurfaces(root, renderer, wetnessUniform) {
   const cache = new Map(), assignments = [], usedGeos = new Set();
   let texture;
   root.traverse((mesh) => {
-    if (!mesh.isMesh || mesh.isInstancedMesh || Array.isArray(mesh.material)) return;
-    const owner = ownerName(mesh, root), source = mesh.material;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const source = mesh.material;
     let g = mesh.geometry;
-    if (!owner || !source?.isMeshStandardMaterial || source.transparent || source.emissive?.getHex() ||
-      /砚池\s*@|@375845/i.test(source.name) || !g?.attributes?.normal) return;
+    if (!source?.isMeshStandardMaterial || !g?.attributes?.position) return;
+
+    // V7.5 Zero-Copy Packed Interleaved COLOR_0 [r, g, b, role] Fast Path
+    const colAttr0 = g.getAttribute('color');
+    if (
+      colAttr0?.isInterleavedBufferAttribute &&
+      colAttr0.data?.stride === 4 &&
+      colAttr0.data.array instanceof Uint8Array
+    ) {
+      if (!['Campus', 'Glass', 'GlassClear', 'TintedGlass'].includes(source.name)) return;
+      const arr = colAttr0.data.array;
+      const isGlassMat = source.name === 'Glass' || source.name === 'TintedGlass';
+      let hasRole = isGlassMat;
+      let hasDoor = false;
+      for (let i = 3; i < arr.length; i += 4) {
+        const r = arr[i];
+        if (r > 0) hasRole = true;
+        if (r === DOOR) { hasDoor = true; break; }
+      }
+      if (!hasRole) return;
+      if (!texture) texture = makeSurfaceTexture(renderer);
+      if (!g.getAttribute('campusRole')) {
+        g.setAttribute('campusRole', new THREE.InterleavedBufferAttribute(colAttr0.data, 1, 3, false));
+      }
+      const needsPane = hasDoor && g.attributes.position.count <= 66000;
+      if (needsPane && !g.getAttribute('campusPane')) {
+        g.setAttribute('campusPane', paneCoordinates(g));
+      }
+      const isFlat = !g.attributes.normal || Boolean(source.flatShading);
+      const physKey = `V75|${needsPane ? 'G' : 'M'}|${source.name}|${source.transparent ? 1 : 0}|${source.opacity.toFixed(2)}|${source.roughness.toFixed(3)}|${source.metalness.toFixed(3)}|${source.side}|${isFlat ? 1 : 0}`;
+      if (!cache.has(physKey)) {
+        const mat = install(source, texture, needsPane, wetnessUniform);
+        mat.flatShading = isFlat;
+        cache.set(physKey, mat);
+      }
+      assignments.push([mesh, source]);
+      mesh.material = cache.get(physKey);
+      return;
+    }
+
+    if (mesh.isInstancedMesh) return;
+    const owner = ownerName(mesh, root);
+    if (!owner || source.transparent || source.emissive?.getHex() ||
+      /砚池\s*@|@375845|Water375845/i.test(source.name) || !g?.attributes?.normal) return;
     const glass = /玻璃|@[0-9a-f]{6}/i.test(source.name) || (source.metalness > 0.35 && source.roughness < 0.27);
     const color = g.getAttribute('color'), n = g.getAttribute('position').count;
     const roles = new Uint8Array(n);

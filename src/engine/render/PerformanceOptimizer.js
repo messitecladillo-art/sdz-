@@ -10,6 +10,7 @@ import * as THREE from 'three';
 export class WorldPartitionHLOD {
   constructor() {
     this.items = [];
+    this.shadowCasters = [];
     this.cells = new Map(); // 64m cellKey -> items[]
     this._lastCam = new THREE.Vector3(1e6, 1e6, 1e6);
     this._lastFwd = new THREE.Vector3(0, 0, -1);
@@ -18,6 +19,14 @@ export class WorldPartitionHLOD {
     this._frustum = new THREE.Frustum();
     this._projMat = new THREE.Matrix4();
     this._sphere = new THREE.Sphere();
+  }
+
+  registerShadowCaster(obj) {
+    if (!obj?.isMesh) return;
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = box.getCenter(new THREE.Vector3());
+    const radius = box.getSize(new THREE.Vector3()).length() * 0.5;
+    this.shadowCasters.push({ obj, center, radius });
   }
 
   registerPartitionRoot(root) {
@@ -40,10 +49,12 @@ export class WorldPartitionHLOD {
         zone === 'campus_detail' || zone === 'pond_hill' || zone === 'plaza' || zone === 'arts' || zone === 'dacheng' || zone === 'library';
       const maxRange =
         tier === 'landmark' ? 220 :
+        tier === 'stair' ? 132 :
+        tier === 'metal_trim' ? 128 :
         tier === 'micro' ? 46 :
-        tier === 'ornament' ? 96 :
-        isExterior ? 175 : 84;
-      const item = { obj, center, radius, maxRange, isMicro: tier === 'micro', isExterior };
+        tier === 'ornament' ? 88 :
+        isExterior ? 175 : 104;
+      const item = { obj, center, radius, maxRange, tier, isMicro: tier === 'micro', isExterior };
       this.items.push(item);
       const key = `${Math.floor(center.x / 64)},${Math.floor(center.z / 64)}`;
       if (!this.cells.has(key)) this.cells.set(key, []);
@@ -80,7 +91,9 @@ export class WorldPartitionHLOD {
     const mult = Math.max(0.68, Math.min(1.3, scaleMult / 60));
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
-      const baseRange = !indoorFlag && !it.isExterior && it.isMicro ? Math.min(it.maxRange, 30) : it.maxRange;
+      const baseRange = !indoorFlag && !it.isExterior
+        ? (it.isMicro ? Math.min(it.maxRange, 28) : it.tier === 'struct' ? Math.min(it.maxRange, 78) : it.maxRange)
+        : it.maxRange;
       const r = baseRange * mult + it.radius * 0.35;
       const d2 = camPos.distanceToSquared(it.center);
       if (d2 > r * r) {
@@ -97,6 +110,14 @@ export class WorldPartitionHLOD {
         }
       }
       it.obj.visible = true;
+    }
+
+    // V7.5 Zero-Visual-Loss Shadow Frustum Radius Guard: directional shadow map only covers ~96m around player,
+    // so disabling castShadow on exterior building chunks beyond 106m saves ~240 shadow DCs & ~3.5M shadow tris with 0 visual diff!
+    for (let i = 0; i < this.shadowCasters.length; i++) {
+      const sc = this.shadowCasters[i];
+      const sr = 106 + sc.radius * 0.55;
+      sc.obj.castShadow = camPos.distanceToSquared(sc.center) <= sr * sr;
     }
   }
 }

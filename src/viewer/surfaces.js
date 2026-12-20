@@ -145,7 +145,8 @@ const evaluate=/* glsl */`
 float surfaceRelief=0., surfaceRough=-1.;
 if(vCampusRole>.5){
   int kind=int(floor(vCampusRole+.5));
-  vec3 wn=normalize(vCampusNormal);
+  vec3 wn=normalize(cross(dFdx(vCampusWorld),dFdy(vCampusWorld)));
+  if(!gl_FrontFacing)wn=-wn;
   bool horizontal=abs(wn.y)>.68;
   vec2 axis=length(wn.xz)>.01?normalize(vec2(wn.z,-wn.x)):vec2(1.,0.);
   vec2 uv=horizontal?vCampusWorld.xz:vec2(dot(axis,vCampusWorld.xz),vCampusWorld.y);
@@ -225,6 +226,11 @@ if(vCampusRole>.5){
     tint=1.+.31*grain+.13*cloud;surfaceRelief=.0019*grain;surfaceRough=.67;
   }else if(kind==12){
     tint=1.+.37*grit+.29*cloud;surfaceRelief=.0046*grit;surfaceRough=.91;
+  }else if(kind==14||kind==15){
+    vec2 tileSize=kind==14?vec2(.6,.6):vec2(.30,.20);
+    joints=reliefJoint(uv,tileSize,.0019,false);
+    tint=1.+.061*grit+.064*cloud-.38*joints;
+    surfaceRelief=.00032*grit-.0018*joints;surfaceRough=.37+.17*joints+.08*cloud;
   }else{
     tint=1.+.08*grit+.11*cloud;surfaceRelief=.0012*grit;surfaceRough=.74;
   }
@@ -250,7 +256,11 @@ function install(material,texture,glass) {
       varying vec3 vCampusPane;
       #endif`).replace('#include <project_vertex>',
       `#include <project_vertex>
-      vCampusWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+      vec4 campusPos=vec4(transformed,1.);
+      #ifdef USE_INSTANCING
+      campusPos=instanceMatrix*campusPos;
+      #endif
+      vCampusWorld=(modelMatrix*campusPos).xyz;
       vCampusNormal=normalize(inverseTransformDirection(transformedNormal,viewMatrix));
       vCampusRole=campusRole;
       #ifdef CAMPUS_GLASS
@@ -267,12 +277,26 @@ function install(material,texture,glass) {
 }
 
 const active=new WeakMap();
-export function applySurfaces(root,renderer) {
+export function applySurfaces(root,renderer,packed=false) {
   if(active.has(root))return active.get(root);
   const cache=new Map(),assignments=[],changedGeometry=new Map();
   let texture;
   root.traverse(mesh=>{
-    if(!mesh.isMesh||mesh.isInstancedMesh||Array.isArray(mesh.material))return;
+    if(!mesh.isMesh||Array.isArray(mesh.material))return;
+    if(packed){
+      const source=mesh.material,g=mesh.geometry,attr=g.attributes.color;
+      if(!attr?.isInterleavedBufferAttribute||attr.data.stride!==4||
+          !['Campus','Glass','TintedGlass'].includes(source.name))return;
+      if(!texture)texture=makeSurfaceTexture(renderer);
+      if(!changedGeometry.has(g)){
+        changedGeometry.set(g,[g.getAttribute('campusRole'),null]);
+        g.setAttribute('campusRole',new THREE.InterleavedBufferAttribute(attr.data,1,3,false));
+      }
+      if(!cache.has(source))cache.set(source,install(source,texture,false));
+      assignments.push([mesh,source]);mesh.material=cache.get(source);
+      return;
+    }
+    if(mesh.isInstancedMesh)return;
     const owner=ownerName(mesh,root),source=mesh.material,g=mesh.geometry;
     if(!owner||!source?.isMeshStandardMaterial||source.transparent||source.emissive?.getHex()||
        /砚池\s*@|@375845/i.test(source.name)||!g?.attributes?.normal)return;
