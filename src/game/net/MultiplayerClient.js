@@ -34,6 +34,11 @@ export class MultiplayerClient {
     this.bytesSent = 0;
     this.packetsSent = 0;
     this._remoteArray = [];
+    this.autoReconnect = true;
+    this._manualDisconnect = false;
+    this._reconnectTimer = null;
+    this._reconnectAttempts = 0;
+    this.reconnectCount = 0;
   }
 
   _resolveWsUrl(roomId, callsign, teamPref) {
@@ -48,11 +53,44 @@ export class MultiplayerClient {
     return `${proto}//${location.host}/ws${qs}`;
   }
 
+  _closeSocketOnly() {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    if (this.ws) {
+      const prev = this.ws;
+      this.ws = null;
+      prev.onopen = prev.onmessage = prev.onclose = prev.onerror = null;
+      try { prev.close(); } catch {}
+    }
+    this.connected = false;
+    for (const p of this.peers.values()) this.scene.remove(p.avatar.root);
+    this.peers.clear();
+  }
+
+  _scheduleReconnect() {
+    if (this._manualDisconnect || !this.autoReconnect) return;
+    if (this._reconnectTimer) return;
+    const delayMs = Math.min(8000, Math.round(1200 * Math.pow(1.8, this._reconnectAttempts)));
+    this._reconnectAttempts++;
+    this.reconnectCount++;
+    this.callbacks.onStatus?.(`连接中断 · ${(delayMs / 1000).toFixed(1)}s 后重连 ${this.roomId}…`);
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      if (!this._manualDisconnect) {
+        this.connect(this.roomId, this.callsign, this.preferredTeam);
+      }
+    }, delayMs);
+    this._reconnectTimer?.unref?.();
+  }
+
   connect(roomId = 'sdz-main', callsign = null, preferredTeam = null) {
     this.roomId = roomId || 'sdz-main';
     if (callsign) this.callsign = callsign;
     if (preferredTeam) this.preferredTeam = preferredTeam;
-    this.disconnect();
+    this._manualDisconnect = false;
+    this._closeSocketOnly();
 
     if (typeof window === 'undefined' || location.protocol === 'file:') {
       this.callbacks.onStatus?.('离线单机演训模式');
@@ -64,31 +102,35 @@ export class MultiplayerClient {
       const ws = new WebSocket(url);
       this.ws = ws;
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         this.connected = true;
+        this._reconnectAttempts = 0;
         this._lastSent = null;
         this.callbacks.onStatus?.(`已联机 · 房间 ${this.roomId}`);
       };
       ws.onmessage = (ev) => this._handleMessage(ev.data);
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.connected = false;
-        this.callbacks.onStatus?.('本地演训模式（等待重连）');
+        this.ws = null;
+        if (this._manualDisconnect) {
+          this.callbacks.onStatus?.('已断开联机');
+        } else {
+          this._scheduleReconnect();
+        }
       };
       ws.onerror = () => {
         this.connected = false;
       };
     } catch {
       this.connected = false;
+      this._scheduleReconnect();
     }
   }
 
   disconnect() {
-    if (this.ws) {
-      try { this.ws.close(); } catch {}
-      this.ws = null;
-    }
-    this.connected = false;
-    for (const p of this.peers.values()) this.scene.remove(p.avatar.root);
-    this.peers.clear();
+    this._manualDisconnect = true;
+    this._closeSocketOnly();
   }
 
   _upsertPeer(state) {
@@ -437,11 +479,11 @@ export class MultiplayerClient {
       const distSq = localPos ? p.pos.distanceToSquared(localPos) : 0;
       const inRange = !localPos || distSq < 220 * 220;
       let inView = true;
-      if (inRange && hasFrustum && distSq >= 144) {
+      if (inRange && hasFrustum && distSq >= 20.25) {
         _peerSphere.center.set(p.pos.x, p.pos.y + 0.95, p.pos.z);
         inView = _peerFrustum.intersectsSphere(_peerSphere);
       }
-      const vis = inRange && (distSq < 144 || inView);
+      const vis = inRange && (distSq < 20.25 || inView);
       p.avatar.root.visible = vis;
       if (!vis) continue;
 

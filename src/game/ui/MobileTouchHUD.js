@@ -54,6 +54,7 @@ export class MobileTouchHUD {
 
       <!-- 载具专属触控面板（驾驶/飞行/太空时自动替换步战按钮） -->
       <div class="touch-veh-left" id="touchVehLeft" hidden>
+        <button type="button" class="tbtn tbtn-veh tbtn-vlight" id="touchVehLight" data-tap="toggleLights">车灯 L</button>
         <button type="button" class="tbtn tbtn-veh" data-vhold="left">◀ 左转</button>
         <button type="button" class="tbtn tbtn-veh" data-vhold="right">右转 ▶</button>
       </div>
@@ -99,7 +100,17 @@ export class MobileTouchHUD {
     this.throwbackBtn = this.root.querySelector('#touchThrowbackBtn');
     this.cookBtn = this.root.querySelector('#touchCookBtn');
     this.vehRepairBtn = this.root.querySelector('#touchVehRepair');
-    this._cache = { tbKey: '', cookKey: '', repKey: '', exitLbl: '' };
+    this.vehLightBtn = this.root.querySelector('#touchVehLight');
+    this._cache = { tbKey: '', cookKey: '', repKey: '', exitLbl: '', lightKey: '' };
+  }
+
+  setVehicleLightState(on, isAir = false) {
+    if (!this.vehLightBtn) return;
+    const key = `${on ? 1 : 0}:${isAir ? 1 : 0}`;
+    if (this._cache.lightKey === key) return;
+    this._cache.lightKey = key;
+    this.vehLightBtn.textContent = isAir ? (on ? '探照:开 L' : '探照 L') : (on ? '车灯:开 L' : '车灯 L');
+    this.vehLightBtn.classList.toggle('active', Boolean(on));
   }
 
   setExitLabel(text) {

@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V5.5 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '5.5.0', `Expected version 5.5.0, got ${bootMetrics.version}`);
+    console.log('[V5.6 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '5.6.0', `Expected version 5.6.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');
     assert.equal(bootMetrics.armorTier, 2, 'V5.0 must boot with Lv.2 tiered armor + helmet');
     assert.equal(bootMetrics.armorPlates, 4, 'V5.0 must boot with 4 ceramic armor plates');
@@ -436,6 +436,8 @@ async function run() {
     console.log('[V5.4 SHOT] captured v54_darkroom_album_and_dossier.png', JSON.stringify(v54AlbumDiag));
     assert.equal(v54AlbumDiag.albumCount, 4, `V5.4 darkroom album must hold 4 live highlight frames (got ${v54AlbumDiag.albumCount})`);
     assert.equal(v54AlbumDiag.sheet?.frames, 4, 'Exported PNG contact sheet must include all 4 frames');
+    assert.equal(v54AlbumDiag.sheet?.width, 960, `Contact sheet width must be 960 (got ${v54AlbumDiag.sheet?.width})`);
+    assert.equal(v54AlbumDiag.sheet?.height, 392, `V5.6 contact sheet height must be 392 (got ${v54AlbumDiag.sheet?.height})`);
     assert.ok(String(v54AlbumDiag.sheet?.dataUrlPrefix || '').startsWith('data:image/png;base64,'), 'Exported contact sheet must produce valid PNG dataUrl');
     await page.evaluate(() => {
       window.__SDZGTA__.closeModals();
@@ -581,15 +583,43 @@ async function run() {
             if (ox > 1.5 && oy > 1.5) overlaps.push({ a: a.sel, b: b.sel, ox: +ox.toFixed(1), oy: +oy.toFixed(1), boxA: a, boxB: b });
           }
         }
-        return { boxes, overlaps, repairVis: isVis(document.getElementById('touchVehRepair')) };
+        return { boxes, overlaps, repairVis: isVis(document.getElementById('touchVehRepair')), lightVis: isVis(document.getElementById('touchVehLight')) };
       });
-      console.log('[V5.5 MOBILE 844x390 VEH]', JSON.stringify(vehOverlaps));
+      console.log('[V5.6 MOBILE 844x390 VEH]', JSON.stringify(vehOverlaps));
       assert.equal(vehOverlaps.repairVis, true, 'Mobile heli driver #touchVehRepair must be visible');
+      assert.equal(vehOverlaps.lightVis, true, 'Mobile heli driver #touchVehLight must be visible');
       assert.equal(vehOverlaps.overlaps.length, 0, `Mobile 844x390 vehicle HUD overlap detected: ${JSON.stringify(vehOverlaps.overlaps)}`);
       assert.equal(mobErrors.length, 0, `Unexpected mobile 844x390 errors: ${mobErrors.join(' | ')}`);
     } finally {
       await mobContext.close();
     }
+
+    // (16) V5.6 Showcase: Night Campus (21:30) Hovering MH-6 Helicopter Gimbaled Belly Tactical Searchlight + Emissive Lens!
+    await page.evaluate(() => {
+      window.__SDZGTA__.resetPerfStats();
+      window.__SDZGTA__.setPose(123.5, 368.0, 0.12, Math.PI, 0.0);
+      window.__SDZGTA__.setWeatherPreset(4);
+      window.__SDZGTA__.deployVehicle('heli');
+    });
+    await settleFrames(page, 6);
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+    });
+    await page.waitForFunction(() => window.__SDZGTA__.getMetrics().pos.y >= 11.0, null, { timeout: 12000 });
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
+      window.__SDZGTA__.toggleVehicleLights(true);
+    });
+    await settleFrames(page, 6);
+    const v56NightDiag = await page.evaluate(() => window.__SDZGTA__.getMetrics());
+    await page.screenshot({ path: path.join(OUT_DIR, 'v56_night_heli_searchlight_and_lights.png') });
+    console.log('[V5.6 SHOT] captured v56_night_heli_searchlight_and_lights.png', JSON.stringify({ weather: v56NightDiag.weather, headlightsOn: v56NightDiag.headlightsOn, sharedLightIntensity: v56NightDiag.sharedLightIntensity, y: v56NightDiag.pos.y }));
+    assert.equal(v56NightDiag.headlightsOn, true, 'V5.6 night heli searchlight must be ON');
+    assert.ok(v56NightDiag.sharedLightIntensity >= 120, `Expected heli belly searchlight intensity >= 120 (got ${v56NightDiag.sharedLightIntensity})`);
+    await page.evaluate(() => {
+      window.__SDZGTA__.setWeatherPreset(0);
+      window.__SDZGTA__.resetPerfStats();
+    });
 
     await page.evaluate(() => {
       window.__SDZGTA__.setThrowPrepare(false, 'high');
@@ -691,7 +721,7 @@ async function run() {
     assert.ok(report.pipAdsFiring.avgFps >= 48, `Expected pipAdsFiring avgFps >= 48 on RTX 4060, got ${report.pipAdsFiring.avgFps}`);
     assert.ok(report.overall180.p99Ms <= 65, `Expected overall180 p99 <= 65ms, got ${report.overall180.p99Ms}ms`);
 
-    console.log('[SDZGTA V5.5 GPU QA] ALL ADS FIRING, V5.5 VISUALS, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
+    console.log('[SDZGTA V5.6 GPU QA] ALL ADS FIRING, V5.6 NIGHT SEARCHLIGHT & DOSSIER, 844x390 MOBILE ZERO-OVERLAP & 180-FRAME ZERO-STUTTER CHECKS PASSED!');
   } finally {
     await browser.close();
     await srv.close();

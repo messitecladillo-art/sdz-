@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6' stroke='%23c8462d' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='Georgia,serif' font-weight='bold' fill='%231f1b17'%3E013%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SDZGTA V5.5 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
+  <title>SDZGTA V5.6 · 省丹中 16:40 阈限梦核数字孪生演训场</title>
   <style>
     /* ===================================================================== */
     /* Self-Hosted Claude Editorial Typography (Source Serif 4 + Noto SC)    */
@@ -886,7 +886,7 @@
       clip-path: polygon(4% 12%, 52% 0%, 98% 10%, 95% 92%, 48% 100%, 2% 90%);
       filter: drop-shadow(0 2px 5px rgba(18, 14, 10, 0.36));
     }
-    .touch-veh-left { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+    .touch-veh-left { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 72px); gap: 8px; }
     .touch-veh-right { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 74px); gap: 8px; }
     .tbtn-veh {
       width: 72px; height: 44px; border-radius: 0; font-size: 12px;
@@ -894,6 +894,8 @@
       clip-path: polygon(4% 10%, 97% 2%, 95% 94%, 2% 92%);
     }
     .tbtn-accent { background: #e8c79b; }
+    .tbtn-vlight { background: #355268; color: #f7f1e3; grid-column: span 2; width: 152px; }
+    .tbtn-vlight.active { background: #d69635; color: #16120f; }
     .tbtn-repair { background: #2f6f58; color: #f7f1e3; grid-column: span 2; width: 152px; }
     .tbtn-repair.active { background: #c8462d; color: #fff; }
     .tbtn-boost { background: #d66f4d; color: #fff; grid-column: span 2; width: 152px; }
@@ -953,6 +955,21 @@
     .darkroom-code {
       font-family: monospace; font-size: 9px; color: #c8462d; font-weight: 700;
     }
+    .darkroom-telemetry {
+      font-family: var(--claude-sans); font-size: 11px; color: #d8c9b4;
+      padding: 4px 0 7px; margin-bottom: 6px; border-bottom: 1px dashed rgba(217, 181, 120, 0.35);
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    }
+    .live-rooms-strip {
+      margin-top: 6px; padding: 6px 8px; background: rgba(31, 27, 23, 0.06);
+      border-left: 2.5px solid var(--sage); border-radius: 0;
+      display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 11px;
+    }
+    .room-pill {
+      border: 1px solid rgba(31, 27, 23, 0.28); border-radius: 0; background: #f4ecdc; color: var(--ink);
+      padding: 2px 8px; font-size: 10.5px; font-family: var(--claude-sans); cursor: pointer;
+    }
+    .room-pill.active, .room-pill:hover { background: #2f6f58; color: #f7f1e3; border-color: #2f6f58; }
 
     /* Compact Mobile Landscape Layout (Zero Overlap on 844x390!) */
     body.touch-mode .dc-frame { inset: 4px; }
@@ -988,10 +1005,10 @@
     body.touch-mode .touch-right-actions .tbtn-ads { width: 46px; height: 46px; }
     body.touch-mode .touch-context-bar { bottom: 6px; gap: 4px; }
     body.touch-mode .tbtn-ctx { min-width: 0; min-height: 26px; padding: 2px 7px; font-size: 10px; white-space: nowrap; }
-    body.touch-mode .touch-veh-left { left: 10px; bottom: 12px; gap: 6px; }
+    body.touch-mode .touch-veh-left { left: 10px; bottom: 10px; grid-template-columns: repeat(2, 64px); gap: 5px; }
     body.touch-mode .touch-veh-right { right: 10px; bottom: 10px; grid-template-columns: repeat(2, 64px); gap: 5px; }
     body.touch-mode .tbtn-veh { width: 64px; height: 32px; min-width: 0; min-height: 32px; font-size: 10.5px; }
-    body.touch-mode .tbtn-repair, body.touch-mode .tbtn-boost { width: 133px; }
+    body.touch-mode .tbtn-vlight, body.touch-mode .tbtn-repair, body.touch-mode .tbtn-boost { width: 133px; }
     body.touch-mode .touch-alert-bar { bottom: 40px; gap: 6px; }
     body.touch-mode .tbtn-throwback, body.touch-mode .tbtn-cook { min-width: 0; min-height: 30px; padding: 3px 12px; font-size: 11px; white-space: nowrap; }
     body.touch-mode #interactPrompt { bottom: 120px; padding: 8px 22px 9px 32px; font-size: 10px; }
@@ -1420,7 +1437,7 @@
   <div class="modal-backdrop" id="lobbyModal" hidden>
     <div class="modal-panel" style="max-width:940px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V5.5 演训总卷与终端配置</h2>
+        <h2>省丹中 · SDZGTA V5.6 演训总卷与终端配置</h2>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn" id="btnOpenGuideFromLobby">交互流程图 N</button>
           <button type="button" class="hud-btn" id="closeLobbyBtn">返回演训 Esc</button>
@@ -1476,7 +1493,12 @@
             <div style="display:flex;gap:6px;align-items:center;">
               <input id="optRoom" type="text" value="sdz-main" style="width:108px;" />
               <button type="button" class="hud-btn" id="btnCopyInvite" style="padding:3px 9px;font-size:11px;">复制链接</button>
+              <button type="button" class="hud-btn" id="btnRefreshRooms" style="padding:3px 8px;font-size:11px;">在线房</button>
             </div>
+          </div>
+          <div class="live-rooms-strip" id="liveRoomsStrip">
+            <span style="color:var(--ink-soft);font-weight:700;">在线房间：</span>
+            <span id="liveRoomPills" style="display:flex;flex-wrap:wrap;gap:5px;">检索中…</span>
           </div>
           <div style="display:flex;gap:12px;margin-top:12px;">
             <button type="button" class="hud-btn active" id="applyLobbyBtn" style="flex:1;justify-content:center;padding:8px 14px;font-size:13.5px;">盖章确认 · 部署演训</button>
@@ -1486,9 +1508,10 @@
       </div>
       <div class="darkroom-strip" id="darkroomAlbumStrip">
         <div class="darkroom-head">
-          <span>✦ 16:40 暗房高光连拍底片 · 卷宗零一三（本局最近 4 帧实景显影）</span>
+          <span>✦ 16:40 暗房高光连拍底片 · 卷宗零一三（本局最近 4 帧实景显影 + 弹道结案数据）</span>
           <button type="button" class="hud-btn active" id="btnExportContactSheet" style="padding:3px 11px;font-size:11px;">冲洗 013 战报底片 PNG</button>
         </div>
+        <div class="darkroom-telemetry" id="darkroomTelemetryLine">命中率 0.0% · 爆头率 0.0% · 累计破甲伤害 0 · 王牌主武 QBZ-191 · 穿墙×0 索降×0 反投×0</div>
         <div class="darkroom-frames" id="darkroomAlbumFrames"></div>
       </div>
       <div style="margin-top:12px;padding-top:8px;border-top:1px dashed rgba(31,27,23,0.24);font-family:var(--claude-serif);font-style:italic;font-size:11.5px;color:var(--ink-soft);line-height:1.7;">
@@ -1501,7 +1524,7 @@
   <div class="modal-backdrop" id="guideModal" hidden>
     <div class="modal-panel" style="max-width:980px;">
       <div class="modal-head">
-        <h2>省丹中 · SDZGTA V5.5 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
+        <h2>省丹中 · SDZGTA V5.6 交互式战术流程图（点任意节点立即传送 / 换装 / 打甲 / AI 代驾重机枪）</h2>
         <button type="button" class="hud-btn" id="closeGuideBtn">合上 N</button>
       </div>
       <div class="flow-svg-wrap">
@@ -1669,7 +1692,7 @@
         </svg>
       </div>
       <div class="flow-legend">
-        <span><strong>V5.5 战术演训升级：</strong>碎玻璃晶簇与木门破片弹道 · 零 DC 漂移轮胎印与氮气尾焰 · 直升机低空战术索降突入 · 844×390 横屏手机零重叠排版</span>
+        <span><strong>V5.6 战术演训升级：</strong>全六域车灯与直升机机腹探照灯 (`L`) · 刹车尾灯与 `vp[6]` 联机同步 · 在线房间直连与断线自动重连 · 3D 联机队友标牌 · 013 弹道结案战报底片</span>
         <div style="display:flex;gap:8px;">
           <button type="button" class="hud-btn active" data-flow-action="act:autopilot" style="padding:4px 10px;font-size:11px;">AI 代驾重机枪 Alt+P</button>
           <button type="button" class="hud-btn" data-flow-action="act:plate" style="padding:4px 10px;font-size:11px;">立即打甲 5</button>

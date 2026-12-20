@@ -39,6 +39,7 @@ export class ProceduralAudio {
     this.doorSplinterCount = 0;
     this.fastRopeCount = 0;
     this.tireScreechCount = 0;
+    this.lightSwitchCount = 0;
     this._lastScreechAt = 0;
     this._lastWhizAt = 0;
 
@@ -1410,6 +1411,29 @@ export class ProceduralAudio {
     o.stop(t + 0.23);
   }
 
+  /**
+   * V5.6 载具大灯 / 直升机机腹战术探照灯双段继电器开关声
+   */
+  playLightSwitch(on = true) {
+    this.lightSwitchCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const tones = on ? [[0, 1480, 960, 0.026], [0.028, 2420, 1980, 0.022]] : [[0, 1860, 1120, 0.024], [0.024, 980, 620, 0.024]];
+    for (const [delay, f0, f1, dur] of tones) {
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f0, t + delay);
+      o.frequency.exponentialRampToValueAtTime(f1, t + delay + dur);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.14, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur + 0.01);
+      o.connect(g);
+      this._route(g, 0.08);
+      o.start(t + delay);
+      o.stop(t + delay + dur + 0.014);
+    }
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -1433,6 +1457,7 @@ export class ProceduralAudio {
       doorSplinterCount: this.doorSplinterCount,
       fastRopeCount: this.fastRopeCount,
       tireScreechCount: this.tireScreechCount,
+      lightSwitchCount: this.lightSwitchCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

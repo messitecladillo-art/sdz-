@@ -150,6 +150,13 @@ const player = {
   killStreak: 0,
   killStreakTimer: 0,
   throwbacks: 0,
+  shotsFired: 0,
+  shotsHit: 0,
+  headshotKills: 0,
+  damageDealt: 0,
+  weaponKills: {},
+  wallbangKills: 0,
+  fastRopeKills: 0,
   highlightsTriggered: 0,
   stepPhase: 0,
   lastStepHalf: 0,
@@ -242,7 +249,44 @@ let activeHighlightStamp = null;
 const highlightAlbum = [];
 let highlightSeq = 0;
 
+function getAfterActionTelemetry() {
+  const shots = player.shotsFired || 0;
+  const hits = player.shotsHit || 0;
+  const accPct = shots > 0 ? Math.min(100, Math.round((hits / shots) * 100)) : 0;
+  const hsPct = player.kills > 0 ? Math.min(100, Math.round(((player.headshotKills || 0) / player.kills) * 100)) : 0;
+  const dmg = Math.round(player.damageDealt || 0);
+  let bestWid = '';
+  let bestCnt = 0;
+  for (const [wid, cnt] of Object.entries(player.weaponKills || {})) {
+    if (cnt > bestCnt) { bestCnt = cnt; bestWid = wid; }
+  }
+  const wNameMap = {
+    qbz191: 'QBZ-191', akm: 'AKM', awm: 'AWM', s12k: 'S12K', mp5k: 'MP5K',
+    qsz92: '92G 手枪', karambit: '爪刀', frag: '破片手雷', thermite: '铝热弹',
+    turret_hmg: '车载重机枪', turret_minigun: '航炮加特林',
+  };
+  const sigWeapon = (bestWid && (wNameMap[bestWid] || weapons?.defs?.[bestWid]?.name || bestWid))
+    || weapons?.activeDef?.name?.split('·')[0]?.trim()
+    || 'QBZ-191';
+  return {
+    shots,
+    hits,
+    accPct,
+    hsPct,
+    dmg,
+    sigWeapon,
+    wallbang: player.wallbangKills || 0,
+    fastRope: player.fastRopeKills || 0,
+    throwbacks: player.throwbacks || 0,
+  };
+}
+
 function renderDarkroomAlbumDOM() {
+  const telEl = $('darkroomTelemetryLine');
+  if (telEl) {
+    const t = getAfterActionTelemetry();
+    telEl.textContent = `命中率 ${t.accPct}%（${t.hits}/${t.shots}） · 爆头率 ${t.hsPct}% · 破甲伤害 ${t.dmg.toLocaleString()} · 王牌 ${t.sigWeapon} · 穿墙×${t.wallbang} 索降×${t.fastRope} 反投×${t.throwbacks}`;
+  }
   const host = $('darkroomAlbumFrames');
   if (!host) return;
   host.innerHTML = '';
@@ -289,20 +333,20 @@ function buildContactSheetCanvas() {
   if (typeof document === 'undefined') return null;
   const out = document.createElement('canvas');
   out.width = 960;
-  out.height = 340;
+  out.height = 392;
   const ctx = out.getContext('2d');
-  // Zero-shadowBlur 16:40 darkroom contact sheet
+  // Zero-shadowBlur 16:40 darkroom contact sheet & ballistic dossier (960x392)
   ctx.fillStyle = '#16120f';
-  ctx.fillRect(0, 0, 960, 340);
+  ctx.fillRect(0, 0, 960, 392);
   ctx.fillStyle = '#b9935a';
   ctx.fillRect(0, 0, 960, 3);
-  ctx.fillRect(0, 337, 960, 3);
+  ctx.fillRect(0, 389, 960, 3);
 
   // Top & bottom 35mm film sprocket holes
   ctx.fillStyle = 'rgba(239, 230, 214, 0.30)';
   for (let x = 14; x < 946; x += 26) {
     ctx.fillRect(x, 10, 12, 7);
-    ctx.fillRect(x, 323, 12, 7);
+    ctx.fillRect(x, 375, 12, 7);
   }
 
   // Header editorial bar
@@ -310,7 +354,7 @@ function buildContactSheetCanvas() {
   ctx.font = '700 22px "Claude Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('省丹中 · SDZGTA V5.5 · 16:40 暗房战报底片', 24, 30);
+  ctx.fillText('省丹中 · SDZGTA V5.6 · 16:40 暗房结案战报底片', 24, 30);
 
   const opName = DREAMCORE_OPERATORS[player.operatorId]?.name || player.operatorId;
   const statsTxt = `干员 ${opName} · 淘汰 ${player.kills} · 资产 ₩${(director?.bagValue || 0).toLocaleString()} · 区域 ${campusAreaName(player.pos.x, player.pos.y, player.pos.z)}`;
@@ -374,6 +418,37 @@ function buildContactSheetCanvas() {
       ctx.font = '700 11px "Claude Sans", sans-serif';
       ctx.fillText(`✦ ${entry.streakLabel}`, fx + 2, fy + fh + 50);
     }
+  }
+
+  // V5.6 5-Column Ballistic After-Action Dossier Strip (y = 296..366, ZERO shadowBlur)
+  const tel = getAfterActionTelemetry();
+  ctx.fillStyle = 'rgba(217, 181, 120, 0.34)';
+  ctx.fillRect(24, 294, 912, 1.5);
+  const cols = [
+    { label: '命中精度', val: `${tel.accPct}%`, sub: `${tel.hits} / ${tel.shots} 发命中` },
+    { label: '爆头率', val: `${tel.hsPct}%`, sub: `${player.headshotKills || 0} / ${player.kills} 破颅` },
+    { label: '累计破甲伤害', val: tel.dmg.toLocaleString(), sub: `均伤 ${player.kills > 0 ? Math.round(tel.dmg / player.kills) : 0}` },
+    { label: '王牌主武', val: String(tel.sigWeapon).slice(0, 11), sub: `本局淘汰 ${player.kills}` },
+    { label: '战术壮举', val: `穿墙${tel.wallbang} · 索降${tel.fastRope} · 反投${tel.throwbacks}`, sub: `显影胶片 ${highlightAlbum.length}/4 帧` },
+  ];
+  const colW = 912 / cols.length;
+  for (let c = 0; c < cols.length; c++) {
+    const cx0 = 24 + c * colW;
+    if (c > 0) {
+      ctx.fillStyle = 'rgba(217, 181, 120, 0.22)';
+      ctx.fillRect(cx0 - 8, 304, 1, 56);
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#b9935a';
+    ctx.font = '600 10.5px "Claude Sans", sans-serif';
+    ctx.fillText(cols[c].label, cx0, 304);
+    ctx.fillStyle = c === 4 ? '#f2c47e' : '#f8efe0';
+    ctx.font = `700 ${c === 4 ? 14 : 18}px "Claude Serif", Georgia, serif`;
+    ctx.fillText(cols[c].val, cx0, 322);
+    ctx.fillStyle = '#bfb09a';
+    ctx.font = '500 10.5px "Claude Sans", sans-serif';
+    ctx.fillText(cols[c].sub, cx0, 347);
   }
   return out;
 }
@@ -843,7 +918,8 @@ function drawInkFxCanvas(dt) {
     }
   }
   const hasHighlightStamp = Boolean(activeHighlightStamp && activeHighlightStamp.ttl > 0);
-  if (!hasSound && !hasDamage && !hasHits && !activeTurret && !hasStunFlash && !hasIncomingGrenade && !hasHighlightStamp) {
+  const hasFriendlyPeers = !uiPaused && Boolean(net && net.peers.size > 0);
+  if (!hasSound && !hasDamage && !hasHits && !activeTurret && !hasStunFlash && !hasIncomingGrenade && !hasHighlightStamp && !hasFriendlyPeers) {
     if (inkCanvasDirty) {
       inkFxCtx.clearRect(0, 0, inkFxCanvas.width, inkFxCanvas.height);
       inkCanvasDirty = false;
@@ -1295,6 +1371,44 @@ function drawInkFxCanvas(dt) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f9f2e6';
     ctx.fillText('013', sealX + sealS * 0.5, sealY + sealS * 0.52);
+    ctx.restore();
+  }
+
+  // 8. V5.6 Card-Free 3D Friendly Peer Callsign & Distance Markers (0 cost when solo, ZERO shadowBlur!)
+  if (hasFriendlyPeers) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineJoin = 'round';
+    for (const p of net.peers.values()) {
+      if (!p || !p.alive || p.team !== player.team) continue;
+      const dist = player.pos.distanceTo(p.pos);
+      if (dist > 280) continue;
+      _inkTmpVec.set(p.pos.x, p.pos.y + 2.15, p.pos.z).project(camera);
+      if (_inkTmpVec.z >= 1.0 || Math.abs(_inkTmpVec.x) > 1.04 || Math.abs(_inkTmpVec.y) > 1.04) continue;
+      const px = (_inkTmpVec.x * 0.5 + 0.5) * w;
+      const py = (-_inkTmpVec.y * 0.5 + 0.5) * h;
+      const ds = 5.5 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(px, py - ds * 1.3);
+      ctx.lineTo(px + ds, py);
+      ctx.lineTo(px, py + ds * 1.3);
+      ctx.lineTo(px - ds, py);
+      ctx.closePath();
+      ctx.fillStyle = '#6ce8b2';
+      ctx.fill();
+      ctx.lineWidth = 1.4 * dpr;
+      ctx.strokeStyle = 'rgba(12, 9, 7, 0.90)';
+      ctx.stroke();
+
+      const tag = `${p.name || '队友'} · ${Math.round(dist)}m${(p._talkTimer || 0) > 0 ? ' ♪' : ''}`;
+      ctx.font = `700 ${Math.round(11 * dpr)}px "Claude Sans", sans-serif`;
+      ctx.lineWidth = 2.6 * dpr;
+      ctx.strokeStyle = 'rgba(12, 9, 7, 0.90)';
+      ctx.strokeText(tag, px, py - ds * 1.75);
+      ctx.fillStyle = '#d7f9ea';
+      ctx.fillText(tag, px, py - ds * 1.75);
+    }
     ctx.restore();
   }
 }
@@ -1970,6 +2084,7 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     else if (action === 'view') player.firstPerson = !player.firstPerson;
     else if (action === 'interact' || action === 'throwback') triggerInteract();
     else if (action === 'repairVehicle') triggerDriverNanoRepair();
+    else if (action === 'toggleLights') toggleLocalVehicleLights();
     else if (action === 'cookGrenade') {
       if (weapons && !isLocalDriver()) {
         if (!grenadeAiming) {
@@ -2535,6 +2650,26 @@ function engageAiChauffeur(customDest = null, customLabel = null) {
   };
 }
 
+function toggleLocalVehicleLights(forceState = null) {
+  if (!player.vehicle || !vehicles) return false;
+  const v = player.vehicle;
+  if (typeof forceState === 'boolean') {
+    if (Boolean(v.headlightsOn) !== forceState) vehicles.toggleHeadlights(v, audio);
+  } else {
+    vehicles.toggleHeadlights(v, audio);
+  }
+  const isAir = v.domain === 'air' || v.domain === 'space';
+  touchHud?.setVehicleLightState?.(Boolean(v.headlightsOn), isAir);
+  hudAcc = 1.0;
+  showNotice(
+    v.headlightsOn
+      ? (isAir ? '已开启机腹战术探照灯（128m 下视强光）' : '已开启战术远光车灯（56m 强光照明）')
+      : (isAir ? '已关闭机腹战术探照灯' : '已关闭战术远光车灯'),
+    1600
+  );
+  return Boolean(v.headlightsOn);
+}
+
 function triggerDriverNanoRepair() {
   if (!isLocalDriver() || !player.vehicle) return null;
   const rep = vehicles.repairVehicle(player.vehicle, audio);
@@ -2678,6 +2813,11 @@ function handleCombatActorHit(ev) {
       (bot, killerId, head) => {
         if (killerId === 'local') {
           player.kills++;
+          if (head) player.headshotKills++;
+          if (ev.penetrated) player.wallbangKills++;
+          if (player.fastRoping || (player.fastRopeCombatWindow || 0) > 0) player.fastRopeKills++;
+          const widKey = ev.weaponId || weapons?.activeId || 'qbz191';
+          player.weaponKills[widKey] = (player.weaponKills[widKey] || 0) + 1;
           director.triggerWanted(1, player.pos);
           audio.playHitConfirm(head, true);
           awardKillSalvage(bot);
@@ -2702,6 +2842,8 @@ function handleCombatActorHit(ev) {
       { isThermite: !!ev.isThermite, isMelee: !!ev.isMelee }
     );
     if (ev.attackerId === 'local') {
+      player.shotsHit++;
+      player.damageDealt += Math.round(res.damage || ev.rawDamage || 0);
       const isHead = ev.zone === 'head' || !!ev.isBackstab;
       triggerHitMarker(isHead, { hitArmor: res.hitArmor, armorBroken: res.armorBroken, eliminated: res.eliminated });
       spawnFloatingHit(ev.point, res.damage, { head: isHead, hitArmor: res.hitArmor, armorBroken: res.armorBroken, eliminated: res.eliminated });
@@ -2709,6 +2851,8 @@ function handleCombatActorHit(ev) {
       if (!res.eliminated) audio.playHitConfirm(isHead, false);
     }
   } else if (ev.attackerId === 'local') {
+    player.shotsHit++;
+    player.damageDealt += Math.round(ev.rawDamage || 0);
     const isHead = ev.zone === 'head' || !!ev.isBackstab;
     triggerHitMarker(isHead, { hitArmor: !isHead });
     spawnFloatingHit(ev.point, ev.rawDamage, { head: isHead, hitArmor: !isHead });
@@ -2733,6 +2877,7 @@ function tryFireLocal(opts = {}) {
       dt: opts.dt || 0.016,
     });
     if (res && !res.spooling) {
+      player.shotsFired++;
       const kick = res.pitchKick * (player.assistMode ? 0.55 : 1.0);
       player.pitch = THREE.MathUtils.clamp(player.pitch + kick, -0.78, 0.85);
       player.recoilRecoverPitch = Math.min(0.08, player.recoilRecoverPitch + kick * 0.65);
@@ -2764,6 +2909,7 @@ function tryFireLocal(opts = {}) {
       team: player.team,
     });
     if (mRes) {
+      player.shotsFired++;
       player.lastFireTime = performance.now();
       playerAvatar.triggerFireKick();
     }
@@ -2788,6 +2934,7 @@ function tryFireLocal(opts = {}) {
     team: player.team,
   });
   if (fired) {
+    player.shotsFired++;
     const recoilScale = player.assistMode ? 0.48 : 1.0;
     const pitchKick = fired.pitchKick * recoilScale;
     const yawKick = fired.yawKick * recoilScale;
@@ -3198,6 +3345,56 @@ function closeAllModals() {
   for (const id of MODALS) $(id).hidden = true;
   uiPaused = false;
 }
+async function refreshLobbyRooms() {
+  const host = $('liveRoomPills');
+  if (!host) return [];
+  try {
+    const resp = await fetch('/api/rooms', { cache: 'no-store' });
+    const data = await resp.json();
+    const list = Array.isArray(data?.rooms) ? data.rooms : [];
+    host.innerHTML = '';
+    if (list.length === 0) {
+      const empty = document.createElement('button');
+      empty.type = 'button';
+      empty.className = 'room-pill';
+      empty.textContent = 'sdz-main · 新建/加入默认演训房';
+      empty.onclick = () => {
+        if ($('optRoom')) $('optRoom').value = 'sdz-main';
+        const teamPref = $('optTeam')?.value || 'auto';
+        net?.connect?.('sdz-main', player.name, selectedMode === 'pve' ? 'alpha' : teamPref);
+        showNotice('已连接默认演训房：sdz-main', 1800);
+        setTimeout(() => refreshLobbyRooms(), 350);
+      };
+      host.appendChild(empty);
+      return list;
+    }
+    for (const r of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isCur = net && r.id === net.roomId;
+      btn.className = 'room-pill' + (isCur ? ' active' : '');
+      const teamInfo = (r.alpha || r.bravo) ? ` (A:${r.alpha}/B:${r.bravo})` : '';
+      btn.textContent = `${r.id} · ${r.players}人${teamInfo}`;
+      btn.onclick = () => {
+        if ($('optRoom')) $('optRoom').value = r.id;
+        const teamPref = $('optTeam')?.value || 'auto';
+        const desiredTeam = selectedMode === 'pve' ? 'alpha' : teamPref;
+        if (net) {
+          if (r.id !== net.roomId) net.connect(r.id, player.name, desiredTeam);
+          else net.sendTeam(desiredTeam);
+        }
+        showNotice(`已切入在线房间：${r.id}`, 1800);
+        setTimeout(() => refreshLobbyRooms(), 350);
+      };
+      host.appendChild(btn);
+    }
+    return list;
+  } catch {
+    host.innerHTML = '<span class="room-pill-empty">离线单机模式 · 可在本地启动节点联机</span>';
+    return [];
+  }
+}
+
 function toggleModal(id) {
   const el = $(id);
   const opening = el.hidden;
@@ -3209,7 +3406,10 @@ function toggleModal(id) {
     mouseDownLeft = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
     if (id === 'mapModal') drawFullMapCanvas();
-    if (id === 'lobbyModal') renderDarkroomAlbumDOM();
+    if (id === 'lobbyModal') {
+      renderDarkroomAlbumDOM();
+      refreshLobbyRooms();
+    }
   }
 }
 
@@ -3533,6 +3733,10 @@ $('btnWeather').onclick = () => {
   const p = atmosphere.cyclePreset();
   $('btnWeather').textContent = p.label.split(' · ')[0];
   $('optWeather').value = String(atmosphere.presetIndex);
+  if (atmosphere.presetIndex >= 3 && player.vehicle && !player.vehicle.headlightsOn) {
+    vehicles.toggleHeadlights(player.vehicle, audio);
+    touchHud?.setVehicleLightState?.(true, player.vehicle.domain === 'air' || player.vehicle.domain === 'space');
+  }
   showNotice(`光影切换：${p.label}`);
 };
 $('btnFullscreen').onclick = () => {
@@ -3571,6 +3775,12 @@ if ($('btnCopyInvite')) {
 if ($('btnExportContactSheet')) {
   $('btnExportContactSheet').onclick = () => exportContactSheetPng(true);
 }
+if ($('btnRefreshRooms')) {
+  $('btnRefreshRooms').onclick = () => {
+    refreshLobbyRooms();
+    showNotice('已刷新在线房间列表', 1200);
+  };
+}
 $('applyLobbyBtn').onclick = () => {
   const botN = Number($('optBots').value) || 0;
   const diff = $('optDiff').value;
@@ -3586,6 +3796,10 @@ $('applyLobbyBtn').onclick = () => {
   if (assistOpt === 'on' || assistOpt === 'off') toggleAssistMode(assistOpt === 'on', true);
   atmosphere.applyPreset(wIdx);
   $('btnWeather').textContent = atmosphere.currentPreset.label.split(' · ')[0];
+  if (atmosphere.presetIndex >= 3 && player.vehicle && !player.vehicle.headlightsOn) {
+    vehicles.toggleHeadlights(player.vehicle, audio);
+    touchHud?.setVehicleLightState?.(true, player.vehicle.domain === 'air' || player.vehicle.domain === 'space');
+  }
   governor.setMode(qual);
   touchHud.setEnabled(touchOpt === 'on' ? true : touchOpt === 'off' ? false : isTouchDevice);
   director.configureMode(selectedMode, botN, diff, player.pos);
@@ -3597,6 +3811,14 @@ $('applyLobbyBtn').onclick = () => {
     if (desiredTeam !== 'auto') player.team = desiredTeam;
   }
   player.kills = 0;
+  player.shotsFired = 0;
+  player.shotsHit = 0;
+  player.headshotKills = 0;
+  player.damageDealt = 0;
+  player.weaponKills = {};
+  player.wallbangKills = 0;
+  player.fastRopeKills = 0;
+  player.throwbacks = 0;
   player.hp = player.maxHp;
   player.armor = player.maxArmor;
   player.helmetHp = player.maxHelmet;
@@ -3775,10 +3997,13 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Backquote') toggleAssistMode();
   else if (e.code === 'Backspace') { e.preventDefault(); triggerPlayerUnstuck(true); }
   else if (e.code === 'KeyK') {
-    if (player.vehicle) vehicles.toggleHeadlights(player.vehicle);
+    if (player.vehicle) toggleLocalVehicleLights();
     else triggerUseArmorPlate(false);
   }
-  else if (e.code === 'KeyL') $('btnWeather').click();
+  else if (e.code === 'KeyL') {
+    if (player.vehicle) toggleLocalVehicleLights();
+    else $('btnWeather').click();
+  }
   else if (/^Digit[1-5]$/.test(e.code)) {
     const csSlot = Number(e.code.slice(5));
     if (csSlot === 5) {
@@ -4672,11 +4897,13 @@ function updateHUD(stats) {
     const v = player.vehicle;
     const kmh = Math.round(v.speed * 3.6);
     const occ = vehicles.countOccupants(v);
+    const isAir = v.domain === 'air' || v.domain === 'space';
+    const lightTag = v.headlightsOn ? (isAir ? '[探照灯:开] ' : '[车灯:开] ') : '';
     const dmgTag = (v.hp < v.maxHp || (v.blownTireCount || 0) > 0 || v.tailRotorBroken)
       ? `[损毁${v.blownTireCount > 0 ? `·爆胎×${v.blownTireCount}` : ''}${v.tailRotorBroken ? '·尾桨失效' : ''} · 按R纳米修复] `
       : '';
     setCachedText('hudWeaponName', `${v.spec.name}`);
-    setCachedText('hudWeaponMeta', `${dmgTag}乘员 ${occ}/${v.seats.length} · 海拔 ${Math.round(v.pos.y)}m · F1-F${v.seats.length}/C 换座 · Alt+P AI代驾 · ${dynamicExitAction}`);
+    setCachedText('hudWeaponMeta', `${lightTag}${dmgTag}乘员 ${occ}/${v.seats.length} · 海拔 ${Math.round(v.pos.y)}m · L ${isAir ? '探照灯' : '车灯'} · F1-F${v.seats.length}/C 换座 · Alt+P 代驾 · ${dynamicExitAction}`);
     setCachedHtml('hudAmmo', `${kmh} <span>km/h</span>`);
   } else if (isLocalTurretGunner()) {
     const turret = getLocalTurret();
@@ -4803,6 +5030,7 @@ function updateHUD(stats) {
       const v = player.vehicle;
       const dmg = v.hp < v.maxHp || (v.blownTireCount || 0) > 0 || Boolean(v.tailRotorBroken);
       touchHud.setVehicleRepairState(dmg, v.repairCd || 0);
+      touchHud.setVehicleLightState(Boolean(v.headlightsOn), v.domain === 'air' || v.domain === 'space');
     }
   }
 
@@ -5477,9 +5705,21 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V5.5)
+  // Expose deterministic QA & visual inspection API (SDZGTA V5.6)
   window.__SDZGTA__ = {
-    version: '5.5.0',
+    version: '5.6.0',
+    toggleVehicleLights: (forceState = null) => toggleLocalVehicleLights(forceState),
+    refreshRooms: () => refreshLobbyRooms(),
+    setWeatherPreset: (idx) => {
+      atmosphere.applyPreset(idx);
+      $('btnWeather').textContent = atmosphere.currentPreset.label.split(' · ')[0];
+      if ($('optWeather')) $('optWeather').value = String(atmosphere.presetIndex);
+      if (atmosphere.presetIndex >= 3 && player.vehicle && !player.vehicle.headlightsOn) {
+        vehicles.toggleHeadlights(player.vehicle, audio);
+        touchHud?.setVehicleLightState?.(true, player.vehicle.domain === 'air' || player.vehicle.domain === 'space');
+      }
+      return atmosphere.currentPreset.id;
+    },
     triggerDemoSkids: (count = 6) => {
       const v = player.vehicle || vehicles.vehicles[0];
       const basePos = v ? v.pos.clone() : player.pos.clone();
@@ -5690,6 +5930,9 @@ async function boot() {
             vv.repairCd = 0;
             vehicles.repairVehicle(vv, null);
           }
+          vv.headlightsOn = false;
+          vv.braking = false;
+          vehicles.syncLightMaterials?.(vv);
           if (vv.homePos) {
             vv.pos.copy(vv.homePos);
             vv.yaw = vv.homeYaw ?? 0;
@@ -5764,7 +6007,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '5.5.0',
+      version: '5.6.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -6046,7 +6289,13 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '5.5.0',
+      version: '5.6.0',
+      headlightsOn: Boolean(player.vehicle?.headlightsOn),
+      sharedLightIntensity: Number((vehicles.sharedHeadlight?.intensity || 0).toFixed(1)),
+      shotsFired: player.shotsFired || 0,
+      shotsHit: player.shotsHit || 0,
+      damageDealt: Math.round(player.damageDealt || 0),
+      reconnectCount: net.reconnectCount || 0,
       fastRoping: player.fastRoping,
       fastRopeDrops: player.fastRopeDrops || 0,
       fallDamageCount: player.fallDamageCount || 0,

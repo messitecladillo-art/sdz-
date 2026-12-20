@@ -984,7 +984,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '5.5.0', `Expected server version 5.5.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '5.6.0', `Expected server version 5.6.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1402,7 +1402,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '5.5.0', `Server /api/health must report version 5.5.0 (got ${health52.version})`);
+      assert.equal(health52.version, '5.6.0', `Server /api/health must report version 5.6.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1780,8 +1780,115 @@ async function run() {
     assert.ok(!/\.shadowBlur\s*=/.test(mainSrc55), 'main.js must remain 100% shadowBlur-free in V5.5');
   });
 
+  // 20. V5.6 All-Domain Vehicle Headlights & Heli Belly Searchlight + Zero-Byte vp[6] Bits 12/13 + Live /api/rooms & Reconnect + 960x392 Dossier
+  await (async () => {
+    const t34 = performance.now();
+    try {
+      const sc56 = new THREE.Scene();
+      const vfx56 = new VFXPool(sc56);
+      const aud56 = new ProceduralAudio();
+      const veh56 = new VehicleSystem(sc56, collider, null, vfx56);
+
+      // 20a. All 6 vehicles have headlights/searchlight lens & total fleet unique materials <= 24
+      const allTypes = ['suv', 'coupe', 'boat', 'heli', 'vtol', 'shuttle'];
+      const spawned = allTypes.map((tp, idx) => veh56.spawn(tp, new THREE.Vector3(-24 + idx * 14, 0.2, 214), 0));
+      const uniqueMats = new Set();
+      for (const vv of spawned) {
+        assert.equal(vv.refs.hasHeadlight, true, `Vehicle ${vv.type} must set refs.hasHeadlight = true`);
+        assert.ok(vv.refs.headLightMesh, `Vehicle ${vv.type} must expose refs.headLightMesh`);
+        vv.group.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            if (Array.isArray(obj.material)) obj.material.forEach((m) => uniqueMats.add(m));
+            else uniqueMats.add(obj.material);
+          }
+        });
+      }
+      assert.ok(uniqueMats.size <= 24, `Fleet unique material budget exceeded (${uniqueMats.size} > 24)`);
+
+      // 20b. Headlight / Brake-light material swap + acoustic click + Heli belly searchlight cone
+      const suv56 = spawned[0];
+      const heli56 = spawned[3];
+      const offHeadMat = suv56.refs.headLightMesh.material;
+      const normalTailMat = suv56.refs.tailLightMesh.material;
+      const lightOn = veh56.toggleHeadlights(suv56, aud56);
+      assert.equal(lightOn, true, 'toggleHeadlights must enable SUV headlights');
+      assert.notEqual(suv56.refs.headLightMesh.material, offHeadMat, 'Enabled headlight must swap from headOffMat to emissive headMat');
+      assert.ok(aud56.getAcousticDiagnostics().lightSwitchCount >= 1, 'toggleHeadlights must increment audio lightSwitchCount');
+      suv56.braking = true;
+      veh56.syncLightMaterials(suv56);
+      assert.notEqual(suv56.refs.tailLightMesh.material, normalTailMat, 'Braking SUV must swap tailLightMesh to bright tailBrakeMat');
+
+      // Zero-byte vp[6] bitmask Bit 12 (4096 = headlightsOn) & Bit 13 (8192 = braking) round-trip
+      const lightMask = veh56.encodeDamageMask(suv56);
+      assert.ok((lightMask & 4096) !== 0 && (lightMask & 8192) !== 0, `Bitmask must pack Bits 12 & 13 (got ${lightMask})`);
+      const suvRemote = veh56.spawn('suv', new THREE.Vector3(20, 0.2, 220), 0);
+      veh56.applyRemoteDamageMask(suvRemote, lightMask);
+      assert.equal(suvRemote.headlightsOn, true, 'applyRemoteDamageMask must unpack Bit 12 headlightsOn');
+      assert.equal(suvRemote.braking, true, 'applyRemoteDamageMask must unpack Bit 13 braking');
+      assert.notEqual(suvRemote.refs.tailLightMesh.material, normalTailMat, 'Remote braking SUV must display tailBrakeMat');
+
+      // Helicopter Gimbaled Belly Tactical Searchlight (intensity >= 120, distance >= 110)
+      veh56.toggleHeadlights(suv56, aud56); // turn SUV off
+      veh56.toggleHeadlights(heli56, aud56); // turn heli searchlight on
+      heli56.pos.set(-24, 14, 214);
+      veh56.update(0.03, heli56, { forward: 0, backward: 0, left: 0, right: 0 }, heli56.pos, [], null);
+      assert.ok(veh56.sharedHeadlight.intensity >= 120, `Heli belly searchlight intensity must be >= 120 (got ${veh56.sharedHeadlight.intensity})`);
+      assert.ok(veh56.sharedHeadlight.distance >= 110, `Heli belly searchlight range must be >= 110m (got ${veh56.sharedHeadlight.distance})`);
+
+      // 20c. Live Server /api/rooms + MultiplayerClient Exponential-Backoff Reconnect
+      const srv56 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
+      const { port: port56 } = await srv56.listen();
+      try {
+        const ws1 = new WebSocket(`ws://127.0.0.1:${port56}/ws?room=qa-v56-room&name=AlphaOne&team=alpha`);
+        const ws2 = new WebSocket(`ws://127.0.0.1:${port56}/ws?room=qa-v56-room&name=BravoTwo&team=bravo`);
+        await Promise.all([
+          new Promise((res, rej) => { ws1.once('open', res); ws1.once('error', rej); }),
+          new Promise((res, rej) => { ws2.once('open', res); ws2.once('error', rej); }),
+        ]);
+        const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
+        assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
+        assert.equal(roomsRes.version, '5.6.0', `/api/rooms must report version 5.6.0 (got ${roomsRes.version})`);
+        const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
+        assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
+        ws1.close();
+        ws2.close();
+      } finally {
+        await srv56.close();
+      }
+
+      const net56 = new MultiplayerClient(sc56, {});
+      net56.roomId = 'qa-reconn';
+      net56.localName = 'Tester';
+      net56.preferredTeam = 'alpha';
+      net56._manualDisconnect = false;
+      net56._scheduleReconnect();
+      assert.ok(net56._reconnectTimer !== null && net56._reconnectAttempts === 1, 'MultiplayerClient must schedule exponential-backoff reconnect timer');
+      net56.disconnect();
+      assert.equal(net56._reconnectTimer, null, 'disconnect() must cleanly cancel pending reconnect timer');
+      assert.equal(net56._manualDisconnect, true, 'disconnect() must set _manualDisconnect = true');
+
+      // 20d. V5.6 Static Guards (Rooms Browser, Telemetry Dossier, 960x392 Contact Sheet, Mobile Light Button, Zero shadowBlur)
+      const touchSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
+      const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+      const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+      assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V5.6'), 'index.html must expose V5.6 live room browser & darkroom telemetry line');
+      assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
+      assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
+
+      report.passed++;
+      report.checks.push({ name: 'V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier', ok: true, ms: +(performance.now() - t34).toFixed(1) });
+      console.log(`  [PASS] V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier (${(performance.now() - t34).toFixed(1)} ms)`);
+    } catch (err) {
+      report.failed = (report.failed || 0) + 1;
+      report.checks.push({ name: 'V5.6 check 34', ok: false, error: err.message });
+      console.error('  [FAIL] V5.6 check 34:', err.message);
+      throw err;
+    }
+  })();
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V5.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V5.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

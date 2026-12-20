@@ -237,8 +237,11 @@ function getSharedVehicleMaterials(type) {
         depthWrite: false,
         side: THREE.DoubleSide,
       }),
-      headMat: new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xffe8b0, emissiveIntensity: 2.5 }),
-      tailMat: new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 2.1 }),
+      headMat: new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xffe8b0, emissiveIntensity: 2.8 }),
+      headOffMat: new THREE.MeshStandardMaterial({ color: 0xb8b2a2, emissive: 0x383226, emissiveIntensity: 0.22, roughness: 0.24, metalness: 0.35 }),
+      tailMat: new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1e1e, emissiveIntensity: 1.8 }),
+      tailBrakeMat: new THREE.MeshStandardMaterial({ color: 0xff4538, emissive: 0xff2210, emissiveIntensity: 5.2 }),
+      rotorBlurMat: new THREE.MeshBasicMaterial({ color: 0x1d2226, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
       plumeMat: new THREE.MeshBasicMaterial({ color: 0x4ae8ff, transparent: true, opacity: 0.82 }),
       turretFlameMat: new THREE.MeshBasicMaterial({
         color: 0xffd27a,
@@ -286,7 +289,7 @@ function buildVehicleMesh(type) {
   const mats = getSharedVehicleMaterials(type);
   const { paintMat, darkMat, tpsMat, alloyMat, seatMat, accentMat, tireMat, glassMat, headMat, tailMat, plumeMat } = mats;
 
-  const refs = { wheels: [], frontWheels: [], wheelLocals: [], rotors: [], tailRotorLocal: null, plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0 };
+  const refs = { wheels: [], frontWheels: [], wheelLocals: [], rotors: [], tailRotorLocal: null, plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0, headLightMesh: null, tailLightMesh: null };
   const staticBuckets = new Map();
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -567,6 +570,8 @@ function buildVehicleMesh(type) {
       addStatic(new THREE.BoxGeometry(0.16, 0.56, 0.28), darkMat, [sx, 0.24, 2.96]);
       addStatic(new THREE.CylinderGeometry(0.06, 0.10, 0.24, 8), alloyMat, [sx, 0.06, 3.10], [Math.PI / 2, 0, 0]);
     }
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -2.96;
   } else if (type === 'heli') {
     // === 蜂鸟 MH-6 轻型战术直升机（56+ 部件开放气泡玻璃座舱 + 两侧外挂长凳射位）===
     // Hollow cockpit floor, lower avionics chin & rear bulkhead (top of chin <= y=1.02 — zero pilot view block!)
@@ -624,7 +629,7 @@ function buildVehicleMesh(type) {
     mainRotor.add(new THREE.Mesh(mergedBlades, darkMat));
     const blurDisc = new THREE.Mesh(
       new THREE.CircleGeometry(4.1, 24),
-      new THREE.MeshBasicMaterial({ color: 0x1d2226, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+      mats.rotorBlurMat
     );
     blurDisc.rotation.x = -Math.PI / 2;
     mainRotor.add(blurDisc);
@@ -636,6 +641,8 @@ function buildVehicleMesh(type) {
     g.add(tailRotor);
     refs.rotors.push(tailRotor);
     refs.tailRotorLocal = { x: 0.22, y: 2.08, z: 5.76, r: 0.92 };
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -2.14;
   } else if (type === 'vtol') {
     // === 苍穹 VTOL 垂直起降战机（52+ 部件串列气泡座舱，主飞视线高置零遮挡）===
     // Lower stealth fuselage spine & chined forward nose (sloping downward below y=1.70 -> 1.36!)
@@ -672,11 +679,14 @@ function buildVehicleMesh(type) {
       g.add(plume);
       refs.plumes.push(plume);
     }
-    // Tricycle landing gear struts & wheels
+    // Tricycle landing gear struts & wheels + belly tactical searchlight lens
+    addStatic(new THREE.BoxGeometry(0.18, 0.10, 0.08), headMat, [0, 0.72, -3.65]);
     for (const [gx, gz] of [[0, -3.6], [-1.45, 1.45], [1.45, 1.45]]) {
       addStatic(new THREE.CylinderGeometry(0.07, 0.07, 0.72, 8), alloyMat, [gx, 0.48, gz]);
       addStatic(new THREE.CylinderGeometry(0.24, 0.24, 0.18, 12), tireMat, [gx, 0.24, gz], [0, 0, Math.PI / 2]);
     }
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -3.65;
   } else if (type === 'shuttle') {
     // === 天梭 SSTO 空天轨道穿梭机（62+ 部件阶梯全景空天驾驶舱，100% 根治原版圆柱/黑锥挡视野！）===
     // Lower fuselage & black RCC thermal protection system (TPS) belly
@@ -733,11 +743,14 @@ function buildVehicleMesh(type) {
       g.add(plume);
       refs.plumes.push(plume);
     }
-    // Heavy spaceplane tricycle landing gear bogies
+    // Heavy spaceplane tricycle landing gear bogies + nose belly landing spotlight
+    addStatic(new THREE.BoxGeometry(0.24, 0.10, 0.10), headMat, [0, 0.84, -6.80]);
     for (const [gx, gz] of [[0, -5.6], [-2.4, 2.8], [2.4, 2.8]]) {
       addStatic(new THREE.CylinderGeometry(0.11, 0.11, 0.78, 8), alloyMat, [gx, 0.56, gz]);
       addStatic(new THREE.CylinderGeometry(0.32, 0.32, 0.34, 12), tireMat, [gx, 0.32, gz], [0, 0, Math.PI / 2]);
     }
+    refs.hasHeadlight = true;
+    refs.headlightOffsetZ = -6.80;
   }
 
   for (const [mat, geos] of staticBuckets) {
@@ -750,6 +763,12 @@ function buildVehicleMesh(type) {
     mesh.castShadow = !mat.transparent;
     mesh.receiveShadow = true;
     mesh.userData.isGlass = Boolean(mat.transparent);
+    if (mat === headMat) {
+      refs.headLightMesh = mesh;
+      mesh.material = mats.headOffMat;
+    } else if (mat === tailMat) {
+      refs.tailLightMesh = mesh;
+    }
     g.add(mesh);
   }
 
@@ -1677,6 +1696,7 @@ export class VehicleSystem {
       aiDriveInput: null,
       remoteTarget: null,
       headlightsOn: false,
+      braking: false,
       wakeTimer: 0,
       scrapeSparkCd: 0,
       hitCooldowns: new Map(),
@@ -1988,10 +2008,12 @@ export class VehicleSystem {
   }
 
   /**
-   * V5.4 Zero-Overhead Bitmask Codec for Multiplayer Localized Vehicle Damage Sync:
+   * V5.4+V5.6 Zero-Overhead Bitmask Codec for Multiplayer Vehicle Damage & Lighting Sync:
    * - Bits 0..3: blownTires[0..3]
    * - Bit 4: heli tailRotorBroken
    * - Bits 5..11: quantized hull hpPct (0..100)
+   * - Bit 12 (4096): headlightsOn / aircraft belly searchlight
+   * - Bit 13 (8192): braking tail-lights active
    */
   encodeDamageMask(v) {
     if (!v) return 0;
@@ -2003,7 +2025,10 @@ export class VehicleSystem {
     }
     if (v.tailRotorBroken) mask |= 16;
     const hpPct = Math.max(0, Math.min(100, Math.round((Math.max(0, v.hp) / Math.max(1, v.maxHp)) * 100)));
-    return mask | (hpPct << 5);
+    mask |= (hpPct << 5);
+    if (v.headlightsOn) mask |= 4096;
+    if (v.braking) mask |= 8192;
+    return mask;
   }
 
   applyRemoteDamageMask(v, mask) {
@@ -2033,6 +2058,9 @@ export class VehicleSystem {
     if (hpPct > 0) {
       v.hp = Math.max(60, Math.min(v.maxHp, Math.round((hpPct / 100) * v.maxHp)));
     }
+    v.headlightsOn = (m & 4096) !== 0;
+    v.braking = (m & 8192) !== 0;
+    this.syncLightMaterials(v);
     return true;
   }
 
@@ -2071,9 +2099,25 @@ export class VehicleSystem {
     return this.vehicles.find((v) => v.type === type) || null;
   }
 
-  toggleHeadlights(v) {
-    if (!v?.refs?.hasHeadlight) return;
+  syncLightMaterials(v) {
+    if (!v?.refs || !SHARED_VEHICLE_MATS.base) return;
+    if (v.refs.headLightMesh) {
+      const wantHead = v.headlightsOn ? SHARED_VEHICLE_MATS.base.headMat : SHARED_VEHICLE_MATS.base.headOffMat;
+      if (v.refs.headLightMesh.material !== wantHead) v.refs.headLightMesh.material = wantHead;
+    }
+    if (v.refs.tailLightMesh) {
+      const wantTail = v.braking ? SHARED_VEHICLE_MATS.base.tailBrakeMat : SHARED_VEHICLE_MATS.base.tailMat;
+      if (v.refs.tailLightMesh.material !== wantTail) v.refs.tailLightMesh.material = wantTail;
+    }
+  }
+
+  toggleHeadlights(v, audio = null) {
+    if (!v?.refs?.hasHeadlight) return false;
     v.headlightsOn = !v.headlightsOn;
+    v._settledFrames = 0;
+    this.syncLightMaterials(v);
+    audio?.playLightSwitch?.(v.headlightsOn);
+    return v.headlightsOn;
   }
 
   update(dt, activeVehicle, input, viewerPos = null, actors = null, onVehicleHitActor = null, camera = null, onVehicleDrift = null) {
@@ -2217,6 +2261,13 @@ export class VehicleSystem {
       const boost = isControlled && effectiveInput.boost ? 1.45 : 1.0;
 
       if (v.domain === 'ground') {
+        const nextBraking = Boolean(
+          isControlled && (effectiveInput.handbrake || (throttle < -0.1 && v.speed > 0.35) || (throttle > 0.1 && v.speed < -0.35))
+        );
+        if (v.braking !== nextBraking) {
+          v.braking = nextBraking;
+          this.syncLightMaterials(v);
+        }
         const blownCount = v.blownTireCount || 0;
         const tireSpeedMult = blownCount > 0 ? Math.max(0.46, 1 - blownCount * 0.14) : 1.0;
         const leftBlown = (v.blownTires?.[0] ? 1 : 0) + (v.blownTires?.[2] ? 1 : 0);
@@ -2589,20 +2640,36 @@ export class VehicleSystem {
       v.group.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ');
     }
 
-    // Update single shared headlight SpotLight pool (zero extra SpotLight BRDF loops across entire scene!)
+    // Update single shared headlight / aircraft belly searchlight SpotLight pool (0 extra SpotLights / 0 shader recompiles!)
     if (this.sharedHeadlight) {
       const litVeh =
         activeVehicle?.headlightsOn && activeVehicle.refs?.hasHeadlight
           ? activeVehicle
-          : this.vehicles.find((x) => x.headlightsOn && x.refs?.hasHeadlight);
+          : this.vehicles.find((x) => x.headlightsOn && x.refs?.hasHeadlight && x.group.visible);
       if (litVeh) {
         const fx = -Math.sin(litVeh.yaw);
         const fz = -Math.cos(litVeh.yaw);
         const fwdOff = Math.abs(litVeh.refs.headlightOffsetZ || 2.3);
-        this.sharedHeadlight.position.set(litVeh.pos.x + fx * fwdOff, litVeh.pos.y + 1.0, litVeh.pos.z + fz * fwdOff);
-        this.sharedHeadlight.target.position.set(litVeh.pos.x + fx * 24, litVeh.pos.y + 0.3, litVeh.pos.z + fz * 24);
-        this.sharedHeadlight.target.updateMatrixWorld();
-        this.sharedHeadlight.intensity = 38;
+        const isAir = litVeh.domain === 'air' || litVeh.domain === 'space';
+        if (isAir) {
+          this.sharedHeadlight.color.setHex(0xe8f7ff);
+          this.sharedHeadlight.distance = 128;
+          this.sharedHeadlight.angle = Math.PI * 0.22;
+          this.sharedHeadlight.penumbra = 0.48;
+          this.sharedHeadlight.position.set(litVeh.pos.x + fx * fwdOff, litVeh.pos.y + 0.35, litVeh.pos.z + fz * fwdOff);
+          this.sharedHeadlight.target.position.set(litVeh.pos.x + fx * 30, litVeh.pos.y - 34, litVeh.pos.z + fz * 30);
+          this.sharedHeadlight.target.updateMatrixWorld();
+          this.sharedHeadlight.intensity = 135;
+        } else {
+          this.sharedHeadlight.color.setHex(0xfff1d6);
+          this.sharedHeadlight.distance = 56;
+          this.sharedHeadlight.angle = Math.PI * 0.28;
+          this.sharedHeadlight.penumbra = 0.55;
+          this.sharedHeadlight.position.set(litVeh.pos.x + fx * fwdOff, litVeh.pos.y + 1.0, litVeh.pos.z + fz * fwdOff);
+          this.sharedHeadlight.target.position.set(litVeh.pos.x + fx * 26, litVeh.pos.y + 0.25, litVeh.pos.z + fz * 26);
+          this.sharedHeadlight.target.updateMatrixWorld();
+          this.sharedHeadlight.intensity = 44;
+        }
       } else {
         this.sharedHeadlight.intensity = 0;
       }

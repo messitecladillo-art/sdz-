@@ -481,3 +481,22 @@
 - `CampusWorld.mergeInteriorsByZone` 将不透明非自发光室内外网格归并为 4 档质感桶（光泽/哑光 × 介质/金属，100% 保留三角面、顶点色、透明玻璃与自发光），`interiorDrawCalls` 由 `191 -> 166 DC（-25 DC）`；`BotAndHordeDirector` 收紧背后离屏 Bot 视锥剔除（`12m -> 4.5m`）并补齐乘员/QA 锁定目标视锥剔除，`TacticalAvatar.setDetailDistance` 在 `> 26m` 自动隐藏次像素脚底影盘。
 - **无头 CLI QA (`npm run test:sim`)**：**33/33 PASS（`3.78s`）**（新增 Check 33 覆盖门/玻璃分类、碎玻璃与木屑 VFX/音效、`S12K` 薄玻璃穿透、192 槽零 DC 胎痕、载具漂移/氮气尾焰、索降与 `844×390` 样式及零 `shadowBlur`）。
 - **RTX 4060 实机 1080p + `844×390` 手机横屏双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态降至历史新低 **`419 DC`（较 V5.4 `-10 DC`，`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿）**，180 帧均值跃升至 **`106.9 FPS`**（`hipfirePan = 125.2 FPS (max 16.7ms)`、`walkAcrossTrees = 119.0 FPS (max 12.6ms)`、`pipAdsFiring = 85.7 FPS (max 20.9ms)`、`p50 = 8.4ms`、`p95 = 16.6ms`、`p99 = 18.3ms`、`max = 20.9ms`）；肉眼核验 `v55_heli_fast_rope_and_skids.png`（1P 索降绳、胎痕、`[战术索降中]` HUD 与 `索降突入` 暗房印记，触地 `fallDamageCount: 0 -> 0`）及 `v55_mobile_844x390_touch_parity.png`（步战含 `.tape-tab-row` / `#touchThrowbackBtn` / `#touchCookBtn` 与直升机主驾含 `#touchVehRepair` 全部 `overlaps: []`，`79 FPS · 427 DC`）；实机浏览器纯键鼠验证 `SDZGTA V5.5`、`Shift+P` → `Space` 悬停 `E 索降` → `E` 索降触地 `HP 100 / 护甲 100` 0 报错通过；`restore_assets.py`、`check:git-size`（537 文件全部 `< 45 MB`）与合规扫描 `0` 命中。
+
+---
+
+## V5.6 全六域载具远光与机腹战术探照灯 × 零字节 `vp[6]` 灯光同步 × 实时 `/api/rooms` 在线大厅与断线重连 × 3D 队友标牌 × 16:40 暗房 `960×392` 弹道结案战报（417 DC）
+
+### 1. 全六款四域载具远光灯、机腹战术探照灯与动态刹车灯（`VehicleSystem.js`, `ProceduralAudio.js`, `MobileTouchHUD.js`, `main.js`）
+- 在 `SHARED_VEHICLE_MATS.base` 新增 `headOffMat`、`tailBrakeMat` 与共享 `rotorBlurMat`（全舰队 6 款载具总独立材质严格控制在 `<= 20 <= 24`），全部 6 款载具（SUV/轿跑/快艇/MH-6/VTOL/天梭 SSTO）补齐灯具网格引用并支持 `syncLightMaterials()` 即时切换；地面载具减速/倒车/手刹自动点亮高亮刹车灯 `tailBrakeMat`。
+- 复用单盏常驻零重编译 `sharedHeadlight`：空中/空天载具开启时自动切换为 `128m / 135 强光` 冷白下视 **机腹战术探照灯**，陆地/水面载具保持 `56m / 44` 暖白双束远光灯；车内按 `L` / `K` 或手机主驾 `#touchVehLight` 切换并触发 `ProceduralAudio.playLightSwitch` 机械拨杆声，切入黄昏/夜间自动开灯。
+- 将 `headlightsOn`（**Bit 12 = `4096`**）与 `braking`（**Bit 13 = `8192`**）无损压入既有 `vp[6]` 载具位掩码（**`0` 额外字节**），实现全房多人载具大灯/探照灯与刹车尾灯实时同步。
+
+### 2. 实时 `/api/rooms` 在线房间大厅、指数退避 WS 自动重连与无 `shadowBlur` 3D 队友标牌（`server/index.mjs`, `MultiplayerClient.js`, `public/index.html`, `main.js`）
+- `server/index.mjs`（升至 `5.6.0`）升级 `/api/rooms` 输出按在线人数降序排列的房间及阵营分布 `{ ok: true, version: '5.6.0', rooms: [{ id, players, alpha, bravo, ffa }] }`；`#lobbyModal` 内置零圆角 `#liveRoomsStrip` 实时房间胶囊列表与 `#btnRefreshRooms` 按钮，点击即刻跨房切入。
+- `MultiplayerClient` 新增 `_closeSocketOnly()` 与 `_scheduleReconnect()` 指数退避断线重连（`1.2s × 1.8^n`，上限 `8s`，主动 `disconnect()` / 切房自动清除定时器防重复建连），并将背后离屏真人视锥冗余从 `144` 收紧至 `20.25`（`4.5m`）。
+- `#inkFxCanvas` 新增第 8 段零 `shadowBlur` 友方真人 3D 菱形标牌 + 呼号/距离/语音指示（单机 `peers.size === 0` 时早退严格 `0` 开销）。
+
+### 3. 16:40 暗房 `960×392` 弹道结案战报底片 & V5.6 全量实机验收
+- `main.js` 实时追踪 `shotsFired`、`shotsHit`、`headshotKills`、`damageDealt`、`weaponKills`、`wallbangKills`、`fastRopeKills` 与 `throwbacks`，在 `#lobbyModal` 内 `#darkroomTelemetryLine` 实时更新，并将 `buildContactSheetCanvas()` 升级为 **`960×392`** 五栏结案弹道战报底片（零 `shadowBlur`）。
+- **无头 CLI QA (`npm run test:sim`)**：**34/34 PASS（`5.70s`）**（新增 Check 34 完整验证 6 载具灯光与 `<= 24` 材质上限、探照灯 `intensity >= 120 / distance >= 110`、`vp[6]` Bits 12/13 联机往返、`/api/rooms` 实测、`MultiplayerClient` 自动重连调度与取消、及全量静态零 `shadowBlur` 守卫）。
+- **RTX 4060 实机 1080p + `844×390` 横屏手机双上下文验收 (`docs/qa_v35_perf_report.json`)**：南门稳态降至 **`417 DC`（`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、`7/7` ADS 开镜全绿、180 帧综合 `68.8 FPS / p50 12.6ms / p99 24.7ms / max 25.1ms`）**；实拍 `v56_night_heli_searchlight_and_lights.png`（夜间 `21:30` MH-6 悬停开启 `135` 强光机腹探照灯、`199 FPS · 94 DC`）、`v54_darkroom_album_and_dossier.png`（验证 `960×392` 战报导出、在线房间胶囊与实时弹道结案条）及 `844×390` 手机步战/主驾（含 `#touchVehLight` + `#touchVehRepair`，`overlaps: []`）；实机浏览器纯键鼠操作验收 `SDZGTA V5.6`、`P` 召车 → `L` 开远光灯（`[车灯:开]`）→ `E` 离车 → `Esc` 打开总卷核验在线房 `sdz-main · 1人 (A:1/B:0)` 与暗房弹道战报条均 `0` 报错通过；`build_claude_fonts.py`（4,262 字形）、`restore_assets.py`、`check:git-size`（538 文件全部 `< 45 MB`）与合规扫描 `0` 命中。

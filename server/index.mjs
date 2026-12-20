@@ -217,7 +217,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '5.5.0',
+        version: '5.6.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -227,13 +227,20 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     if (url.startsWith('/api/rooms')) {
       const list = [];
       for (const [id, room] of rooms) {
-        list.push({ id, players: room.members.size });
+        let alpha = 0, bravo = 0, ffa = 0;
+        for (const m of room.members.values()) {
+          if (m.state.team === 'alpha') alpha++;
+          else if (m.state.team === 'bravo') bravo++;
+          else ffa++;
+        }
+        list.push({ id, players: room.members.size, alpha, bravo, ffa });
       }
+      list.sort((a, b) => b.players - a.players || a.id.localeCompare(b.id));
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify({ rooms: list }));
+      res.end(JSON.stringify({ ok: true, version: '5.6.0', rooms: list }));
       return;
     }
 
