@@ -803,7 +803,8 @@ export class WeaponSystem {
     const dHit = opts.destructibles?.raycastDestructibles?.(origin, dir, range);
     if (dHit) {
       const dRes = opts.destructibles.applyDamage(dHit.prop, heavy ? 68 : 36, dHit.point, dHit.normal, ownerId, opts.onDestructibleExplosion);
-      this.audio?.playMeleeSwing?.(heavy, dHit.prop.kind === 'barricade' ? 'wood' : 'metal', this.meleeCombo, false);
+      if (dHit.prop.kind === 'shop_glass') this.audio?.playGlassShatter?.(0.8);
+      this.audio?.playMeleeSwing?.(heavy, dHit.prop.kind === 'shop_glass' ? 'glass' : dHit.prop.kind === 'barricade' ? 'wood' : 'metal', this.meleeCombo, false);
       return { hit: true, kind: 'destructible', heavy, propKind: dHit.prop.kind, destroyed: Boolean(dRes?.destroyed) };
     }
 
@@ -2271,6 +2272,10 @@ export class WeaponSystem {
       } else if (destHit) {
         emitBallisticTracer(destHit.point, true);
         destructibles.applyDamage(destHit.prop, p.damage, destHit.point, destHit.normal, p.ownerId, onDestructibleExplosion);
+        if (destHit.prop.kind === 'shop_glass') {
+          const distHit = this.camera ? destHit.point.distanceTo(this.camera.position) : 6;
+          this.audio?.playGlassShatter?.(distHit);
+        }
         applyAutocannonSplash(destHit.point, null);
         this.projectiles.splice(i, 1);
       } else if (worldHit) {

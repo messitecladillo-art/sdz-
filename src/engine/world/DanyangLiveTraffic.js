@@ -197,8 +197,19 @@ export function buildDanyangLiveTraffic(streetscape) {
     { id: 'qiliang_rd', axis: 'ew', coord: -322.0, min: 2010, max: 3080, laneOff: 4.8, count: 3, speed: 12.5 },
   ];
 
-  // Pre-index intersection stop coordinates for each route
+  // Pre-index intersection stop coordinates & municipal bus shelter stops for each route
   const intersectionsByRoute = new Map();
+  const busStopsByRoute = new Map();
+  const busLineByRoute = {
+    xinmin_canal: '丹阳公交 1路（省丹中⇄人民医院⇄万善塔⇄金鹰）',
+    yunyang: '丹阳公交 2路（丹凤公园⇄小东门⇄云阳老城线）',
+    dangui_chezhan: '丹阳公交 6路（国际眼镜城⇄车站路专线）',
+    zhanqian: '丹阳公交 19路（丹阳站高铁枢纽接驳线）',
+    dongfang: '丹阳公交 8路（东方路CBD⇄金鹰天地⇄博物馆）',
+    kaifa: '丹阳公交 12路（东岸开发大道快线）',
+    golden_eagle_ave: '丹阳公交 1路（金鹰南岸延长线）',
+    qiliang_rd: '丹阳公交 9路（齐梁文化博物馆专线）',
+  };
   for (const r of ROUTES) {
     const stops = [];
     for (const inter of streetscape?.intersections || []) {
@@ -210,18 +221,29 @@ export function buildDanyangLiveTraffic(streetscape) {
     }
     stops.sort((a, b) => a.pos - b.pos);
     intersectionsByRoute.set(r.id, stops);
+
+    const bStops = [];
+    for (const bs of streetscape?.busShelters || []) {
+      if (r.axis === 'ew' && Math.abs(bs.z - r.coord) < 22 && bs.x > r.min + 10 && bs.x < r.max - 10) {
+        bStops.push({ pos: bs.x, name: bs.name });
+      } else if (r.axis === 'ns' && Math.abs(bs.x - r.coord) < 22 && bs.z > r.min + 10 && bs.z < r.max - 10) {
+        bStops.push({ pos: bs.z, name: bs.name });
+      }
+    }
+    busStopsByRoute.set(r.id, bStops);
   }
 
   // Palette: Danyang emerald taxi, Danyang municipal bus blue, silver/white/obsidian sedans, champagne SUV
   const vehicleSpecs = [
-    { tint: 0x268b62, sx: 1.0, sy: 1.0, sz: 1.0 },   // 丹阳出租车 (emerald green)
-    { tint: 0x2a69a8, sx: 1.24, sy: 1.72, sz: 2.15 }, // 丹阳公交大巴 (1路/6路!)
-    { tint: 0xe6e8ec, sx: 1.0, sy: 1.02, sz: 1.02 },
-    { tint: 0x3b4550, sx: 1.04, sy: 1.14, sz: 1.06 },
-    { tint: 0xb8bec6, sx: 0.98, sy: 0.96, sz: 0.98 },
-    { tint: 0xc9b48d, sx: 1.08, sy: 1.22, sz: 1.12 },
+    { tint: 0x268b62, sx: 1.0, sy: 1.0, sz: 1.0, isBus: false },   // 丹阳出租车 (emerald green)
+    { tint: 0x2a69a8, sx: 1.24, sy: 1.72, sz: 2.15, isBus: true }, // 丹阳新能源公交大巴 (1路/2路/6路/19路!)
+    { tint: 0xe6e8ec, sx: 1.0, sy: 1.02, sz: 1.02, isBus: false },
+    { tint: 0x3b4550, sx: 1.04, sy: 1.14, sz: 1.06, isBus: false },
+    { tint: 0xb8bec6, sx: 0.98, sy: 0.96, sz: 0.98, isBus: false },
+    { tint: 0xc9b48d, sx: 1.08, sy: 1.22, sz: 1.12, isBus: false },
   ];
 
+  const busPrimaryRoutes = new Set(['xinmin_canal', 'yunyang', 'dangui_chezhan', 'zhanqian', 'dongfang']);
   const vehicles = [];
   let vIdx = 0;
   for (const r of ROUTES) {
@@ -229,15 +251,24 @@ export function buildDanyangLiveTraffic(streetscape) {
     for (let i = 0; i < r.count; i++) {
       const dir = i % 2 === 0 ? 1 : -1;
       const tPos = r.min + ((i + 0.35) / r.count) * span;
-      const spec = vehicleSpecs[vIdx % vehicleSpecs.length];
+      // Ensure every bus-shelter corridor gets at least 1 scheduled Danyang municipal bus (8 buses total across 36 vehicles)
+      const forceBus = busPrimaryRoutes.has(r.id) && (i === 0 || (r.id === 'xinmin_canal' && i === 3));
+      const spec = forceBus ? vehicleSpecs[1] : vehicleSpecs[vIdx % vehicleSpecs.length];
       vIdx++;
+      const spdBase = spec.isBus ? r.speed * 0.86 : r.speed * (0.88 + (vIdx % 4) * 0.06);
       vehicles.push({
+        id: `traffic_${vIdx}`,
         route: r,
         dir,
         tPos,
-        speed: r.speed * (0.88 + (vIdx % 4) * 0.06),
-        maxSpeed: r.speed * (0.88 + (vIdx % 4) * 0.06),
+        speed: spdBase,
+        maxSpeed: spdBase,
         spec,
+        isBus: Boolean(spec.isBus),
+        busLine: spec.isBus ? (busLineByRoute[r.id] || '丹阳城际公交') : '',
+        dwellTimer: 0,
+        busStopCooldown: 0,
+        atBusStop: '',
         stoppedAtRed: false,
         x: 0,
         y: -0.58,
@@ -276,8 +307,8 @@ export function buildDanyangLiveTraffic(streetscape) {
   bargeInst.name = 'danyang_live_canal_barges';
   bargeInst.frustumCulled = false;
   const barges = [
-    { u: 0.24, dir: 1, laneOff: 8.5, x: 0, z: 0 },
-    { u: 0.72, dir: -1, laneOff: -8.5, x: 0, z: 0 },
+    { u: 0.24, dir: 1, laneOff: 8.5, x: 0, y: WATER_Y, z: 0, yaw: 0, prevX: 0, prevY: WATER_Y, prevZ: 0, prevYaw: 0, dx: 0, dy: 0, dz: 0, dyaw: 0, deckY: WATER_Y + 1.30, cargoY: WATER_Y + 2.08, roofY: WATER_Y + 4.20, primed: false },
+    { u: 0.72, dir: -1, laneOff: -8.5, x: 0, y: WATER_Y, z: 0, yaw: 0, prevX: 0, prevY: WATER_Y, prevZ: 0, prevYaw: 0, dx: 0, dy: 0, dz: 0, dyaw: 0, deckY: WATER_Y + 1.30, cargoY: WATER_Y + 2.08, roofY: WATER_Y + 4.20, primed: false },
   ];
   root.add(bargeInst);
 
@@ -296,7 +327,10 @@ export function buildDanyangLiveTraffic(streetscape) {
   root.add(trainMesh);
 
   let stoppedAtRedCount = 0;
+  let busStopsCompleted = 0;
   let trainAtStation = false;
+  let trainSpeed = 0;
+  let prevTrainX = 1076.26;
 
   const update = (dt, timeSec = 0, playerPos = null, nightFactor = 0.28) => {
     const safeDt = Math.min(0.1, Math.max(0.001, dt || 0.016));
@@ -316,7 +350,31 @@ export function buildDanyangLiveTraffic(streetscape) {
 
       let mustStop = false;
       v.stoppedAtRed = false;
-      if (sig !== 'green') {
+      // V8.7 Scheduled Danyang Municipal Bus Shelter Dwell (5.0s boarding window at bus shelters!)
+      if (v.isBus) {
+        if (v.busStopCooldown > 0) v.busStopCooldown = Math.max(0, v.busStopCooldown - safeDt);
+        if (v.dwellTimer > 0) {
+          v.dwellTimer = Math.max(0, v.dwellTimer - safeDt);
+          mustStop = true;
+          if (v.dwellTimer <= 0) {
+            v.atBusStop = '';
+            v.busStopCooldown = 20.0;
+          }
+        } else if (v.busStopCooldown <= 0) {
+          const bStops = busStopsByRoute.get(r.id) || [];
+          for (let bsi = 0; bsi < bStops.length; bsi++) {
+            const aheadStop = (bStops[bsi].pos - v.tPos) * v.dir;
+            if (aheadStop >= -1.5 && aheadStop <= 3.5) {
+              v.dwellTimer = 5.0;
+              v.atBusStop = bStops[bsi].name;
+              busStopsCompleted++;
+              mustStop = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!mustStop && sig !== 'green') {
         for (let si = 0; si < stops.length; si++) {
           const st = stops[si];
           const stopLine = st.pos - v.dir * st.halfSpan;
@@ -397,19 +455,42 @@ export function buildDanyangLiveTraffic(streetscape) {
     cabinInst.instanceMatrix.needsUpdate = true;
     lightInst.instanceMatrix.needsUpdate = true;
 
-    // 2. Update 2 Cruising Grand Canal Cargo Barges along GRAND_CANAL_POLYLINE
+    // 2. Update 2 Cruising Grand Canal Cargo Barges along GRAND_CANAL_POLYLINE (with exact Moving-Platform delta!)
     for (let bi = 0; bi < barges.length; bi++) {
       const b = barges[bi];
+      const prevU = b.u;
       b.u += b.dir * safeDt * 0.00125;
-      if (b.u > 0.92) b.u = 0.08;
-      else if (b.u < 0.08) b.u = 0.92;
+      let wrapped = false;
+      if (b.u > 0.92) { b.u = 0.08; wrapped = true; }
+      else if (b.u < 0.08) { b.u = 0.92; wrapped = true; }
       const sp = samplePolyline(GRAND_CANAL_POLYLINE, b.u);
       const yaw = b.dir > 0 ? sp.yaw : sp.yaw + Math.PI;
       const nx = Math.cos(sp.yaw), nz = -Math.sin(sp.yaw);
-      b.x = sp.x + nx * b.laneOff;
-      b.z = sp.z + nz * b.laneOff;
+      const nextX = sp.x + nx * b.laneOff;
+      const nextZ = sp.z + nz * b.laneOff;
       const bobY = WATER_Y + Math.sin(timeSec * 1.4 + bi * 2.2) * 0.08;
       const roll = Math.sin(timeSec * 1.1 + bi * 1.9) * 0.025;
+      if (b.primed && !wrapped && Math.abs(b.u - prevU) < 0.05) {
+        b.prevX = b.x; b.prevY = b.y; b.prevZ = b.z; b.prevYaw = b.yaw;
+        b.dx = nextX - b.x;
+        b.dy = bobY - b.y;
+        b.dz = nextZ - b.z;
+        let dyaw = yaw - b.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        b.dyaw = dyaw;
+      } else {
+        b.prevX = nextX; b.prevY = bobY; b.prevZ = nextZ; b.prevYaw = yaw;
+        b.dx = 0; b.dy = 0; b.dz = 0; b.dyaw = 0;
+        b.primed = true;
+      }
+      b.x = nextX;
+      b.y = bobY;
+      b.z = nextZ;
+      b.yaw = yaw;
+      b.deckY = bobY + 1.30;
+      b.cargoY = bobY + 2.08;
+      b.roofY = bobY + 4.20;
       _pos.set(b.x, bobY, b.z);
       _euler.set(0, yaw, roll, 'YXZ');
       _quat.setFromEuler(_euler);
@@ -437,7 +518,143 @@ export function buildDanyangLiveTraffic(streetscape) {
       tx = stationX + (2680.0 - stationX) * easeIn;
       trainAtStation = false;
     }
+    const rawTrainDx = tx - prevTrainX;
+    trainSpeed = Math.abs(rawTrainDx) < 250 ? Math.abs(rawTrainDx) / safeDt : 0;
+    prevTrainX = tx;
     trainMesh.position.x = tx;
+  };
+
+  /**
+   * V8.7 Moving-Platform Deck Floor Sampler for the 2 live cruising 32m Grand Canal Barges!
+   * Broadphase rejects 99.9% of map queries in 1ns; inside barge footprint returns dry walkable deck height > WATER_Y!
+   */
+  const sampleBargeAt = (wx, wz) => {
+    if (wx < 1080 || wx > 2220 || wz < -1940 || wz > 1200) return null;
+    for (let bi = 0; bi < barges.length; bi++) {
+      const b = barges[bi];
+      const dx = wx - b.x;
+      const dz = wz - b.z;
+      if (dx * dx + dz * dz > 340) continue;
+      const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+      // Local +X = right (c, -s), local +Z = forward bow (s, c)
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      if (Math.abs(lx) > 3.75 || Math.abs(lz) > 15.0) continue;
+      let surfaceY = b.deckY;
+      if (Math.abs(lx) <= 3.12 && lz >= -13.6 && lz <= -8.0) {
+        surfaceY = b.roofY;
+      } else if (Math.abs(lx) <= 3.18 && lz >= -7.8 && lz <= 10.2) {
+        surfaceY = b.cargoY;
+      }
+      return { barge: b, bargeIdx: bi, surfaceY, lx, lz };
+    }
+    return null;
+  };
+
+  const sampleFloorAt = (wx, wz, limit = Infinity, min = -Infinity) => {
+    const hit = sampleBargeAt(wx, wz);
+    if (!hit) return null;
+    if (hit.surfaceY <= limit + 1e-4 && hit.surfaceY >= min - 1e-4) {
+      return hit.surfaceY;
+    }
+    return null;
+  };
+
+  const getPlatformCarryAt = (pos) => {
+    if (!pos) return null;
+    const hit = sampleBargeAt(pos.x, pos.z);
+    if (!hit) return null;
+    if (Math.abs(pos.y - hit.surfaceY) > 0.65) return null;
+    const b = hit.barge;
+    // Rotate local offset around barge pivot if heading turned slightly along canal bend
+    const rx = pos.x - b.prevX;
+    const rz = pos.z - b.prevZ;
+    const cd = Math.cos(b.dyaw), sd = Math.sin(b.dyaw);
+    const rotDx = (rx * cd + rz * sd) - rx;
+    const rotDz = (-rx * sd + rz * cd) - rz;
+    return {
+      kind: 'canal_barge',
+      bargeIdx: hit.bargeIdx,
+      dx: b.dx + rotDx,
+      dy: b.dy,
+      dz: b.dz + rotDz,
+      dyaw: b.dyaw,
+      surfaceY: hit.surfaceY,
+    };
+  };
+
+  /**
+   * V8.7 Boardable Public Transit Detector (Scheduled Danyang Municipal Buses + Dwelling Track-2 CRH380A Train!)
+   */
+  const findNearestBoardableTransit = (pos) => {
+    if (!pos) return null;
+    // 1. Check dwelling or slowly rolling Track-2 CRH380A Express Train at Danyang Station Platform 2
+    const trainX = trainMesh.position.x;
+    const trainZ = trainMesh.position.z;
+    if (
+      Math.abs(pos.z - trainZ) <= 12.0 &&
+      Math.abs(pos.x - trainX) <= 74.0 &&
+      pos.y >= -0.8 &&
+      pos.y <= 4.6 &&
+      (trainAtStation || trainSpeed < 6.5)
+    ) {
+      return {
+        kind: 'crh380a',
+        label: '登乘 沪宁城际 CRH380A 动车组观景车厢',
+        carOffsetX: THREE.MathUtils.clamp(pos.x - trainX, -58, 58),
+      };
+    }
+    // 2. Check nearby slow/dwelling Danyang Municipal Transit Buses
+    let bestBus = null;
+    let bestD = 7.8;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v.isBus || v.speed > 5.5) continue;
+      if (Math.abs(pos.y - v.y) > 3.2) continue;
+      const d = Math.hypot(pos.x - v.x, pos.z - v.z);
+      if (d < bestD) {
+        bestD = d;
+        bestBus = {
+          kind: 'bus',
+          busIdx: i,
+          busId: v.id,
+          label: `搭乘 ${v.busLine}${v.atBusStop ? ` [${v.atBusStop}]` : ''}`,
+        };
+      }
+    }
+    return bestBus;
+  };
+
+  const getTransitRidePose = (ride) => {
+    if (!ride) return null;
+    if (ride.kind === 'bus') {
+      const v = vehicles[ride.busIdx];
+      if (!v) return null;
+      return {
+        x: v.x,
+        y: v.y + 1.48,
+        z: v.z,
+        yaw: v.yaw,
+        speed: v.speed,
+        atStop: v.atBusStop || '',
+        label: v.busLine,
+        nearTurnaround: false,
+      };
+    }
+    if (ride.kind === 'crh380a') {
+      const tx = trainMesh.position.x + (ride.carOffsetX || 0);
+      return {
+        x: tx,
+        y: 1.55,
+        z: trainMesh.position.z,
+        yaw: -Math.PI * 0.5,
+        speed: trainSpeed,
+        atStop: trainAtStation ? '丹阳站 · 二站台停靠' : '沪宁城际运行中',
+        label: '沪宁城际 CRH380A 动车组',
+        nearTurnaround: trainMesh.position.x > 2580 || trainMesh.position.x < -480,
+      };
+    }
+    return null;
   };
 
   // Prime initial poses at t=0
@@ -449,9 +666,15 @@ export function buildDanyangLiveTraffic(streetscape) {
     barges,
     trainMesh,
     update,
+    sampleFloorAt,
+    getPlatformCarryAt,
+    findNearestBoardableTransit,
+    getTransitRidePose,
     isTrainAtStation: () => trainAtStation,
     getStats: () => ({
       vehicleCount: vehicles.length,
+      busCount: vehicles.filter((v) => v.isBus).length,
+      busStopsCompleted,
       stoppedAtRedCount,
       trainX: +trainMesh.position.x.toFixed(1),
       trainAtStation,

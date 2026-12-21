@@ -79,6 +79,7 @@ async function run() {
   collider.ingestUrbanRing(urbanRing);
   const danyangCity = buildDanyangCityStreamer({ value: 0 }, urbanRing.asphaltTex);
   collider.ingestUrbanRing(danyangCity);
+  collider.setDynamicPlatformSampler(danyangCity.liveTraffic);
   const danyangHeroGltf = await loadGlbNode(path.join(ROOT, 'public/assets/danyang_phase1_heroes.glb'));
   collider.ingestDanyangHeroes(danyangHeroGltf.scene);
 
@@ -232,11 +233,11 @@ async function run() {
   // 7. All 5 Modes Logic (Delta Hazard + Delta Havoc + Sandbox + PUBG + Dreamcore PVE)
   const director = new BotAndHordeDirector(scene, collider, weapons, mockVfx, null);
 
-  check('Delta Force Hazard (烽火地带搜打撤): 34 concealed 1:1 loot props (28 campus/ring + 6 Danyang City), safe-box value & 10s green-smoke extraction', () => {
+  check('Delta Force Hazard (烽火地带搜打撤): 46 concealed 1:1 loot props (28 campus/ring + 18 Danyang City), safe-box value & 5 green-smoke extraction zones', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
     director.configureMode('hazard', 10, 'standard', mockPlayer.pos);
-    assert.equal(director.lootBoxes.length, 40, 'Expected 40 concealed 1:1 Dreamcore loot props (28 + 12 Danyang City)');
-    assert.equal(director.extractionZones.length, 3, 'Expected 3 green-smoke extraction zones');
+    assert.equal(director.lootBoxes.length, 46, 'Expected 46 concealed 1:1 Dreamcore loot props (28 + 18 Danyang City)');
+    assert.equal(director.extractionZones.length, 5, 'Expected 5 green-smoke extraction zones (3 campus/ring + 2 Danyang City)');
     const res = director.takeAllFromBox(director.lootBoxes[0]);
     assert.ok(res.count >= 3 && director.bagValue > 0, `Expected loot gained > 0, got ${director.bagValue}`);
     // Stand in Extraction Zone #1 for 10.2s -> extract victory!
@@ -999,7 +1000,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '8.6.0', `Expected server version 8.6.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '8.7.0', `Expected server version 8.7.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1418,7 +1419,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '8.6.0', `Server /api/health must report version 8.6.0 (got ${health52.version})`);
+      assert.equal(health52.version, '8.7.0', `Server /api/health must report version 8.7.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1863,7 +1864,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '8.6.0', `/api/rooms must report version 8.6.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '8.7.0', `/api/rooms must report version 8.7.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1888,7 +1889,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.6'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.7'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2089,7 +2090,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V8.6'), 'index.html must declare SDZGTA V8.6');
+      assert.ok(html57.includes('SDZGTA V8.7'), 'index.html must declare SDZGTA V8.7');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2221,7 +2222,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '8.6.0'"), 'main.js must report version 8.6.0');
+      assert.ok(mainSrc58.includes("version: '8.7.0'"), 'main.js must report version 8.7.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -3012,8 +3013,133 @@ async function run() {
     assert.equal(danyangCity.getActiveLod0ChunkCount(), 0);
   });
 
+  // 39. Check 53: V8.7 24 Regional Danyang Shop Interiors (4 Archetypes), 48 Shatterable Storefront Windows & 24 Shootable Power Breakers!
+  check('V8.7 24 regional shop archetypes, 48 shatterable storefront windows (shoot -> vault over 0.78m sill) & 24 shootable power breakers', () => {
+    const shops = danyangCity.walkInShops || [];
+    const archetypes = new Set(shops.map((s) => s.archetype));
+    assert.equal(archetypes.size, 4, `Expected all 4 regional Danyang shop archetypes (got ${[...archetypes].join(',')})`);
+    const destV87 = new DestructibleSceneSystem(new THREE.Scene(), collider, null, mockVfx);
+    const regCnt = destV87.registerDanyangShops(danyangCity);
+    assert.equal(regCnt, 72, `Expected 48 storefront glass panes + 24 power breakers = 72 props (got ${regCnt})`);
+    assert.equal(destV87.shopGlassPanes.length, 48);
+    assert.equal(destV87.shopBreakers.length, 24);
+
+    // Pick shop_xinmin_1 (642, -43, yaw=PI) left storefront window: intact blocks passage; shattered clears proxy AND enables 0.78m sill vault!
+    const sh0 = shops.find((s) => s.id === 'shop_xinmin_1');
+    const win0 = destV87.shopGlassPanes.find((p) => p.shopId === 'shop_xinmin_1' && p.side === 'left');
+    assert.ok(sh0 && win0, 'Must locate shop_xinmin_1 left shatterable storefront window');
+    const fx = Math.sin(sh0.yaw), fz = Math.cos(sh0.yaw);
+    assert.equal(collider.blocked(win0.pos.x, win0.pos.y + 0.25, win0.pos.z, 1.5, 0.25), true, 'Intact storefront window glass must block passage');
+
+    // Raycast bullet from outside storefront directly into glass pane -> shatter -> clear proxy -> vault over 0.78m sill into 1F!
+    const shotOrig = new THREE.Vector3(win0.pos.x + fx * 3.0, win0.pos.y + 1.0, win0.pos.z + fz * 3.0);
+    const shotDir = new THREE.Vector3(-fx, 0, -fz).normalize();
+    const gHit = destV87.raycastDestructibles(shotOrig, shotDir, 8.0);
+    assert.ok(gHit && gHit.prop.id === win0.id, `Bullet raycast must hit intact storefront window ${win0.id} (got ${gHit?.prop?.id})`);
+    const gRes = destV87.applyDamage(win0.prop || gHit.prop, 40, gHit.point, gHit.normal, 'local');
+    assert.equal(gRes.destroyed, true, 'Rifle shot must shatter storefront glass pane');
+    assert.equal(collider.blocked(win0.pos.x, win0.pos.y + 0.25, win0.pos.z, 1.5, 0.25), false, 'Shattered glass pane must immediately clear collider proxy');
+
+    // Stand 0.78m outside the shattered window facing inward (-fx, -fz) and verify probeVaultOrMantle vaults cleanly over the 0.78m sill!
+    const outPos = new THREE.Vector3(win0.pos.x + fx * 0.78, sh0.floorY, win0.pos.z + fz * 0.78);
+    const vProbe = collider.probeVaultOrMantle(outPos, -fx, -fz);
+    assert.ok(vProbe && vProbe.kind === 'vault' && Math.abs(vProbe.crestY - (sh0.floorY + 0.78)) < 0.16,
+      `Shattered storefront window must allow clean vault over 0.78m sill (got ${JSON.stringify(vProbe)})`);
+
+    // Shoot 1F rear-wall power breaker -> trips danyangCity.architect.shopPowered[sh0.shopIdx] to false!
+    const brk0 = destV87.shopBreakers.find((p) => p.shopId === 'shop_xinmin_1');
+    assert.ok(brk0, 'Must locate shop_xinmin_1 power breaker');
+    assert.equal(danyangCity.architect.shopPowered[sh0.shopIdx], true, 'Shop interior lights must start powered on');
+    const brkOrig = new THREE.Vector3(brk0.pos.x + fx * 2.0, brk0.pos.y + brk0.cy, brk0.pos.z + fz * 2.0);
+    const brkHit = destV87.raycastDestructibles(brkOrig, shotDir, 6.0);
+    assert.ok(brkHit && brkHit.prop.id === brk0.id, `Bullet raycast must hit rear-wall power breaker ${brk0.id}`);
+    const bRes = destV87.applyDamage(brkHit.prop, 50, brkHit.point, brkHit.normal, 'local');
+    assert.equal(bRes.destroyed, true, 'Shot must destroy shop power breaker');
+    assert.equal(danyangCity.architect.shopPowered[sh0.shopIdx], false, 'Destroying shop power breaker must cut that shop 1F & 2F lights');
+  });
+
+  // 40. Check 54: V8.7 Cruising Grand Canal Barge Moving-Platform Deck, Scheduled Bus Shelter Dwell & Boardable Public Transit!
+  check('V8.7 cruising Grand Canal barge walkable deck & moving carry + scheduled bus shelter stops + boardable bus & CRH380A transit', () => {
+    const lt = danyangCity.liveTraffic;
+    assert.ok(lt.getStats().busCount >= 6, `Expected >=6 scheduled municipal buses (got ${lt.getStats().busCount})`);
+
+    // 54a. Cruising Grand Canal barge deck floor sampling & moving-platform carry!
+    lt.update(0.1, 10.0, null, 0.28);
+    const b0 = lt.barges[0];
+    const deckY = collider.floorAt(b0.x, b0.z, b0.cargoY + 1.0, WATER_Y - 0.1, b0.cargoY, false);
+    assert.ok(deckY !== null && deckY > WATER_Y + 1.0, `Cruising barge center cargo deck must provide dry solid floor > WATER_Y (got ${deckY})`);
+    const standPos = new THREE.Vector3(b0.x, deckY, b0.z);
+    const moveRes = collider.moveCharacter(standPos, 0.05, 0.05, { crouch: false, airborne: false });
+    assert.equal(moveRes.swimming, false, 'Standing on cruising Grand Canal barge deck must NOT trigger swimming');
+    assert.equal(moveRes.grounded, true, 'Standing on cruising Grand Canal barge deck must stay grounded');
+    const preX = standPos.x, preZ = standPos.z;
+    lt.update(0.25, 10.25, null, 0.28);
+    const carry = lt.getPlatformCarryAt(standPos);
+    assert.ok(carry && carry.kind === 'canal_barge' && Math.hypot(carry.dx, carry.dz) > 0.05,
+      `Cruising barge must emit non-zero moving-platform carry delta (got ${JSON.stringify(carry)})`);
+    standPos.x += carry.dx; standPos.z += carry.dz; standPos.y = carry.surfaceY;
+    assert.ok(Math.hypot(standPos.x - preX, standPos.z - preZ) > 0.05, 'Moving-platform carry must advance player smoothly along Grand Canal');
+
+    // 54b. Scheduled bus shelter dwell + [E] boardable bus & Track-2 CRH380A detection!
+    let sawBoardableBus = false;
+    for (let s = 0; s < 520; s++) {
+      lt.update(0.2, 12.0 + s * 0.2, null, 0.28);
+      if (!sawBoardableBus) {
+        const dwellingBus = lt.vehicles.find((v) => v.isBus && v.dwellTimer > 0 && v.speed < 2.0);
+        if (dwellingBus) {
+          const found = lt.findNearestBoardableTransit(new THREE.Vector3(dwellingBus.x + 2.2, dwellingBus.y, dwellingBus.z));
+          if (found && found.kind === 'bus') sawBoardableBus = true;
+        }
+      }
+      if (lt.getStats().busStopsCompleted >= 1 && sawBoardableBus) break;
+    }
+    assert.ok(lt.getStats().busStopsCompleted >= 1, `Municipal buses must dwell at Danyang bus shelters (completed=${lt.getStats().busStopsCompleted})`);
+    assert.equal(sawBoardableBus, true, 'Dwelling Danyang municipal bus must be detected as boardable via findNearestBoardableTransit');
+
+    // Dwelling Track-2 CRH380A at t=16.0s (Danyang Station Platform 2 z=-1415.6)
+    lt.update(0.05, 16.0, null, 0.28);
+    const crhFound = lt.findNearestBoardableTransit(new THREE.Vector3(1076.26, 1.36, -1423.0));
+    assert.ok(crhFound && crhFound.kind === 'crh380a', `Dwelling Track-2 CRH380A must be boardable from Platform 2 (got ${JSON.stringify(crhFound)})`);
+    const crhPose = lt.getTransitRidePose(crhFound);
+    assert.ok(crhPose && Math.abs(crhPose.x - 1076.26) < 4.0 && Math.abs(crhPose.z - -1415.6) < 0.5, 'CRH380A transit ride pose must track train cabin cleanly');
+  });
+
+  // 41. Check 55: V8.7 Granular Landmark Interiors (Glasses City / Hospital ER+Pharmacy / Museum Mural), 46 Loot Spots, 5 Extraction Zones & Street Micro-Infra!
+  check('V8.7 granular landmark interiors (Glasses City/Hospital ER/Museum mural), 46 loot spots, 5 Hazard extractions & street hydrants/drains', () => {
+    const ss = danyangCity.streetscape?.stats;
+    assert.ok(ss && ss.fireHydrants >= 20, `Expected >=20 municipal fire hydrants (got ${ss?.fireHydrants})`);
+    assert.ok(ss.stormDrains >= 80, `Expected >=80 curbside storm drains & manholes (got ${ss?.stormDrains})`);
+    assert.equal(HIDDEN_LOOT_SPOTS.length, 46, `Expected 46 concealed 1:1 realistic loot spots (got ${HIDDEN_LOOT_SPOTS.length})`);
+
+    // Verify 5 Hazard extraction zones (Campus + Outer Ring + 2 Danyang City extractions) & 780m distance culling at South Gate
+    const dir87 = new BotAndHordeDirector(new THREE.Scene(), collider, weapons, null, null);
+    dir87.configureMode('hazard', 6, 'standard', siteToWorld(120.88, 393.1, 0.08));
+    assert.equal(dir87.extractionZones.length, 5, `Expected 5 Hazard green-smoke extraction zones (got ${dir87.extractionZones.length})`);
+    const camSG87 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 9600);
+    camSG87.position.set(-29, 1.7, 180);
+    camSG87.lookAt(1076, 10, -1305);
+    camSG87.updateMatrixWorld();
+    dir87.update(0.016, { id: 'local', pos: camSG87.position.clone(), yaw: 0, alive: true, team: 'alpha' }, null, null, null, camSG87);
+    assert.equal(dir87.extractionZones[3].group.visible, false, 'Distant Danyang Station extraction beacon must cull beyond 780m from South Gate');
+    assert.equal(dir87.extractionZones[4].group.visible, false, 'Distant Wanshan Dock extraction beacon must cull beyond 780m from South Gate');
+
+    // Verify People's Hospital 1F unobstructed central ER aisle from open automatic glass portal (878, -155) straight to 58m Express Elevator (878, -187)!
+    const hpWalk = collider.spawn(878.0, -155.0, -0.45);
+    for (let k = 0; k < 150; k++) {
+      if (hpWalk.z <= -186.2) break;
+      collider.moveCharacter(hpWalk, 0, -0.24, { crouch: false, airborne: false });
+    }
+    assert.ok(hpWalk.z <= -185.0, `Hospital 1F central ER corridor (flanked by 24H pharmacy & gurneys) must walk cleanly to elevator (stopped at z=${hpWalk.z.toFixed(2)})`);
+
+    // Verify Glasses City 1F & 2F gallery floors & Museum 1F mural hall floor remain solid!
+    const gl2W = collider.floorAt(1209.5, -1073.0, 7.0, 4.5, 5.6, false);
+    assert.ok(gl2W !== null && Math.abs(gl2W - 5.6) < 0.4, `Glasses City 2F west optometry gallery must be walkable at +5.6m (got ${gl2W})`);
+    const musRear = collider.floorAt(2888.9, -424.0, 3.0, -0.5, 0.7, false);
+    assert.ok(musRear !== null && musRear > 0.3, `Museum Seven Sages mural exhibition floor must be walkable (got ${musRear})`);
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V8.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V8.7 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

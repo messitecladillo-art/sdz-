@@ -586,22 +586,38 @@ def build_danyang_hospital(groups: dict[str, MeshGroup]):
     g_wall.add_box(cx, base_y + 11.4, cz + 4.0, 18.0, 10.2, 42.0, 0xd8d2c6)
     g_wall.add_box(cx, base_y + 8.25, cz - 14.0, 18.0, 16.5, 6.0, 0xc8c3b8)
     g_walk.add_box(cx, base_y + 0.16, cz + 4.0, 18.0, 0.32, 36.0, 0xd5d0c4)
-    # 1F Triage Counter + Waiting Benches + Express Elevator Frame (cx, cz + 7.5 -> 58m helipad!)
-    g_wall.add_box(cx, base_y + 0.85, cz + 14.0, 6.4, 1.08, 1.45, 0xeae6dc)
+    # 1F Open Framed Automatic Glass Vestibule Portal (4.8m wide central entrance clear to plaza!) + Curved Triage Station + 24H Pharmacy + Emergency Gurneys!
+    g_glass.add_box(cx - 5.7, base_y + 2.2, cz + 22.0, 6.6, 4.4, 0.24, 0x72a8be)
+    g_glass.add_box(cx + 5.7, base_y + 2.2, cz + 22.0, 6.6, 4.4, 0.24, 0x72a8be)
+    g_wall.add_box(cx, base_y + 4.6, cz + 22.0, 18.0, 0.65, 0.42, 0xd4d0c6)
+    g_wall.add_box(cx + 5.6, base_y + 0.85, cz + 14.5, 4.4, 1.08, 1.45, 0xeae6dc)  # Nurse triage desk (east of 6.4m central aisle!)
+    g_glass.add_box(cx + 5.6, base_y + 1.95, cz + 14.0, 2.8, 0.72, 0.14, 0x4ca6c9) # Digital triage monitor screen
+    # East-wall 24H Emergency Pharmacy Counter & Stocked Medicine Shelves (急诊药房)
+    g_wall.add_box(cx + 6.8, base_y + 0.88, cz + 6.8, 1.55, 1.12, 6.8, 0xf0f4f2)
+    g_wall.add_box(cx + 6.8, base_y + 1.38, cz + 6.8, 1.62, 0.18, 6.85, 0x1e7d4e)
+    g_glass.add_box(cx + 6.1, base_y + 2.15, cz + 6.8, 0.12, 1.35, 6.4, 0x8cc2d4)
+    g_wall.add_box(cx + 8.35, base_y + 1.45, cz + 6.8, 0.62, 2.35, 6.6, 0xe4eae7)
+    # West-wall Emergency Treatment Bays with 2 Rolling Hospital Gurneys/Stretchers & Privacy Partitions
+    for gz_b in (3.5, 8.5):
+        g_wall.add_box(cx - 6.6, base_y + 0.78, cz + gz_b, 2.25, 0.18, 0.92, 0xe6ecf0)
+        g_wall.add_box(cx - 6.6, base_y + 0.96, cz + gz_b, 2.05, 0.16, 0.82, 0x3b86a8)
+        g_wall.add_box(cx - 7.5, base_y + 0.42, cz + gz_b, 0.14, 0.68, 0.78, 0x8b959e)
+        g_wall.add_box(cx - 5.7, base_y + 0.42, cz + gz_b, 0.14, 0.68, 0.78, 0x8b959e)
+        g_wall.add_box(cx - 6.6, base_y + 1.45, cz + gz_b + 2.1, 3.8, 2.1, 0.12, 0xc9dce3)
     for bx in (-6.2, 6.2):
-        for bz_s in (16.5, 19.5):
-            g_wall.add_box(cx + bx, base_y + 0.56, cz + bz_s, 3.2, 0.48, 0.65, 0x3b6782)
+        g_wall.add_box(cx + bx, base_y + 0.56, cz + 18.8, 3.2, 0.48, 0.65, 0x3b6782)
     g_wall.add_box(cx, base_y + 2.0, cz - 10.8, 3.8, 3.6, 0.42, 0x627380)  # Elevator stainless doors
     g_glass.add_box(cx, base_y + 11.2, cz + 25.1, 66.0, 8.4, 0.4, 0x456e85)
 
-    # 15-Story Inpatient Medical Tower with articulated stone fins & mullions
-    tower_h = 58.0 - base_y
-    g_wall.add_box(cx, base_y + tower_h * 0.5, cz - 2.0, 44.0, tower_h, 26.0, 0xded9cd)
+    # 15-Story Inpatient Medical Tower sitting cleanly atop the 4-story podium (base_y + 16.5..58.0m) so 1F Emergency Hall (z=-155..-188) stays 100% open!
+    tower_base = base_y + 16.5
+    tower_h = 58.0 - tower_base
+    g_wall.add_box(cx, tower_base + tower_h * 0.5, cz - 2.0, 44.0, tower_h, 26.0, 0xded9cd)
     for fl in range(4, 15):
         fy = base_y + fl * 3.85 + 2.0
         g_glass.add_box(cx, fy, cz - 2.0, 44.4, 2.15, 26.4, 0x3b667d)
     for fin_x in (-18.0, -12.0, -6.0, 0.0, 6.0, 12.0, 18.0):
-        g_wall.add_box(cx + fin_x, base_y + tower_h * 0.5, cz - 2.0, 1.15, tower_h + 0.4, 26.8, 0xe8e3d8)
+        g_wall.add_box(cx + fin_x, tower_base + tower_h * 0.5, cz - 2.0, 1.15, tower_h + 0.4, 26.8, 0xe8e3d8)
 
     # Rooftop Walkable Tactical Helipad at y = +58.0m + Elevator Access Penthouse & HVAC Chillers!
     g_walk.add_box(cx, 57.82, cz - 2.0, 45.0, 0.36, 27.0, 0x595f66)
@@ -639,8 +655,26 @@ def build_glasses_city(groups: dict[str, MeshGroup]):
     # Twin Escalator Ramps ascending North cleanly from 1F Atrium onto 2F North Gallery!
     g_walk.add_ramp(cx - 9.0, -0.33, cx - 5.0, y2, cz + 6.0, cz - 8.5, 0.35, 0x626c75, along_z=True)
     g_walk.add_ramp(cx + 5.0, -0.33, cx + 9.0, y2, cz + 6.0, cz - 8.5, 0.35, 0x626c75, along_z=True)
-    # 2F Mezzanine Glass Balustrades
-    g_glass.add_box(cx, y2 + 0.55, cz - 8.1, 28.0, 1.1, 0.18, 0x7eb8cc)
+    # 2F Complete U-Shaped Mezzanine Glass Safety Balustrades (North + East & West inner edges, leaving escalator mouths open!)
+    g_glass.add_box(cx, y2 + 0.55, cz - 8.1, 9.6, 1.1, 0.18, 0x7eb8cc)           # Center north rail between twin escalators
+    g_glass.add_box(cx - 11.6, y2 + 0.55, cz - 8.1, 4.8, 1.1, 0.18, 0x7eb8cc)    # West north cheek
+    g_glass.add_box(cx + 11.6, y2 + 0.55, cz - 8.1, 4.8, 1.1, 0.18, 0x7eb8cc)    # East north cheek
+    g_glass.add_box(cx - 14.0, y2 + 0.55, cz + 2.4, 0.18, 1.1, 21.0, 0x7eb8cc)   # West 2F gallery inner guardrail
+    g_glass.add_box(cx + 14.0, y2 + 0.55, cz + 2.4, 0.18, 1.1, 21.0, 0x7eb8cc)   # East 2F gallery inner guardrail
+    # V8.7 Central Octagonal Illuminated Optical Exhibition Pavilion (1F Atrium Centerpiece!) + 4 Optometry Booths under 2F E/W Galleries!
+    g_wall.add_prism(cx, -0.33, 0.78, cz + 2.0, 3.6, 3.4, 8, 0xeae6dc)
+    g_glass.add_prism(cx, 0.78, 1.56, cz + 2.0, 3.1, 3.1, 8, 0x76bdd6)
+    g_wall.add_prism(cx, 1.56, 3.65, cz + 2.0, 0.55, 0.48, 8, 0xc9a568)
+    g_wall.add_prism(cx, 3.65, 4.15, cz + 2.0, 3.8, 3.6, 8, 0x164a6e)
+    for side_x in (-19.2, 19.2):
+        for bz_o in (-3.5, 6.5):
+            g_wall.add_box(cx + side_x, -0.33 + 1.55, cz + bz_o, 4.2, 3.1, 0.22, 0xdcd7cc)
+            g_wall.add_box(cx + side_x, -0.33 + 0.58, cz + bz_o + 1.8, 3.2, 1.16, 0.85, 0xeef3f7)
+            g_glass.add_box(cx + side_x, -0.33 + 1.85, cz + bz_o + 0.18, 1.4, 1.25, 0.08, 0xf2f8fc)  # Optometry E-chart panel
+    # Overhead Radial Steel Atrium Skylight Ribs (y = 30.8m)
+    for rib_i in range(6):
+        r_ang = (rib_i * math.pi) / 6.0
+        g_wall.add_box(cx, base_y + 30.8, cz, 52.0, 0.55, 0.48, 0xcab48a, yaw=r_ang)
 
     # Sweeping Curved 6-Story Crescent Curtain-Wall Shell
     segs = 12
@@ -839,7 +873,18 @@ def build_golden_eagle_cbd(groups: dict[str, MeshGroup]):
     g_walk.add_box(cx, y2 - 0.18, cz + 14.0, 44.0, 0.36, 12.0, 0xddd7cb)
     g_walk.add_ramp(cx - 10.0, -0.34, cx - 6.0, y2, cz - 6.0, cz + 8.5, 0.35, 0x727880, along_z=True)
     g_walk.add_ramp(cx + 6.0, -0.34, cx + 10.0, y2, cz - 6.0, cz + 8.5, 0.35, 0x727880, along_z=True)
-    g_glass.add_box(cx, y2 + 0.55, cz + 8.1, 42.0, 1.1, 0.18, 0x78b2c9)
+    # 2F Mezzanine Glass Balustrades (leaving escalator mouths open!) + V8.7 1F Luxury Atrium Marble Fountain & Display Vitrines!
+    g_glass.add_box(cx, y2 + 0.55, cz + 8.1, 11.6, 1.1, 0.18, 0x78b2c9)
+    g_glass.add_box(cx - 16.0, y2 + 0.55, cz + 8.1, 11.6, 1.1, 0.18, 0x78b2c9)
+    g_glass.add_box(cx + 16.0, y2 + 0.55, cz + 8.1, 11.6, 1.1, 0.18, 0x78b2c9)
+    # Central Stepped Marble Art Fountain & Gold Spire Sculpture in Open North 1F Atrium (cz - 16.0, wide aisles all around!)
+    g_wall.add_prism(cx, -0.34, 0.42, cz - 16.0, 5.2, 4.9, 12, 0xd6cfc2)
+    g_glass.add_prism(cx, 0.42, 0.76, cz - 16.0, 4.2, 4.2, 12, 0x4ba8c4)
+    g_wall.add_prism(cx, 0.76, 3.85, cz - 16.0, 0.92, 0.36, 8, 0xd4a84e)
+    for vx_l in (-14.5, 14.5):
+        for vz_l in (-16.0, -3.5):
+            g_wall.add_box(cx + vx_l, -0.34 + 0.58, cz + vz_l, 4.4, 1.16, 1.65, 0xeae5da)
+            g_glass.add_box(cx + vx_l, -0.34 + 1.48, cz + vz_l, 4.1, 0.62, 1.45, 0x8cc8dc)
     # Champagne gold facade bands & entrance marquee
     g_wall.add_box(cx, base_y + 18.2, cz - 36.2, 108.0, 1.4, 1.2, 0xc9a86a)
     g_wall.add_box(cx, base_y + 19.6, cz - 36.2, 24.0, 2.2, 0.85, 0xd4a438)  # Golden Eagle rooftop emblem fascia
@@ -912,10 +957,21 @@ def build_qiliang_museum_and_beasts(groups: dict[str, MeshGroup]):
     # Dramatic Cantilevered Dark-Bronze Heritage Roof Overhang + Inscribed Qi-Liang Relief Frieze!
     g_bronze.add_box(cx, y_hall + 17.2, cz - 14.0, 88.0, 1.85, 48.0, 0x6b563c)
     g_bronze.add_box(cx, y_hall + 16.0, cz + 5.2, 54.0, 1.15, 0.45, 0xb89452)
-    # Interior Museum Display Steles inside Walk-In Hall
+    # Interior Museum Display Steles + V8.7 Southern Dynasties "竹林七贤与荣启期" Brick-Relief Mural Frieze & 4 Heritage Vitrines!
     for ox in (-9.0, 0.0, 9.0):
         g_wall.add_box(cx + ox, y_hall + 0.45, cz - 16.0, 2.4, 0.9, 1.4, 0x6a6862)
         g_bronze.add_box(cx + ox, y_hall + 2.15, cz - 16.0, 1.45, 2.6, 0.36, 0x3b3d3c)
+    # Sculpted Seven Sages of the Bamboo Grove brick-relief mural frieze along inner rear exhibition wall (cz - 28.6)
+    g_wall.add_box(cx, y_hall + 3.25, cz - 28.65, 24.0, 3.6, 0.38, 0x7d776c)
+    g_bronze.add_box(cx, y_hall + 5.15, cz - 28.55, 24.4, 0.24, 0.48, 0xb89452)
+    g_bronze.add_box(cx, y_hall + 1.35, cz - 28.55, 24.4, 0.24, 0.48, 0xb89452)
+    for fig_i in range(7):
+        fx_m = cx - 9.6 + fig_i * 3.2
+        g_wall.add_box(fx_m, y_hall + 2.95, cz - 28.40, 1.25, 2.15, 0.16, 0xa8a192)
+        g_bronze.add_box(fx_m + 1.6, y_hall + 3.25, cz - 28.42, 0.14, 2.75, 0.12, 0x635847)
+    for ox_v in (-11.5, -4.5, 4.5, 11.5):
+        g_wall.add_box(cx + ox_v, y_hall + 0.52, cz - 23.0, 2.8, 1.04, 1.35, 0x52504b)
+        g_bronze.add_box(cx + ox_v, y_hall + 1.48, cz - 23.0, 2.5, 0.86, 1.12, 0x8dbcc9)
 
     # Sculpted Southern Dynasties Winged Stone Beasts (独角麒麟 & 双角天禄) flanking Sacred Way (神道) + Twin Huabiao Columns!
     def build_stone_beast(bx, bz, yaw, two_horns: bool):
@@ -1080,11 +1136,13 @@ def build_danyang_night_lights(groups: dict[str, MeshGroup]):
     g_lit.add_box(st_x, 18.7, st_z + 21.8, 108.0, 0.38, 0.32, 0xfff0cc)
     g_lit.add_box(st_x, 25.4, st_z + 23.62, 24.8, 3.2, 0.14, 0xff6b52)
 
-    # 4) 中国丹阳国际眼镜城屋顶双镜框灯带 & 丹阳市博物馆金铜铭牌洗墙灯
+    # 4) 中国丹阳国际眼镜城屋顶双镜框灯带、中庭旗舰展岛灯环 & 丹阳市博物馆铭牌/壁画洗墙灯
     gl_x, gl_z = 1227.31, -1075.63
     g_lit.add_box(gl_x, 32.6, gl_z + 26.8, 28.0, 0.45, 0.38, 0xffd27a)
+    g_lit.add_box(gl_x, 4.22, gl_z + 2.0, 6.2, 0.18, 6.2, 0x8ce8ff)
     mu_x, mu_z = 2888.90, -399.20
     g_lit.add_box(mu_x, 10.6, mu_z + 4.7, 17.4, 0.24, 0.22, 0xffd788)
+    g_lit.add_box(mu_x, 6.02, mu_z - 28.1, 22.8, 0.18, 0.24, 0xffe4a8)
 
     # 5) 丹阳市人民医院 58m 天台停机坪航标灯 & 红十字背光
     ho_x, ho_z = 878.0, -177.42
@@ -1156,7 +1214,7 @@ def export_glb(groups: dict[str, MeshGroup]):
         bin_chunks.append(0)
 
     gltf_json = {
-        "asset": {"version": "2.0", "generator": "SDZGTA V8.6 Living Granular 12-Landmark Danyang City Builder"},
+        "asset": {"version": "2.0", "generator": "SDZGTA V8.7 Granular 12-Landmark Interior Danyang City Builder"},
         "scene": 0,
         "scenes": [{"name": "DanyangCityAll12Heroes", "nodes": list(range(len(nodes)))}],
         "nodes": nodes,
@@ -1182,7 +1240,7 @@ def export_glb(groups: dict[str, MeshGroup]):
     raw = OUT_GLB.read_bytes()
     sha256 = hashlib.sha256(raw).hexdigest()
     manifest = {
-        "version": "8.6.0",
+        "version": "8.7.0",
         "file": OUT_GLB.name,
         "bytes": len(raw),
         "sha256": sha256,
@@ -1192,17 +1250,17 @@ def export_glb(groups: dict[str, MeshGroup]):
             "万善塔(46.7m 7F可登顶 + 望河亭 + 180m运河栏杆 + 夜景飞檐灯)",
             "万善大桥(水陆双层 + 5座市政跨河桥 + 3艘38m可登船大运河货船)",
             "小东门历史水街 · 明万历开泰真圆弧石拱桥吸水兽 · 老东街骑楼挑檐匾额 & 乌篷船",
-            "丹阳市人民医院(15F + 1F急诊大厅 + 120救护车 + 58m天台停机坪航标灯)",
-            "中国丹阳国际眼镜城(6F弧幕 + 1-2F双扶梯光学中庭 + 眼镜广场雕塑)",
+            "丹阳市人民医院(15F + 1F自动感应玻璃门/急诊分诊/24H药房/急救推床 + 120救护车 + 58m停机坪)",
+            "中国丹阳国际眼镜城(6F弧幕 + 1F八角光学中庭展岛/4验光室 + 2F全围护扶梯回廊 + 采光穹顶钢构)",
             "丹阳站高铁综合枢纽(波浪钢屋盖夜景灯 + 过轨天桥直达1/2站台 + 接触网 + 双股道CRH380A)",
             "丹凤公园九曲水榭 & 九曲河水利船闸控制楼",
-            "丹阳金鹰天地商业综合体(96m/80m双塔夜景灯带 + 68m可步行玻璃连廊 + 96m停机坪)",
-            "丹阳市博物馆(青铜铭牌柱廊) & 南朝齐梁三叠云翼独角麒麟/双角天禄石刻广场",
+            "丹阳金鹰天地商业综合体(96m/80m双塔夜景灯带 + 1F叠水雕塑中庭/2F连廊 + 68m云端连廊 + 96m停机坪)",
+            "丹阳市博物馆(竹林七贤砖印壁画展厅/4文物展柜/青铜铭牌柱廊) & 南朝齐梁三叠云翼麒麟/天禄石刻广场",
             "练湖生态湿地观鹭洲 & 九曲木栈桥 + 双层曲阿观鹭阁",
         ],
     }
     OUT_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[SDZGTA V8.6] Built {OUT_GLB.name}: {len(raw)/1024:.1f} KB, {len(meshes)} hero meshes, {total_tris:,} tris, sha256={sha256[:12]}...")
+    print(f"[SDZGTA V8.7] Built {OUT_GLB.name}: {len(raw)/1024:.1f} KB, {len(meshes)} hero meshes, {total_tris:,} tris, sha256={sha256[:12]}...")
 
 
 def main():

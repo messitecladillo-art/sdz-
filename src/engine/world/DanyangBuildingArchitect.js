@@ -587,9 +587,11 @@ export function buildDanyangGranularBuildings(specs, helpers) {
   const shopWallGeos = [];
   const shopFloorGeos = [];
   const shopCounterGeos = [];
+  const shopDecorGeos = [];
   const shopRoofGeos = [];
   const shopSignGeos = [];
   const shopAwningGeos = [];
+  const shopLampSpots = [];
 
   const pushLocalBox = (arr, cx, cy, cz, w, h, d, lx, ly, lz, yaw) => {
     const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
@@ -603,7 +605,38 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     arr.push(g);
   };
 
-  for (const s of WALKIN_SHOP_CANDIDATES) {
+  const pushDecorBox = (cx, cy, cz, w, h, d, lx, ly, lz, yaw, hex) => {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    if (g.attributes.uv) g.deleteAttribute('uv');
+    g.translate(lx, ly, lz);
+    _pos.set(cx, cy, cz);
+    _euler.set(0, yaw, 0);
+    _quat.setFromEuler(_euler);
+    _scale.set(1, 1, 1);
+    _mat4.compose(_pos, _quat, _scale);
+    g.applyMatrix4(_mat4);
+    const cnt = g.attributes.position.count;
+    const cols = new Float32Array(cnt * 3);
+    _color.setHex(hex);
+    for (let i = 0; i < cnt; i++) {
+      cols[i * 3] = _color.r;
+      cols[i * 3 + 1] = _color.g;
+      cols[i * 3 + 2] = _color.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    shopDecorGeos.push(g);
+  };
+
+  const shopArchetypeForSign = (signIdx) => {
+    if (signIdx === 0 || signIdx === 1 || signIdx === 12) return 'optical';
+    if (signIdx === 2 || signIdx === 3 || signIdx === 7 || signIdx === 11 || signIdx === 13) return 'noodle_tea';
+    if (signIdx === 5 || signIdx === 6 || signIdx === 14) return 'pharmacy_market';
+    return 'books_craft';
+  };
+
+  for (let shopIdx = 0; shopIdx < WALKIN_SHOP_CANDIDATES.length; shopIdx++) {
+    const s = WALKIN_SHOP_CANDIDATES[shopIdx];
+    const archetype = shopArchetypeForSign(s.signIdx);
     // Determine facing yaw (+Z local = front doorway outward toward street!)
     // faceDir: 1 => faces +Z (south), -1 => faces -Z (north), 2 => faces +X (east), -2 => faces -X (west)
     const yaw = s.faceDir === 1 ? 0 : s.faceDir === -1 ? Math.PI : s.faceDir === 2 ? Math.PI * 0.5 : -Math.PI * 0.5;
@@ -659,7 +692,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
       addStairRamp(s.x, s.z, 3.55, 6.05, 2.65, y0, -2.65, y2, yaw);
     }
 
-    // 4. 1F Perimeter Walls + Front Piers (4.2m WIDE OPEN DOORWAY in center!) + Header Lintel + Smooth Interior Plaster Liners
+    // 4. V8.7 1F Perimeter Walls + Framed Open Storefront Display Windows (flanking 4.2m central doorway!) + Smooth Interior Plaster Liners
     pushLocalBox(shopWallGeos, s.x, y0, s.z, sw, h1 + h2, 0.45, 0, (h1 + h2) * 0.5, -sd * 0.5 + 0.22, yaw); // Full 2-story back wall
     pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.45, h1 + h2, sd, -sw * 0.5 + 0.22, (h1 + h2) * 0.5, 0, yaw); // Full 2-story left wall
     pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.45, h1 + h2, sd, sw * 0.5 - 0.22, (h1 + h2) * 0.5, 0, yaw);  // Full 2-story right wall
@@ -667,15 +700,26 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     pushLocalBox(shopFloorGeos, s.x, y0, s.z, sw - 0.96, h1 + h2 - 0.24, 0.06, 0, (h1 + h2) * 0.5, -sd * 0.5 + 0.48, yaw);
     pushLocalBox(shopFloorGeos, s.x, y0, s.z, 0.06, h1 + h2 - 0.24, sd - 0.96, -sw * 0.5 + 0.48, (h1 + h2) * 0.5, 0, yaw);
     pushLocalBox(shopFloorGeos, s.x, y0, s.z, 0.06, h1 + h2 - 0.24, sd - 0.96, sw * 0.5 - 0.48, (h1 + h2) * 0.5, 0, yaw);
-    // 1F Front piers flanking 4.2m doorway (lx ∈ [-2.1..+2.1]) + header beam
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.2, h1, 0.45, -4.2, h1 * 0.5, sd * 0.5 - 0.22, yaw);
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.2, h1, 0.45, 4.2, h1 * 0.5, sd * 0.5 - 0.22, yaw);
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.4, 0.65, 0.45, 0, h1 - 0.32, sd * 0.5 - 0.22, yaw);
+    // 1F Front corner pillars, doorway jambs, 0.78m vaultable masonry windowsills & upper transom lintel!
+    // Left & right storefront glass apertures span lx ∈ [-5.20..-2.70] and [+2.70..+5.20], ly ∈ [0.78..3.00]!
+    const frontLz = sd * 0.5 - 0.22;
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 1.10, h1, 0.45, -5.75, h1 * 0.5, frontLz, yaw); // Outer left corner pillar
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 1.10, h1, 0.45, 5.75, h1 * 0.5, frontLz, yaw);  // Outer right corner pillar
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.60, h1, 0.45, -2.40, h1 * 0.5, frontLz, yaw); // Doorway left jamb
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.60, h1, 0.45, 2.40, h1 * 0.5, frontLz, yaw);  // Doorway right jamb
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 2.50, 0.78, 0.45, -3.95, 0.39, frontLz, yaw);   // Left 0.78m windowsill
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 2.50, 0.78, 0.45, 3.95, 0.39, frontLz, yaw);    // Right 0.78m windowsill
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, sw, 0.80, 0.45, 0, 3.40, frontLz, yaw);         // Full-width upper transom lintel (y0+3.00..y0+3.80)
+    // Crisp dark-aluminum window frame mullions outlining both storefront apertures
+    for (const wxLocal of [-3.95, 3.95]) {
+      pushDecorBox(s.x, y0, s.z, 2.54, 0.08, 0.50, wxLocal, 0.80, frontLz, yaw, 0x3b4147);
+      pushDecorBox(s.x, y0, s.z, 2.54, 0.08, 0.50, wxLocal, 2.98, frontLz, yaw, 0x3b4147);
+    }
 
     // 5. 2F Street-Facing Panoramic Archway (6.4m wide!) + Full-Width 12.6m Cantilevered Balcony Waist Balustrade (1.14m = exact probeCoverBrace height!)
-    pushLocalBox(shopWallGeos, s.x, y2, s.z, 3.1, h2, 0.45, -4.75, h2 * 0.5, sd * 0.5 - 0.22, yaw);
-    pushLocalBox(shopWallGeos, s.x, y2, s.z, 3.1, h2, 0.45, 4.75, h2 * 0.5, sd * 0.5 - 0.22, yaw);
-    pushLocalBox(shopWallGeos, s.x, y2, s.z, 6.6, 0.65, 0.45, 0, h2 - 0.32, sd * 0.5 - 0.22, yaw);
+    pushLocalBox(shopWallGeos, s.x, y2, s.z, 3.1, h2, 0.45, -4.75, h2 * 0.5, frontLz, yaw);
+    pushLocalBox(shopWallGeos, s.x, y2, s.z, 3.1, h2, 0.45, 4.75, h2 * 0.5, frontLz, yaw);
+    pushLocalBox(shopWallGeos, s.x, y2, s.z, 6.6, 0.65, 0.45, 0, h2 - 0.32, frontLz, yaw);
     // Full-Width 2F Balcony Balustrade (front + left/right cheeks, 1.14m tall — clean plaster/stone material!)
     pushLocalBox(shopFloorGeos, s.x, y2, s.z, sw, 1.14, 0.24, 0, 0.57, 6.68, yaw);
     pushLocalBox(shopFloorGeos, s.x, y2, s.z, 0.24, 1.14, 1.50, -6.18, 0.57, 6.05, yaw);
@@ -694,14 +738,77 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     rg.applyMatrix4(_mat4);
     shopRoofGeos.push(rg);
 
-    // 7. 1F Interior Furnishings (left-side service counter, wall merchandise shelves, cafe/noodle table & stools — right stair corridor 100% clear!)
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 4.4, 1.06, 0.85, -2.2, 0.53, -3.1, yaw);
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.68, 1.95, 4.4, -5.55, 0.97, -0.4, yaw);
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 1.35, 0.76, 1.35, -2.8, 0.38, 1.2, yaw);
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.42, 0.46, 0.42, -3.8, 0.23, 1.2, yaw);
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.42, 0.46, 0.42, -1.8, 0.23, 1.2, yaw);
-    // 2F Tactical Cover Desk inside 2F room (offset west so central aisle to sniper balcony stays wide open!)
-    pushLocalBox(shopCounterGeos, s.x, y2, s.z, 2.4, 0.88, 0.95, -3.7, 0.44, -1.6, yaw);
+    // 7. V8.7 Regional Danyang Interior Furnishings (4 authentic archetypes; right stair lane lx ∈ [+3.0..+6.1] stays 100% clear!)
+    if (archetype === 'optical') {
+      // 丹阳眼镜视光旗舰店：蓝白光学展柜、4层眼镜架墙柜、后墙背光 E 字视力表、验光椅与综合验光仪、2F 配镜加工台
+      pushDecorBox(s.x, y0, s.z, 4.4, 0.78, 0.88, -2.2, 0.39, -3.1, yaw, 0xeaeef2);
+      pushDecorBox(s.x, y0, s.z, 4.3, 0.28, 0.82, -2.2, 0.92, -3.1, yaw, 0x72b6cf);
+      pushDecorBox(s.x, y0, s.z, 0.68, 2.05, 4.4, -5.55, 1.02, -0.4, yaw, 0xe8edf2);
+      for (let tier = 0; tier < 4; tier++) {
+        pushDecorBox(s.x, y0, s.z, 0.16, 0.08, 4.1, -5.18, 0.42 + tier * 0.42, -0.4, yaw, 0x165a72);
+      }
+      // Illuminated E-Chart optical lightbox on rear plaster wall
+      pushDecorBox(s.x, y0, s.z, 0.88, 1.28, 0.10, -2.2, 2.08, -4.74, yaw, 0xf7fbff);
+      for (let r = 0; r < 4; r++) {
+        pushDecorBox(s.x, y0, s.z, 0.56 - r * 0.08, 0.07, 0.04, -2.2, 2.48 - r * 0.24, -4.67, yaw, 0x1c2530);
+      }
+      // Optometry refraction chair & instrument stand
+      pushDecorBox(s.x, y0, s.z, 0.85, 0.52, 0.85, -2.8, 0.26, 1.2, yaw, 0x26547c);
+      pushDecorBox(s.x, y0, s.z, 0.85, 0.72, 0.18, -2.8, 0.82, 0.82, yaw, 0x26547c);
+      pushDecorBox(s.x, y0, s.z, 0.24, 1.28, 0.24, -1.85, 0.64, 1.2, yaw, 0xcbd3da);
+      pushDecorBox(s.x, y0, s.z, 0.54, 0.34, 0.42, -1.85, 1.38, 1.2, yaw, 0x2d3844);
+      // 2F Lens-edging workshop desk
+      pushDecorBox(s.x, y2, s.z, 2.4, 0.88, 0.95, -3.7, 0.44, -1.6, yaw, 0xdce4ea);
+      pushDecorBox(s.x, y2, s.z, 0.75, 0.42, 0.52, -3.7, 1.09, -1.6, yaw, 0x3b5870);
+    } else if (archetype === 'noodle_tea') {
+      // 丹阳肴肉锅盖面馆 / 封缸老酒坊 / 老东街茶社：不锈钢锅盖面灶台、木牌菜价条、封缸陶瓷酒坛列、一/二楼方桌雅座
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 4.4, 1.06, 0.88, -2.2, 0.53, -3.1, yaw);
+      pushDecorBox(s.x, y0, s.z, 1.45, 0.22, 0.76, -3.2, 1.15, -3.1, yaw, 0xb8c2c8); // Stainless boiler cauldron top
+      pushDecorBox(s.x, y0, s.z, 0.92, 0.14, 0.64, -3.2, 1.30, -3.1, yaw, 0x8a5b32); // Authentic wooden pot-lid (锅盖!)
+      // Hanging wooden menu plaques above stove counter
+      for (let mi = 0; mi < 4; mi++) {
+        pushDecorBox(s.x, y0, s.z, 0.44, 0.86, 0.08, -3.6 + mi * 0.92, 2.48, -4.74, yaw, mi % 2 === 0 ? 0x7d2e22 : 0x5c3a21);
+      }
+      // Left-wall shelf with Danyang terracotta sealed rice-wine jars (封缸酒坛!)
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.68, 1.95, 4.4, -5.55, 0.97, -0.4, yaw);
+      for (let ji = 0; ji < 4; ji++) {
+        pushDecorBox(s.x, y0, s.z, 0.46, 0.54, 0.46, -5.42, 1.38, -2.0 + ji * 1.1, yaw, 0x82442c);
+        pushDecorBox(s.x, y0, s.z, 0.28, 0.14, 0.28, -5.42, 1.70, -2.0 + ji * 1.1, yaw, 0xb82e24);
+      }
+      // 1F Square dining table & 4 stools
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 1.35, 0.76, 1.35, -2.8, 0.38, 1.2, yaw);
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.42, 0.46, 0.42, -3.8, 0.23, 1.2, yaw);
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.42, 0.46, 0.42, -1.8, 0.23, 1.2, yaw);
+      // 2F Street-overlook dining booth table
+      pushLocalBox(shopCounterGeos, s.x, y2, s.z, 2.4, 0.84, 0.95, -3.7, 0.42, -1.6, yaw);
+      pushDecorBox(s.x, y2, s.z, 0.34, 0.26, 0.34, -3.7, 0.97, -1.6, yaw, 0x9b2c23);
+    } else if (archetype === 'pharmacy_market') {
+      // 便民大药房 / 生鲜百货超市：绿白发药柜台、红/绿十字灯箱、双排药柜/货架、2F 仓储货架
+      pushDecorBox(s.x, y0, s.z, 4.4, 1.06, 0.86, -2.2, 0.53, -3.1, yaw, 0xf2f6f4);
+      pushDecorBox(s.x, y0, s.z, 4.44, 0.22, 0.88, -2.2, 0.96, -3.1, yaw, 0x1d7a4c);
+      // Back-wall green pharmacy cross emblem
+      pushDecorBox(s.x, y0, s.z, 0.82, 0.24, 0.08, -2.2, 2.15, -4.74, yaw, 0x1e8a52);
+      pushDecorBox(s.x, y0, s.z, 0.24, 0.82, 0.08, -2.2, 2.15, -4.74, yaw, 0x1e8a52);
+      // Left-wall stocked pharmacy / grocery gondola rack with colorful packages
+      pushDecorBox(s.x, y0, s.z, 0.68, 1.98, 4.4, -5.55, 0.99, -0.4, yaw, 0xe8ecea);
+      for (let ti = 0; ti < 3; ti++) {
+        pushDecorBox(s.x, y0, s.z, 0.36, 0.28, 3.9, -5.32, 0.52 + ti * 0.56, -0.4, yaw, ti === 0 ? 0x2f855a : ti === 1 ? 0xd9822b : 0x2b6cb0);
+      }
+      // Mid-aisle promotional basket table
+      pushDecorBox(s.x, y0, s.z, 1.40, 0.78, 1.15, -2.8, 0.39, 1.2, yaw, 0x2a7a50);
+      // 2F Stockroom rack
+      pushDecorBox(s.x, y2, s.z, 2.4, 0.92, 0.95, -3.7, 0.46, -1.6, yaw, 0x456b58);
+    } else {
+      // 云阳书局 / 中国邮政 / 五金数码 / 齐梁石艺：书架陈列墙、彩色书脊、服务柜台、2F 阅览长桌
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 4.4, 1.06, 0.85, -2.2, 0.53, -3.1, yaw);
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.68, 2.02, 4.4, -5.55, 1.01, -0.4, yaw);
+      for (let bi = 0; bi < 4; bi++) {
+        pushDecorBox(s.x, y0, s.z, 0.28, 0.30, 4.0, -5.28, 0.36 + bi * 0.46, -0.4, yaw, [0x264f73, 0x8b3a2e, 0x2e6446, 0xb88c3b][bi]);
+      }
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 1.45, 0.76, 1.35, -2.8, 0.38, 1.2, yaw);
+      pushDecorBox(s.x, y0, s.z, 0.85, 0.24, 0.62, -2.8, 0.88, 1.2, yaw, s.signIdx === 9 ? 0x17613a : 0x3b4d63);
+      pushLocalBox(shopCounterGeos, s.x, y2, s.z, 2.4, 0.88, 0.95, -3.7, 0.44, -1.6, yaw);
+    }
 
     // 8. Illuminated Chinese Shopfront Signboard mounted cleanly above the 1F awning!
     pushAtlasSignQuad(
@@ -715,21 +822,27 @@ export function buildDanyangGranularBuildings(specs, helpers) {
       s.signIdx
     );
 
-    // 9. Exact Non-Blocking OBB Colliders for 1F & 2F Walls + Full-Width 2F Balcony & Stairwell Guardrails!
+    // 9. Exact Non-Blocking OBB Colliders for 1F & 2F Walls, Open Storefront Windowsills + Full-Width 2F Balcony & Stairwell Guardrails!
     addLocalObb(0, -sd * 0.5 + 0.22, sw, 0.55, y0 - 0.2, yRoof);            // 1F+2F Back wall
     addLocalObb(-sw * 0.5 + 0.22, 0, 0.55, sd, y0 - 0.2, yRoof);            // 1F+2F Left wall
     addLocalObb(sw * 0.5 - 0.22, 0, 0.55, sd, y0 - 0.2, yRoof);             // 1F+2F Right wall
-    addLocalObb(-4.2, sd * 0.5 - 0.22, 4.1, 0.55, y0 - 0.2, y2);            // 1F Front left pier
-    addLocalObb(4.2, sd * 0.5 - 0.22, 4.1, 0.55, y0 - 0.2, y2);             // 1F Front right pier
-    addLocalObb(-4.75, sd * 0.5 - 0.22, 3.0, 0.55, y2, yRoof);              // 2F Front left pier
-    addLocalObb(4.75, sd * 0.5 - 0.22, 3.0, 0.55, y2, yRoof);               // 2F Front right pier
+    // 1F Front corner pillars, doorway jambs & 0.78m vaultable windowsills (aperture [y0+0.78..y0+3.00] is blocked ONLY by shatterable glass proxy!)
+    addLocalObb(-5.75, frontLz, 1.10, 0.52, y0 - 0.2, y2);                  // 1F Outer left corner pillar
+    addLocalObb(5.75, frontLz, 1.10, 0.52, y0 - 0.2, y2);                   // 1F Outer right corner pillar
+    addLocalObb(-2.40, frontLz, 0.60, 0.52, y0 - 0.2, y2);                  // 1F Doorway left jamb
+    addLocalObb(2.40, frontLz, 0.60, 0.52, y0 - 0.2, y2);                   // 1F Doorway right jamb
+    addLocalObb(-3.95, frontLz, 2.50, 0.48, y0 - 0.2, y0 + 0.78, 'window_sill'); // Left vaultable 0.78m windowsill
+    addLocalObb(3.95, frontLz, 2.50, 0.48, y0 - 0.2, y0 + 0.78, 'window_sill');  // Right vaultable 0.78m windowsill
+    addLocalObb(0, frontLz, sw, 0.50, y0 + 3.00, y2);                       // 1F Front transom lintel
+    addLocalObb(-4.75, frontLz, 3.0, 0.55, y2, yRoof);                      // 2F Front left pier
+    addLocalObb(4.75, frontLz, 3.0, 0.55, y2, yRoof);                       // 2F Front right pier
     addLocalObb(0, 6.68, sw, 0.32, y2, y2 + 1.14, 'balcony_rail');          // Full-Width 2F Sniper Balcony front balustrade (1.14m!)
     addLocalObb(-6.18, 6.05, 0.32, 1.50, y2, y2 + 1.14, 'balcony_rail');    // 2F Balcony left cheek
     addLocalObb(6.18, 6.05, 0.32, 1.50, y2, y2 + 1.14, 'balcony_rail');     // 2F Balcony right cheek
     addLocalObb(3.46, 0.05, 0.24, 5.20, y2, y2 + 1.10, 'balcony_rail');     // 2F Stairwell left safety guardrail
     addLocalObb(4.76, 2.62, 2.68, 0.24, y2, y2 + 1.10, 'balcony_rail');     // 2F Stairwell front safety guardrail
-    addLocalObb(-2.2, -3.1, 4.3, 0.80, y0, y0 + 1.06, 'shop_counter');      // 1F Counter cover
-    addLocalObb(-5.55, -0.4, 0.68, 4.3, y0, y0 + 1.95, 'shop_counter');     // 1F Left wall shelf
+    addLocalObb(-2.2, -3.1, 4.3, 0.82, y0, y0 + 1.06, 'shop_counter');      // 1F Counter cover
+    addLocalObb(-5.55, -0.4, 0.68, 4.3, y0, y0 + 1.98, 'shop_counter');     // 1F Left wall shelf
     addLocalObb(-3.7, -1.6, 2.3, 0.90, y2, y2 + 0.88, 'shop_counter');      // 2F Desk cover
 
     const [entryX, entryZ] = toWorldXZ(0, sd * 0.5 + 2.4);
@@ -737,7 +850,17 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     const [stairBottomX, stairBottomZ] = toWorldXZ(4.75, 2.95);
     const [stairTopX, stairTopZ] = toWorldXZ(4.75, -3.75);
     const [balconyX, balconyZ] = toWorldXZ(-0.8, 5.92);
+    const [winLX, winLZ] = toWorldXZ(-3.95, frontLz);
+    const [winRX, winRZ] = toWorldXZ(3.95, frontLz);
+    const [brkX, brkZ] = toWorldXZ(2.45, -sd * 0.5 + 0.60);
+    const [lamp1X, lamp1Z] = toWorldXZ(-1.2, 0.0);
+    const [lamp2X, lamp2Z] = toWorldXZ(-1.2, -0.2);
     const balconyFaceYaw = Math.atan2(-fx, -fz);
+
+    shopLampSpots.push(
+      { shopIdx, x: lamp1X, y: y0 + 3.58, z: lamp1Z, yaw },
+      { shopIdx, x: lamp2X, y: y2 + 3.38, z: lamp2Z, yaw }
+    );
 
     shopOpenZones.push({
       id: `open_${s.id}`,
@@ -751,8 +874,10 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     });
 
     walkInShops.push({
+      shopIdx,
       id: s.id,
       name: s.name,
+      archetype,
       x: s.x,
       z: s.z,
       entryX: +entryX.toFixed(2),
@@ -769,25 +894,79 @@ export function buildDanyangGranularBuildings(specs, helpers) {
       floorY: y0,
       floor2Y: y2,
       yaw,
+      windows: [
+        { side: 'left', x: +winLX.toFixed(2), z: +winLZ.toFixed(2), sillY: +(y0 + 0.78).toFixed(2), paneW: 2.50, paneH: 2.22, yaw },
+        { side: 'right', x: +winRX.toFixed(2), z: +winRZ.toFixed(2), sillY: +(y0 + 0.78).toFixed(2), paneW: 2.50, paneH: 2.22, yaw },
+      ],
+      breaker: { x: +brkX.toFixed(2), y: +(y0 + 1.48).toFixed(2), z: +brkZ.toFixed(2), yaw },
+      lamp1Pos: [+lamp1X.toFixed(2), +(y0 + 3.58).toFixed(2), +lamp1Z.toFixed(2)],
+      lamp2Pos: [+lamp2X.toFixed(2), +(y2 + 3.38).toFixed(2), +lamp2Z.toFixed(2)],
     });
   }
 
   registerDynamicOpenZones(shopOpenZones);
 
+  const shopDecorMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.16 });
   if (shopWallGeos.length) {
     const mW = mergeGeometries(shopWallGeos, false); shopWallGeos.forEach((g) => g.dispose());
     const mF = mergeGeometries(shopFloorGeos, false); shopFloorGeos.forEach((g) => g.dispose());
     const mC = mergeGeometries(shopCounterGeos, false); shopCounterGeos.forEach((g) => g.dispose());
+    const mD = shopDecorGeos.length ? mergeGeometries(shopDecorGeos, false) : null; shopDecorGeos.forEach((g) => g.dispose());
     const mR = mergeGeometries(shopRoofGeos, false); shopRoofGeos.forEach((g) => g.dispose());
     const mS = mergeGeometries(shopSignGeos, false); shopSignGeos.forEach((g) => g.dispose());
     const mA = mergeGeometries(shopAwningGeos, false); shopAwningGeos.forEach((g) => g.dispose());
     if (mW) { const o = new THREE.Mesh(mW, facadeMats[0]); o.receiveShadow = true; shopGroup.add(o); }
     if (mF) { const o = new THREE.Mesh(mF, interiorTileMat); o.receiveShadow = true; shopGroup.add(o); }
     if (mC) { const o = new THREE.Mesh(mC, counterWoodMat); o.receiveShadow = true; shopGroup.add(o); }
+    if (mD) { const o = new THREE.Mesh(mD, shopDecorMat); o.name = 'danyang_shop_regional_decor'; o.receiveShadow = true; shopGroup.add(o); }
     if (mR) { const o = new THREE.Mesh(mR, darkTileRoofMat); o.receiveShadow = true; shopGroup.add(o); }
     if (mS) shopGroup.add(new THREE.Mesh(mS, shopSignMat));
     if (mA) { const o = new THREE.Mesh(mA, awningMat); o.receiveShadow = true; shopGroup.add(o); }
   }
+
+  // V8.7 Per-Shop Switchable Warm Ceiling Lamps (48 panels = 1 InstancedMesh inside shopGroup, cuttable via power breaker!)
+  const shopPowered = new Array(walkInShops.length).fill(true);
+  const shopLampGeo = new THREE.BoxGeometry(2.8, 0.08, 0.58);
+  const shopLampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const shopLampInst = new THREE.InstancedMesh(shopLampGeo, shopLampMat, Math.max(1, shopLampSpots.length));
+  shopLampInst.name = 'danyang_shop_ceiling_lamps';
+  const _cLampOn = new THREE.Color(0xffe4ad);
+  const _cLampOff = new THREE.Color(0x1c2026);
+  let _shopNightFactor = 0.28;
+  const syncShopLamps = () => {
+    const litScale = 0.72 + _shopNightFactor * 0.55;
+    for (let i = 0; i < shopLampSpots.length; i++) {
+      const lp = shopLampSpots[i];
+      if (shopPowered[lp.shopIdx]) {
+        _color.copy(_cLampOn).multiplyScalar(litScale);
+      } else {
+        _color.copy(_cLampOff);
+      }
+      shopLampInst.setColorAt(i, _color);
+    }
+    if (shopLampInst.instanceColor) shopLampInst.instanceColor.needsUpdate = true;
+  };
+  for (let i = 0; i < shopLampSpots.length; i++) {
+    const lp = shopLampSpots[i];
+    _pos.set(lp.x, lp.y, lp.z);
+    _euler.set(0, lp.yaw, 0);
+    _quat.setFromEuler(_euler);
+    _scale.set(1, 1, 1);
+    _mat4.compose(_pos, _quat, _scale);
+    shopLampInst.setMatrixAt(i, _mat4);
+  }
+  shopLampInst.instanceMatrix.needsUpdate = true;
+  shopLampInst.computeBoundingSphere();
+  syncShopLamps();
+  shopGroup.add(shopLampInst);
+
+  const setShopPower = (shopIdx, powered) => {
+    if (shopIdx < 0 || shopIdx >= shopPowered.length) return false;
+    shopPowered[shopIdx] = Boolean(powered);
+    syncShopLamps();
+    return true;
+  };
+
   root.add(shopGroup);
 
   return {
@@ -796,8 +975,12 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     shopGroup,
     walkInShops,
     shopSignMat,
+    shopPowered,
+    setShopPower,
     setNightFactor(nf = 0) {
-      shopSignMat.emissiveIntensity = 0.16 + nf * 1.15;
+      _shopNightFactor = Math.max(0, Math.min(1, Number(nf) || 0));
+      shopSignMat.emissiveIntensity = 0.16 + _shopNightFactor * 1.15;
+      syncShopLamps();
     },
     buildingCount: specs.length + walkInShops.length,
   };

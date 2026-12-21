@@ -182,6 +182,7 @@ const player = {
   ceilingHitCount: 0,
   vehicle: null,
   vehicleSeat: -1,
+  transitRide: null,
   kills: 0,
   killStreak: 0,
   killStreakTimer: 0,
@@ -2219,6 +2220,7 @@ function teleportToStop(stopIdOrIndex) {
     : TACTICAL_STOPS.find((s) => s.id === stopIdOrIndex);
   if (!stop) return false;
   if (player.vehicle) exitVehicle(false);
+  if (player.transitRide) player.transitRide = null;
   closeLootDrawer();
   const wpos = siteToWorld(stop.x, stop.y, stop.z);
   const safe = world.collider.spawn(wpos.x, wpos.z, stop.z);
@@ -2585,6 +2587,7 @@ function triggerThrowGrenade(speedScale = 1.0) {
 function enterVehicle(v, preferredSeat = -1) {
   if (!v) return false;
   if (player.vehicle && player.vehicle !== v) exitVehicle(false);
+  if (player.transitRide) player.transitRide = null;
   const wantSeat = preferredSeat >= 0 ? preferredSeat : (v.seats?.[0] && !String(v.seats[0]).startsWith('bot_') ? -1 : 0);
   const seatIdx = vehicles.enterSeat(v, player.id, wantSeat);
   if (seatIdx < 0) {
@@ -2994,6 +2997,56 @@ function useDanyangElevator(el = null) {
   return { ok: true, id: target.id, dst: target.dst };
 }
 
+function boardPublicTransit(transit = null) {
+  const lt = world.danyangCity?.liveTraffic;
+  const target = transit || lt?.findNearestBoardableTransit?.(player.pos);
+  if (!target) return { ok: false, reason: 'no_transit_nearby' };
+  if (player.vehicle) exitVehicle(false);
+  closeLootDrawer();
+  player.transitRide = {
+    kind: target.kind,
+    busIdx: target.busIdx ?? -1,
+    carOffsetX: target.carOffsetX ?? 0,
+    label: target.label,
+  };
+  player.vel.set(0, 0, 0);
+  player.grounded = true;
+  player.swimming = false;
+  player.inWater = false;
+  player.vaultState = null;
+  audio?.playUiClick?.();
+  showNotice(`已${target.label}（360° 自由观景/持枪警戒 · 按 E 随时安全下车）`, 2800);
+  hudAcc = 1.0;
+  return { ok: true, kind: target.kind, label: target.label };
+}
+
+function exitPublicTransit(autoMsg = null) {
+  if (!player.transitRide) return false;
+  const ride = player.transitRide;
+  const lt = world.danyangCity?.liveTraffic;
+  const pose = lt?.getTransitRidePose?.(ride);
+  player.transitRide = null;
+  if (ride.kind === 'crh380a') {
+    // Disembark cleanly onto Danyang Station Platform 2 (+1.36m) if near station, else nearest dry trackside apron!
+    const nearStation = pose && Math.abs(pose.x - 1076.26) < 125;
+    const dropX = nearStation ? THREE.MathUtils.clamp(pose.x, 960, 1190) : 1076.26;
+    const dropZ = -1425.0;
+    const safe = world.collider.spawn(dropX, dropZ, 1.38);
+    player.pos.copy(safe);
+  } else if (pose) {
+    const rx = Math.cos(pose.yaw), rz = -Math.sin(pose.yaw);
+    const cand = world.collider.spawn(pose.x + rx * 3.8, pose.z + rz * 3.8, -0.45);
+    player.pos.copy(cand);
+  }
+  player.vel.set(0, 0, 0);
+  player.grounded = true;
+  player.vaultState = null;
+  audio?.playUiClick?.();
+  showNotice(autoMsg || '已安全下车，回到丹阳街头！', 2000);
+  hudAcc = 1.0;
+  return true;
+}
+
 function triggerInteract(forceManualDrawer = false) {
   if (activeLootBox) {
     const box = activeLootBox;
@@ -3002,6 +3055,10 @@ function triggerInteract(forceManualDrawer = false) {
     if (count > 0) showNotice(`一键收入 ${count} 件物资 (+₩${gained.toLocaleString()})${gearMsg ? ` · ${gearMsg}` : ''}`, 2200);
     notifyLootOpenedIfEmpty(box);
     closeLootDrawer();
+    return;
+  }
+  if (player.transitRide) {
+    exitPublicTransit();
     return;
   }
   if (player.vehicle) {
@@ -3051,6 +3108,12 @@ function triggerInteract(forceManualDrawer = false) {
   const nearVeh = vehicles.findNearest(player.pos, 8.5);
   if (nearVeh) {
     enterVehicle(nearVeh);
+    return;
+  }
+  // Priority 2.5 (V8.7): Nearby Danyang Municipal Bus (1/2/6/19路) or Dwelling Track-2 CRH380A Express Train!
+  const nearTransit = world.danyangCity?.liveTraffic?.findNearestBoardableTransit?.(player.pos);
+  if (nearTransit) {
+    boardPublicTransit(nearTransit);
     return;
   }
   // Priority 3: PUBG Airdrop Crate
@@ -4020,6 +4083,7 @@ function jumpToV75Key(rawKey, opts = {}) {
   const entry = v75ViewByKey.get(clean) || v75ViewByKey.get('walk73_' + clean);
   if (!entry || !world?.collider) return false;
   if (player.vehicle) exitVehicle(false);
+  if (player.transitRide) player.transitRide = null;
   closeLootDrawer();
 
   const eye = entry.eye;
@@ -5069,6 +5133,32 @@ function updatePlayerLocomotion(dt) {
     return;
   }
 
+  if (player.transitRide) {
+    vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera, (veh) => {
+      audio.playTireScreech(veh.pos.distanceTo(camera.position));
+    }, world.destructibles, handleDestructibleExplosion);
+    vehicles.updateCockpit(dt, null);
+    audio.updateVehicleAudio(dt, null, false);
+    const pose = world.danyangCity?.liveTraffic?.getTransitRidePose?.(player.transitRide);
+    if (!pose || pose.nearTurnaround) {
+      exitPublicTransit('动车组抵达丹阳区段折返界，已安全下车返回丹阳站二站台！');
+      return;
+    }
+    player.pos.set(pose.x, pose.y, pose.z);
+    player.vel.set(0, 0, 0);
+    player.grounded = true;
+    player.inWater = false;
+    player.swimming = false;
+    player.diving = false;
+    player.hitPunchPitch = THREE.MathUtils.lerp(player.hitPunchPitch, 0, Math.min(1, dt * 11));
+    player.hitPunchRoll = THREE.MathUtils.lerp(player.hitPunchRoll, 0, Math.min(1, dt * 11));
+    playerAvatar.root.visible = false;
+    playerAvatar.root.position.copy(player.pos);
+    playerAvatar.root.rotation.y = player.yaw;
+    playerAvatar.updateFirstPersonHidden(dt, { seated: true, voiceLevel: audio.getVoiceAmplitude(dt) });
+    return;
+  }
+
   vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera, (veh) => {
     audio.playTireScreech(veh.pos.distanceTo(camera.position));
   }, world.destructibles, handleDestructibleExplosion);
@@ -5249,6 +5339,17 @@ function updatePlayerLocomotion(dt) {
       } else {
         player.pos.y = nextY;
       }
+    }
+  }
+
+  // V8.7 Moving-Platform Carry: standing on a live cruising 32m Grand Canal cargo barge carries player seamlessly!
+  if (player.grounded && !player.swimming && !player.vehicle && !player.transitRide) {
+    const carry = world.danyangCity?.liveTraffic?.getPlatformCarryAt?.(player.pos);
+    if (carry) {
+      player.pos.x += carry.dx;
+      player.pos.z += carry.dz;
+      player.pos.y = carry.surfaceY;
+      player.yaw += carry.dyaw;
     }
   }
 
@@ -5820,7 +5921,9 @@ function updateHUD(stats) {
   setCachedText('hudArmorTier', `${tierSpec.name} · 头 ${Math.round(player.helmetHp)}`);
   updateBodyPartDoll();
 
-  const stanceStr = player.vehicle
+  const stanceStr = player.transitRide
+    ? (player.transitRide.kind === 'crh380a' ? '搭乘动车' : '搭乘公交')
+    : player.vehicle
     ? `${isLocalDriver() ? '驾驶' : '乘员'}[${player.vehicle.spec.seats?.[player.vehicleSeat]?.label || '座'}] · ${vehicles.countOccupants(player.vehicle)}/${player.vehicle.seats.length}`
     : `${player.downed ? '重伤' : player.vaultState ? (player.vaultState.kind === 'mantle' ? '攀爬' : '翻越') : player.diving ? '潜水' : player.swimming ? '漂浮游泳' : !player.grounded && !player.parachute ? '腾空' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.coverBraced ? (player.crouch ? '蹲架' : '架枪') : player.foliageOverlap > 0.18 ? '灌木潜行' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
   setCachedText('hudStance', stanceStr);
@@ -5983,15 +6086,22 @@ function updateHUD(stats) {
     }
   }
 
-  // Contextual Interact Prompt (V8.5: Throwback -> Dragon King -> High-Rise Elevators -> Concealed Loot -> Vehicle -> Vault!)
-  const nearThrowback = (!player.vehicle && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
-  const nearShrine = (!player.vehicle && !uiPaused) ? world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8) : null;
-  const nearElev = (!player.vehicle && !uiPaused) ? findNearestDanyangElevator(player.pos) : null;
-  const nearLoot = !player.vehicle && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
-  const nearVeh = !player.vehicle ? vehicles.findNearest(player.pos, 7.5) : null;
+  // Contextual Interact Prompt (V8.7: Transit Exit -> Throwback -> Dragon King -> Elevators -> Loot -> Vehicle -> Board Bus/CRH380A -> Vault!)
+  const nearThrowback = (!player.vehicle && !player.transitRide && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
+  const nearShrine = (!player.vehicle && !player.transitRide && !uiPaused) ? world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8) : null;
+  const nearElev = (!player.vehicle && !player.transitRide && !uiPaused) ? findNearestDanyangElevator(player.pos) : null;
+  const nearLoot = !player.vehicle && !player.transitRide && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
+  const nearVeh = !player.vehicle && !player.transitRide ? vehicles.findNearest(player.pos, 7.5) : null;
+  const nearTransit = (!player.vehicle && !player.transitRide && !uiPaused) ? world.danyangCity?.liveTraffic?.findNearestBoardableTransit?.(player.pos) : null;
   const promptEl = $('interactPrompt');
   const adsFade = weapons && weapons.adsBlend > 0.25 ? (1 - THREE.MathUtils.smoothstep(weapons.adsBlend, 0.25, 0.65)) : 1;
-  if (nearThrowback) {
+  if (player.transitRide && !uiPaused) {
+    const rPose = world.danyangCity?.liveTraffic?.getTransitRidePose?.(player.transitRide);
+    const stopTag = rPose?.atStop ? ` · ${rPose.atStop}` : '';
+    setCachedText('interactPrompt', `按 E 下车（${rPose?.label || '丹阳城际交通'}${stopTag}）`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = adsFade.toFixed(2);
+  } else if (nearThrowback) {
     setCachedText('interactPrompt', `按 E 反投活雷：${nearThrowback.grenade.def.name}（${nearThrowback.grenade.fuse.toFixed(1)}s）`);
     promptEl.hidden = false;
     promptEl.style.opacity = '1';
@@ -6010,6 +6120,10 @@ function updateHUD(stats) {
   } else if (nearVeh && !uiPaused) {
     const occ = vehicles.countOccupants(nearVeh);
     setCachedText('interactPrompt', `按 E 登车：${nearVeh.spec.name}（${occ}/${nearVeh.seats.length} 座）`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = adsFade.toFixed(2);
+  } else if (nearTransit && !uiPaused) {
+    setCachedText('interactPrompt', `按 E ${nearTransit.label}`);
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
   } else if (!player.vehicle && !uiPaused && !player.vaultState && player.canVaultAhead) {
@@ -6964,19 +7078,28 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V8.6)
+  // Expose deterministic QA & visual inspection API (SDZGTA V8.7)
   window.__SDZGTA__ = {
-    version: '8.6.0',
+    version: '8.7.0',
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
     useDanyangElevator: () => useDanyangElevator(),
+    boardNearestTransit: () => boardPublicTransit(),
+    exitPublicTransit: () => exitPublicTransit(),
     getDanyangSummary: () => ({
       chunks: world.danyangCity?.chunks?.length || 0,
       activeChunks: world.danyangCity?.getActiveChunkCount?.() || 0,
       activeLod0Chunks: world.danyangCity?.getActiveLod0ChunkCount?.() || 0,
       districtBuildings: world.danyangCity?.buildingCount || 0,
       walkInShops: world.danyangCity?.walkInShops?.length || 0,
+      shopInteractive: {
+        glassTotal: world.destructibles?.shopGlassPanes?.length || 0,
+        glassShattered: world.destructibles?.shopGlassShattered || 0,
+        breakersTotal: world.destructibles?.shopBreakers?.length || 0,
+        breakersTripped: world.destructibles?.shopBreakersTripped || 0,
+      },
       streetStats: world.danyangCity?.streetscape?.stats || null,
       liveTraffic: world.danyangCity?.liveTraffic?.getStats?.() || null,
+      transitRide: player.transitRide ? { kind: player.transitRide.kind, label: player.transitRide.label } : null,
       nightFactor: world.danyangCity?.getNightFactor?.() ?? 0,
       heroesLoaded: Boolean(world.danyangHeroes),
       stopsTotal: TACTICAL_STOPS.length,
@@ -7264,6 +7387,7 @@ async function boot() {
       pendingHighlightSnapshot = false;
       pendingStunSnapshot = false;
       if (player.vehicle) exitVehicle(false);
+      if (player.transitRide) player.transitRide = null;
       player.fastRoping = false;
       player.fastRopeCombatWindow = 0;
       player.fallDamageCount = 0;
@@ -7383,7 +7507,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '8.6.0',
+      version: '8.7.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7542,6 +7666,7 @@ async function boot() {
     teleportStop: (idOrIdx) => teleportToStop(idOrIdx),
     setPose: (sx, sy, sz, yaw = 0, pitch = 0) => {
       if (player.vehicle) exitVehicle(false);
+      if (player.transitRide) player.transitRide = null;
       player.pos.copy(siteToWorld(sx, sy, sz));
       player.yaw = yaw;
       player.pitch = pitch;
@@ -7559,6 +7684,7 @@ async function boot() {
     },
     setWorldPose: (wx, wy, wz, yaw = 0, pitch = 0) => {
       if (player.vehicle) exitVehicle(false);
+      if (player.transitRide) player.transitRide = null;
       player.pos.set(wx, wy, wz);
       player.yaw = yaw;
       player.pitch = pitch;
@@ -7674,7 +7800,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '8.6.0',
+      version: '8.7.0',
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

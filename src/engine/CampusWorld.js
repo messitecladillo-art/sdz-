@@ -712,15 +712,16 @@ export class CampusWorld {
     this.danyangCity = buildDanyangCityStreamer(this.breezeUniform, this.urbanRing.asphaltTex);
     this.scene.add(this.danyangCity.root);
     this.collider.ingestUrbanRing(this.danyangCity);
+    this.collider.setDynamicPlatformSampler?.(this.danyangCity.liveTraffic);
     this.stats.outerBuildings = this.urbanRing.buildingCount + this.danyangCity.buildingCount;
     this.stats.danyangChunks = this.danyangCity.chunks.length;
 
-    // Load V8.6 Living Granular All-12 Danyang Hero Landmarks GLB (with night lights, Qilin/Tianlu winged beasts & arcade eaves)
+    // Load V8.7 Granular All-12 Danyang Hero Landmarks GLB (multi-floor optical atrium, ER pharmacy, museum murals & night lights)
     this.danyangHeroes = null;
     this._heroEntries = [];
     this._nightHeroMats = [];
     try {
-      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.6.0');
+      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.7.0');
       const heroGltf = await this.loader.parseAsync(heroBuf, '');
       const heroRoot = heroGltf.scene;
       heroRoot.name = 'SDZ_DanyangAll12_Heroes';
@@ -766,14 +767,15 @@ export class CampusWorld {
       console.warn('[SDZGTA V8.6] danyang_phase1_heroes.glb load warning:', err);
     }
 
-    // V7.6+V8.6 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m & 京杭大运河 -4.50m) + Destructibles
+    // V7.6+V8.7 Underwater Dragon King Sanctuaries + Destructibles (incl. 48 shatterable shop storefronts & 24 power breakers!)
     this.dragonShrine = new UnderwaterDragonShrine(this.scene);
     this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
+    this.destructibles.registerDanyangShops?.(this.danyangCity);
 
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V8.6 · 省丹中×丹阳活态全城 23.07km² 开放世界演训场就绪！');
+    onProgress(100, 'SDZGTA V8.7 · 省丹中×丹阳精细全城交互商铺、可乘轨交水运与深层室内演训场就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {

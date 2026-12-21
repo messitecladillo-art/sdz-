@@ -688,3 +688,33 @@
   - 省丹中南门 1080p 满画质：**`drawCalls = 408`（`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 78.6 FPS`**（`hipfirePan 86.7 FPS` / `walkAcrossTrees 79.6 FPS` / `pipAdsFiring 71.0 FPS` / `p50 12.5ms` / `p95 17.0ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
   - V8.6 四张 1080p 高清实景图逐张目检通过：`v86_2story_shop_balcony_and_live_traffic.png`（`104 FPS / 329 DC`）、`v86_danyang_night_2130_golden_eagle_lit.png`（`176 FPS / 148 DC`）、`v86_qiliang_qilin_close_and_station_dual_crh.png`（`164 FPS / 271 DC`）与 `v86_canal_cruising_barges_and_night_pagoda.png`（`82 FPS / 532 DC`）。
   - 实机持久化浏览器纯键鼠实测 `http://localhost:3000/?room=sdz-main`：完整验证万善路双层商铺 1F→楼梯→2F 全宽挑台左右端走动 `100% 站立` 零跌落（`final_step_742.png`）、36 号人民医院急诊广场北上台阶→180° 南下急诊车道畅通直达新民中路柏油主道 + 左下 380m 动态全城矢量雷达实时滚动（`final_step_756.png`）、`21:30` 夜间演训与丹阳市博物馆神道石刻广场，全程 **0 控制台/页面/网络报错**。
+
+---
+
+## V8.7 丹阳全城深度颗粒化：24 栋四类地域商铺室内 × 48 面破窗翻越与 24 处配电断电 × 可登乘公交/高铁/巡航货船 × 四大地标深雕中庭（55/55 QA / 南门 407 DC 94.7 FPS / 80.5 PiP FPS）
+
+### 1. 24 栋地域主题商铺室内、48 面可击碎橱窗翻越与 24 处可射击配电箱断电（`DanyangBuildingArchitect.js`, `DestructibleSceneSystem.js`, `CampusCollider.js`, `WeaponSystem.js`, `CampusWorld.js`）
+- 将全部 **`24` 栋双层 CQB 临街商铺**按丹阳地域业态划分为 **4 类主题室内** 并通过顶点色合批为单 `danyang_shop_regional_decor` 网格挂入 `shopGroup`（南门校内自动剔除 `0 DC`）：`optical`（丹阳眼镜视光店：蓝白光学展柜、4 层镜架墙柜、后墙背光 E 字视力表、验光椅与综合验光仪、2F 配镜台）、`noodle_tea`（丹阳肴肉锅盖面/封缸老酒/老东街茶社：灶台+木锅盖、木牌菜单、红泥封缸酒坛、1F/2F 方桌）、`pharmacy_market`（绿白药柜、医疗十字与货架）及 `books_craft`（书架与服务台）；
+- 将 24 栋商铺 1F 盲墙重铸为 **`48` 处 `2.50m × 2.22m` 敞开落地窗洞 + `0.78m` 砖砌可翻越窗台**；在 `DestructibleSceneSystem.registerDanyangShops()` 注册 **`48` 面可击碎橱窗玻璃**（`28 HP`，完整时阻挡通行，枪击/爪刀击碎后播放 `playGlassShatter`、喷射碎玻璃片并即时解除碰撞代理）与 **`24` 处 1F 后墙配电箱**（`35 HP`，含绿/红指示灯 `InstancedMesh`，击爆后切断该店 `shopPowered[shopIdx]` 熄灭 1F/2F 暖光顶灯）；
+- 升级 `CampusCollider.probeVaultOrMantle()` 新增二级深窗台落点探测（`d + 1.04` 最高 `1.82m`，严格保留上路径遮挡、顶棚净高与 `RADIUS + 0.03` 碰撞检验），令玩家击碎橱窗后可沿 `0.48m` 砖砌窗台一键 `Space+W` 破窗翻越直落 1F 室内。
+
+### 2. 街道市政微设施补全 × 公交停靠站 × `[E]` 登乘公交/CRH380A × 巡航运河货船移动平台载人（`DanyangStreetDesigner.js`, `DanyangLiveTraffic.js`, `CampusCollider.js`, `main.js`）
+- 在 `DanyangStreetDesigner.js` 新增 **`44` 座地上红色消防栓**、**`220` 处路缘铸铁雨水篦子与市政井盖** 与一级六车道斑马线中央 **行人过街安全岛**（全入 `furnitureGroup`，南门校内 `0 DC`）；
+- 升级 `DanyangLiveTraffic.js`：**`12` 辆丹阳市政公交**（1/2/6/8/19 路）驶近公交站台时自动刹停 `5.0s` 上下客；新增 `findNearestBoardableTransit()` 与 `getTransitRidePose()`，配合 `main.js` 支持按 `[E]` 登乘停靠公交或丹阳站 2 号站台 **CRH380A 动车组** 随车巡游；
+- 为 **`2` 艘 `32m` 京杭大运河动态巡航货船** 实装 `sampleFloorAt()` 与 `getPlatformCarryAt()` 每帧 `(dx, dy, dz, dyaw)` 移动平台随行携带物理，并在 `CampusCollider.floorAt()` 空单元格判断前接入 `_dynamicPlatformSampler`，确保站在运河水面行进货船甲板上始终干爽接地（`swimming === false`）且随船平滑巡航。
+
+### 3. 四大地标深雕室内 GLB、46 处 1:1 隐秘物资与 5 处烽火撤离区（`scripts/danyang/build_danyang_phase1_glb.py`, `RealisticLootProps.js`, `BotAndHordeDirector.js`, `public/sw.js`）
+- 重铸导出 **`public/assets/danyang_phase1_heroes.glb`（`2.58 MB` / `35` 网格 / `24,864` 三角面，`sha256=d8c8ac84863e...`）**：
+  - **中国丹阳国际眼镜城**：新增中央八角发光光学展亭、4 座带 E 字视力表验光展位、穹顶放射钢肋与完整 U 型 2F 玻璃护栏；
+  - **丹阳市人民医院**：根治 15 层病房主楼盒体从 `base_y` 起始导致 1F 急诊走廊 `z = -165.74` 被截断的历史缺陷（改为从 `base_y + 16.5` 坐落于 4 层裙房之上），实建 `4.8m` 敞开自动玻璃门厅、曲线护士分诊台与电子屏、东侧绿白 **24H 急诊药房**、西侧带隔帘推床的 **急诊抢救位**，中轴 `6.4m` 走廊畅通直达 58m 高速直梯；
+  - **丹阳金鹰天地**：新增阶梯大理石中庭艺术喷泉与 4 座奢尚玻璃展柜；
+  - **丹阳市博物馆**：新增南朝《竹林七贤与荣启期》砖画浮雕墙、4 座文物展柜与中庭/展墙夜光灯带。
+- `RealisticLootProps.js` 新增 6 处室内隐秘 1:1 物资（总计 **`46` 处**）；`BotAndHordeDirector.js` 新增丹阳站南广场与万善公园古码头 2 处烽火绿烟撤离点（总计 **`5` 处**，`> 780m` 自动剔除保持南门 0 DC）；全端与 SW 升级至 `8.7.0` / `sdzgta-v87-final`。
+
+### 4. V8.7 全链路验收结果
+- **资产与体积门禁**：`python scripts/restore_assets.py --verify-only` 全绿（6 个上游 `v7.5` 扇区 `167.14 MB` / `12,299,412` 三角面 100% 无损 + V8.7 地标 GLB `2.58 MB`）；`npm run check:git-size` 扫描 608 文件全部 `< 45 MB`；`C:` 可用 `16.09 GB`。
+- **无头 CLI QA (`npm run test:sim`)**：**55/55 PASS（`6.04s`）**（Check 53–55 完整覆盖 4 类商铺主题、破窗射击→`0.78m` 窗台翻越、配电箱断电、巡航运河货船甲板随行、公交停靠站与公交/动车登乘、人民医院 1F 急诊走廊直通电梯、46 处隐秘物资、5 处绿烟撤离区远距剔除及 44 消火栓/220 井盖）。
+- **RTX 4060 实机 1080p 回归 + V8.7 四视角实景视觉验收 (`docs/qa_v35_perf_report.json` & `scripts/qa_v87_granular_city_visual.mjs`)**：
+  - 省丹中南门 1080p 满画质：**`drawCalls = 407`（`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 94.7 FPS`**（`hipfirePan 110.8 FPS` / `walkAcrossTrees 97.9 FPS` / **`pipAdsFiring 80.5 FPS`** / `p50 12.3ms` / `p95 12.8ms` / **`p99 16.7ms`** / `max 16.8ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
+  - V8.7 四张 1080p 实景图逐张目检通过：`v87_shop_shattered_window_and_optical_interior.png`（`122 FPS / 280 DC`）、`v87_glasses_city_2f_atrium_and_kiosks.png`（`168 FPS / 321 DC`）、`v87_hospital_er_pharmacy_and_bus_stop.png`（`157 FPS / 333 DC`）与 `v87_cruising_barge_deck_ride_grand_canal.png`（`163 FPS / 328 DC`，`swimming: false`）。
+  - 实机持久化浏览器纯键鼠复测 `http://localhost:3000/?room=sdz-main`：验证 `物资箱 46`、`M` 键部署 36 号人民医院急诊广场→步行穿过 `4.8m` 自动玻璃门直入 1F 急诊药房/抢救位抵达直梯门前（`106 FPS / 328 DC`，零空气墙，`站立`）与 38 号国际眼镜城弧幕中庭（`106 FPS / 229 DC`，八角展亭/双扶梯/2F 玻璃护栏清晰无穿模，`final_step_809.png`），全程 **`0` 控制台/页面/网络报错**。

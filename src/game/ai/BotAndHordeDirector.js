@@ -399,11 +399,13 @@ export class BotAndHordeDirector {
         const wPos = resolveSpotWorldPos(spot);
         this.lootBoxes.push(this._buildLootCrate(wPos, spot.label, spot.isVault, spot.propType, spot.underwater));
       }
-      // 3 Green-Smoke Extraction Zones
+      // 5 Green-Smoke Extraction Zones (Campus + Outer Ring + V8.7 Danyang City Landmarks!)
       const exSpecs = [
         { pos: siteToWorld(128.0, 108.0, 11.22), label: '撤离点1 · 成达楼4F东草坪停机坪' },
         { pos: new THREE.Vector3(-10, -0.52, -328), label: '撤离点2 · 北环运河货运站' },
         { pos: new THREE.Vector3(-266, -0.45, 130), label: '撤离点3 · 练湖湿地快艇码头' },
+        { pos: new THREE.Vector3(1076.26, -0.50, -1305.0), label: '撤离点4 · 丹阳站南广场城际接驳区' },
+        { pos: new THREE.Vector3(1796.0, -0.52, 58.0), label: '撤离点5 · 万善公园大运河古码头' },
       ];
       for (const ex of exSpecs) {
         const built = this._buildExtractionBeacon(ex.pos, ex.label);
@@ -1063,7 +1065,9 @@ export class BotAndHordeDirector {
       for (const ez of this.extractionZones) {
         ez.smokeCd -= dt;
         const d = localPlayer.pos.distanceTo(ez.pos);
-        if (hasFrustum && d > 24) {
+        if (d > 780) {
+          ez.group.visible = false;
+        } else if (hasFrustum && d > 24) {
           _botSphere.center.set(ez.pos.x, ez.pos.y + 36, ez.pos.z);
           _botSphere.radius = 40;
           ez.group.visible = _frustum.intersectsSphere(_botSphere);

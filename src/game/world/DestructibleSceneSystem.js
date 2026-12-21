@@ -16,6 +16,11 @@ const _cCharred = new THREE.Color(0x1f1d1b);
 const _cWood = new THREE.Color(0x9b7245);
 const _cBandDrum = new THREE.Color(0xf2c94c);
 const _cBandWood = new THREE.Color(0xd99b26);
+const _cGlassIntact = new THREE.Color(0x9ad4e6);
+const _cGlassShard = new THREE.Color(0xd4eef5);
+const _cBreakerIntact = new THREE.Color(0x5d6a75);
+const _cLedLive = new THREE.Color(0x32e875);
+const _cLedTripped = new THREE.Color(0xff3828);
 
 // 18 Explosive Red Fuel Drums placed across campus parking, gates, freight yard, gym & roads
 const FUEL_DRUM_SPECS = [
@@ -78,13 +83,20 @@ export class DestructibleSceneSystem {
     this.drums = [];
     this.barricades = [];
     this.staticCars = [];
+    this.shopGlassPanes = [];
+    this.shopBreakers = [];
     this.burningWrecks = [];
     this.destroyedCount = 0;
     this.staticCarsDestroyed = 0;
     this.drumsDestroyed = 0;
     this.barricadesDestroyed = 0;
+    this.shopGlassShattered = 0;
+    this.shopBreakersTripped = 0;
     this._drumDirty = true;
     this._barricadeDirty = true;
+    this._shopGlassDirty = false;
+    this._shopBreakerDirty = false;
+    this._danyangArchitect = null;
 
     this.root = new THREE.Group();
     this.root.name = 'SDZ_Destructible_Props';
@@ -252,6 +264,187 @@ export class DestructibleSceneSystem {
     }
   }
 
+  /**
+   * V8.7 丹阳 24 栋沿街双层商铺战术交互件注册：
+   * - 48 块可击碎临街橱窗玻璃（shop_glass, 28 HP -> 碎裂移除碰撞代理，支持破窗射击与 Space+W 翻越 0.78m 窗台！）
+   * - 24 处 1F 墙面电闸箱（shop_breaker, 35 HP -> 击毁爆出电火花并切断该栋商铺 1F/2F 室内顶灯，切入暗战 CQB！）
+   * 全数挂于 danyangCity.architect.shopGroup 下，校内地面层自动剔除（南门 0 额外 DC！）
+   */
+  registerDanyangShops(danyangCity) {
+    const shops = danyangCity?.walkInShops;
+    const shopGroup = danyangCity?.architect?.shopGroup;
+    if (!shops?.length || !shopGroup || this.shopGlassPanes.length > 0) return 0;
+    this._danyangArchitect = danyangCity.architect;
+
+    const glassSpecs = [];
+    const breakerSpecs = [];
+    for (let si = 0; si < shops.length; si++) {
+      const sh = shops[si];
+      const idx = sh.shopIdx ?? si;
+      for (const w of sh.windows || []) {
+        glassSpecs.push({ shopIdx: idx, shopId: sh.id, shopName: sh.name, ...w });
+      }
+      if (sh.breaker) {
+        breakerSpecs.push({ shopIdx: idx, shopId: sh.id, shopName: sh.name, ...sh.breaker });
+      }
+    }
+
+    if (glassSpecs.length) {
+      const paneGeo = new THREE.BoxGeometry(2.50, 2.22, 0.08);
+      const paneMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.12,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.42,
+      });
+      this.shopGlassInst = new THREE.InstancedMesh(paneGeo, paneMat, glassSpecs.length);
+      this.shopGlassInst.name = 'danyang_shop_shatterable_glass';
+      this.shopGlassInst.castShadow = false;
+      this.shopGlassInst.receiveShadow = false;
+      this.shopGlassInst.frustumCulled = false;
+      shopGroup.add(this.shopGlassInst);
+
+      for (let i = 0; i < glassSpecs.length; i++) {
+        const gs = glassSpecs[i];
+        const pos = new THREE.Vector3(gs.x, gs.sillY, gs.z);
+        const proxy = this.collider?.addDynamicProxy?.({
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          yaw: gs.yaw,
+          rx: (gs.paneW || 2.50) * 0.5 - 0.02,
+          rz: 0.16,
+          lo: gs.sillY,
+          hi: gs.sillY + (gs.paneH || 2.22),
+          round: false,
+          kind: 'shop_glass',
+        }) || null;
+
+        const prop = {
+          id: `shop_glass_${gs.shopId}_${gs.side}`,
+          kind: 'shop_glass',
+          label: `${gs.shopName} 临街橱窗`,
+          shopIdx: gs.shopIdx,
+          shopId: gs.shopId,
+          side: gs.side,
+          instIdx: i,
+          pos,
+          yaw: gs.yaw,
+          hx: (gs.paneW || 2.50) * 0.5,
+          hy: (gs.paneH || 2.22) * 0.5,
+          hz: 0.14,
+          cy: (gs.paneH || 2.22) * 0.5,
+          hp: 28,
+          maxHp: 28,
+          explosive: false,
+          blastRadius: 0,
+          blastDmg: 0,
+          destroyed: false,
+          proxy,
+        };
+        this.shopGlassPanes.push(prop);
+        this.props.push(prop);
+      }
+      this._syncShopGlass();
+    }
+
+    if (breakerSpecs.length) {
+      const boxGeo = new THREE.BoxGeometry(0.44, 0.58, 0.18);
+      const ledGeo = new THREE.BoxGeometry(0.10, 0.10, 0.04);
+      const boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.46, metalness: 0.52 });
+      const ledMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+      this.shopBreakerInst = new THREE.InstancedMesh(boxGeo, boxMat, breakerSpecs.length);
+      this.shopBreakerLedInst = new THREE.InstancedMesh(ledGeo, ledMat, breakerSpecs.length);
+      this.shopBreakerInst.name = 'danyang_shop_power_breakers';
+      this.shopBreakerLedInst.name = 'danyang_shop_breaker_leds';
+      this.shopBreakerInst.frustumCulled = false;
+      this.shopBreakerLedInst.frustumCulled = false;
+      shopGroup.add(this.shopBreakerInst, this.shopBreakerLedInst);
+
+      for (let i = 0; i < breakerSpecs.length; i++) {
+        const bs = breakerSpecs[i];
+        const pos = new THREE.Vector3(bs.x, bs.y - 0.29, bs.z);
+        const prop = {
+          id: `shop_breaker_${bs.shopId}`,
+          kind: 'shop_breaker',
+          label: `${bs.shopName} 室内电闸箱`,
+          shopIdx: bs.shopIdx,
+          shopId: bs.shopId,
+          instIdx: i,
+          pos,
+          yaw: bs.yaw,
+          hx: 0.24,
+          hy: 0.31,
+          hz: 0.12,
+          cy: 0.29,
+          hp: 35,
+          maxHp: 35,
+          explosive: false,
+          blastRadius: 0,
+          blastDmg: 0,
+          destroyed: false,
+          proxy: null,
+        };
+        this.shopBreakers.push(prop);
+        this.props.push(prop);
+      }
+      this._syncShopBreakers();
+    }
+
+    return this.shopGlassPanes.length + this.shopBreakers.length;
+  }
+
+  _syncShopGlass() {
+    if (!this.shopGlassInst) return;
+    for (let i = 0; i < this.shopGlassPanes.length; i++) {
+      const g = this.shopGlassPanes[i];
+      _quat.setFromAxisAngle(_up, g.yaw || 0);
+      if (!g.destroyed) {
+        _pos.set(g.pos.x, g.pos.y + g.cy, g.pos.z);
+        _scale.set(1, 1, 1);
+        _m4.compose(_pos, _quat, _scale);
+        this.shopGlassInst.setMatrixAt(i, _m4);
+        this.shopGlassInst.setColorAt(i, _cGlassIntact);
+      } else {
+        // Low jagged sill shard strip so players clearly see the breached opening and vault cleanly through!
+        _pos.set(g.pos.x, g.pos.y + 0.06, g.pos.z);
+        _scale.set(0.96, 0.05, 0.75);
+        _m4.compose(_pos, _quat, _scale);
+        this.shopGlassInst.setMatrixAt(i, _m4);
+        this.shopGlassInst.setColorAt(i, _cGlassShard);
+      }
+    }
+    this.shopGlassInst.instanceMatrix.needsUpdate = true;
+    if (this.shopGlassInst.instanceColor) this.shopGlassInst.instanceColor.needsUpdate = true;
+    this._shopGlassDirty = false;
+  }
+
+  _syncShopBreakers() {
+    if (!this.shopBreakerInst || !this.shopBreakerLedInst) return;
+    for (let i = 0; i < this.shopBreakers.length; i++) {
+      const b = this.shopBreakers[i];
+      const fx = Math.sin(b.yaw || 0);
+      const fz = Math.cos(b.yaw || 0);
+      _quat.setFromAxisAngle(_up, b.yaw || 0);
+      _pos.set(b.pos.x, b.pos.y + b.cy, b.pos.z);
+      _scale.set(1, 1, 1);
+      _m4.compose(_pos, _quat, _scale);
+      this.shopBreakerInst.setMatrixAt(i, _m4);
+      this.shopBreakerInst.setColorAt(i, b.destroyed ? _cCharred : _cBreakerIntact);
+
+      _pos.set(b.pos.x + fx * 0.10, b.pos.y + b.cy + 0.16, b.pos.z + fz * 0.10);
+      _m4.compose(_pos, _quat, _scale);
+      this.shopBreakerLedInst.setMatrixAt(i, _m4);
+      this.shopBreakerLedInst.setColorAt(i, b.destroyed ? _cLedTripped : _cLedLive);
+    }
+    this.shopBreakerInst.instanceMatrix.needsUpdate = true;
+    if (this.shopBreakerInst.instanceColor) this.shopBreakerInst.instanceColor.needsUpdate = true;
+    this.shopBreakerLedInst.instanceMatrix.needsUpdate = true;
+    if (this.shopBreakerLedInst.instanceColor) this.shopBreakerLedInst.instanceColor.needsUpdate = true;
+    this._shopBreakerDirty = false;
+  }
+
   _syncDrums() {
     for (let i = 0; i < this.drums.length; i++) {
       const d = this.drums[i];
@@ -390,10 +583,10 @@ export class DestructibleSceneSystem {
     const nrm = hitNormal || _up;
 
     if (this.vfx) {
-      const matRole = prop.kind === 'barricade' ? 'wood' : 'metal';
-      this.vfx.spawnImpact?.(pt, nrm, matRole, prop.kind === 'fuel_drum' ? 1.15 : 0.92);
-      if (prop.kind === 'fuel_drum' && prop.hp > 0) {
-        this.vfx.spawnFuseSpark?.(pt, 0xff9a2e, 5, 0.85);
+      const matRole = prop.kind === 'shop_glass' ? 'glass' : prop.kind === 'barricade' ? 'wood' : 'metal';
+      this.vfx.spawnImpact?.(pt, nrm, matRole, prop.kind === 'fuel_drum' ? 1.15 : prop.kind === 'shop_glass' ? 1.35 : 0.92);
+      if ((prop.kind === 'fuel_drum' || prop.kind === 'shop_breaker') && prop.hp > 0) {
+        this.vfx.spawnFuseSpark?.(pt, prop.kind === 'shop_breaker' ? 0x56d8ff : 0xff9a2e, 5, 0.85);
       }
     }
 
@@ -426,6 +619,22 @@ export class DestructibleSceneSystem {
           1.35
         );
       }
+    } else if (prop.kind === 'shop_glass') {
+      this.shopGlassShattered++;
+      this._shopGlassDirty = true;
+      for (let k = 0; k < 3; k++) {
+        this.vfx?.spawnImpact?.(
+          new THREE.Vector3(prop.pos.x + (Math.random() - 0.5) * 1.4, prop.pos.y + 0.4 + Math.random() * 1.5, prop.pos.z + (Math.random() - 0.5) * 1.4),
+          nrm,
+          'glass',
+          1.35
+        );
+      }
+    } else if (prop.kind === 'shop_breaker') {
+      this.shopBreakersTripped++;
+      this._shopBreakerDirty = true;
+      this._danyangArchitect?.setShopPower?.(prop.shopIdx, false);
+      this.vfx?.spawnFuseSpark?.(pt, 0x62e8ff, 12, 1.25);
     } else if (prop.kind === 'static_car') {
       this.staticCarsDestroyed++;
       this.nature?.setStaticCarDestroyed?.(prop.carIdx);
@@ -492,6 +701,8 @@ export class DestructibleSceneSystem {
   update(dt) {
     if (this._drumDirty) this._syncDrums();
     if (this._barricadeDirty) this._syncBarricades();
+    if (this._shopGlassDirty) this._syncShopGlass();
+    if (this._shopBreakerDirty) this._syncShopBreakers();
 
     for (let i = this.burningWrecks.length - 1; i >= 0; i--) {
       const w = this.burningWrecks[i];
@@ -532,6 +743,10 @@ export class DestructibleSceneSystem {
       drumsDestroyed: this.drumsDestroyed,
       barricadesTotal: this.barricades.length,
       barricadesDestroyed: this.barricadesDestroyed,
+      shopGlassTotal: this.shopGlassPanes.length,
+      shopGlassShattered: this.shopGlassShattered,
+      shopBreakersTotal: this.shopBreakers.length,
+      shopBreakersTripped: this.shopBreakersTripped,
       destroyedCount: this.destroyedCount,
     };
   }

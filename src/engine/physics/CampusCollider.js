@@ -494,6 +494,12 @@ export class CampusCollider {
     this.v75Unified = false;
     this._lastFloorFlags = 0;
     this._rayStamp = 0;
+    this._dynamicPlatformSampler = null;
+  }
+
+  /** V8.7 注册动态移动甲板高度采样器（如京杭大运河航行货船甲板） */
+  setDynamicPlatformSampler(sampler) {
+    this._dynamicPlatformSampler = sampler || null;
   }
 
   _cellAt(x, z) {
@@ -1230,15 +1236,20 @@ export class CampusCollider {
   }
 
   floorAt(x, z, limit = Infinity, min = -Infinity, hint = undefined, forbidSteepSlope = false) {
+    const dynY = this._dynamicPlatformSampler ? this._dynamicPlatformSampler.sampleFloorAt(x, z, limit, min) : null;
     const bucket = this._cellAt(x, z);
     if (!bucket) {
       this._lastFloorFlags = 0;
-      return null;
+      return dynY;
     }
     let best = -Infinity;
     let bestCost = Infinity;
     let flags = 0;
     const useHint = Number.isFinite(hint);
+    if (dynY !== null) {
+      best = dynY;
+      bestCost = useHint ? Math.max(0, Math.abs(dynY - hint) - 0.25) - 0.001 * dynY : -dynY;
+    }
     const floors = bucket.floor;
     for (let i = 0; i < floors.length; i++) {
       const f = floors[i];
@@ -1593,45 +1604,48 @@ export class CampusCollider {
       if (ceilAtCrest !== null && ceilAtCrest < crestY + CROUCH_HEAD + 0.10) continue;
       if (this.blocked(crestX, crestY + 0.05, crestZ, CROUCH_HEAD, RADIUS * 0.90)) continue;
 
-      // Probe far side for low-obstacle hurdle vault (barrier / railing / desk)
-      const farD = Math.min(1.48, d + 0.66);
-      const farX = pos.x + fx * farD;
-      const farZ = pos.z + fz * farD;
-      const farFloorY = this.floorAt(farX, farZ, crestY + 0.20, pos.y - 0.85);
-      const farProxyY = this.proxyTopAt(farX, farZ, pos.y + 0.35, crestY + 0.20);
-      const farY = Math.max(farFloorY ?? -Infinity, farProxyY ?? -Infinity);
-
-      if (
-        deltaY <= 1.16 &&
-        Number.isFinite(farY) &&
-        farY <= crestY - 0.28 &&
-        !isUpperPathOccluded(crestY, farD + 0.22)
-      ) {
-        const mustCrouchV = !this.canStandUp(farX, farY, farZ);
-        const endHeadV = mustCrouchV ? CROUCH_HEAD : STAND_HEAD;
-        if (!this.blocked(farX, farY + 0.04, farZ, endHeadV, RADIUS + 0.03)) {
-          const endCeil = this.ceilingAt(farX, farZ, farY, STAND_HEAD + 0.25);
-          if (endCeil === null || endCeil >= farY + CROUCH_HEAD + 0.10) {
-            return {
-              kind: 'vault',
-              startX: pos.x,
-              startY: pos.y,
-              startZ: pos.z,
-              standoffX,
-              standoffZ,
-              crestX,
-              crestY,
-              crestZ,
-              handX: crestX - fx * 0.10 - rx * 0.18,
-              handY: crestY + 0.02,
-              handZ: crestZ - fz * 0.10 - rz * 0.18,
-              endX: farX,
-              endY: farY,
-              endZ: farZ,
-              duration: 0.38,
-              mustCrouch: mustCrouchV,
-              surface: this.surfaceRoleAt(crestX, crestZ, crestY),
-            };
+      // Probe far side for low-obstacle hurdle vault (thin barrier / railing / desk OR 0.48m masonry windowsill)
+      if (deltaY <= 1.16) {
+        const farDists = [Math.min(1.48, d + 0.66), Math.min(1.82, d + 1.04)];
+        for (let fi = 0; fi < farDists.length; fi++) {
+          const farD = farDists[fi];
+          const farX = pos.x + fx * farD;
+          const farZ = pos.z + fz * farD;
+          const farFloorY = this.floorAt(farX, farZ, crestY + 0.20, pos.y - 0.85);
+          const farProxyY = this.proxyTopAt(farX, farZ, pos.y + 0.35, crestY + 0.20);
+          const farY = Math.max(farFloorY ?? -Infinity, farProxyY ?? -Infinity);
+          if (
+            Number.isFinite(farY) &&
+            farY <= crestY - 0.28 &&
+            !isUpperPathOccluded(crestY, farD + 0.22)
+          ) {
+            const mustCrouchV = !this.canStandUp(farX, farY, farZ);
+            const endHeadV = mustCrouchV ? CROUCH_HEAD : STAND_HEAD;
+            if (!this.blocked(farX, farY + 0.04, farZ, endHeadV, RADIUS + 0.03)) {
+              const endCeil = this.ceilingAt(farX, farZ, farY, STAND_HEAD + 0.25);
+              if (endCeil === null || endCeil >= farY + CROUCH_HEAD + 0.10) {
+                return {
+                  kind: 'vault',
+                  startX: pos.x,
+                  startY: pos.y,
+                  startZ: pos.z,
+                  standoffX,
+                  standoffZ,
+                  crestX,
+                  crestY,
+                  crestZ,
+                  handX: crestX - fx * 0.10 - rx * 0.18,
+                  handY: crestY + 0.02,
+                  handZ: crestZ - fz * 0.10 - rz * 0.18,
+                  endX: farX,
+                  endY: farY,
+                  endZ: farZ,
+                  duration: farD > 1.35 ? 0.44 : 0.38,
+                  mustCrouch: mustCrouchV,
+                  surface: this.surfaceRoleAt(crestX, crestZ, crestY),
+                };
+              }
+            }
           }
         }
       }

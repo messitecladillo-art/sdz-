@@ -499,6 +499,8 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
   const bollardSpots = [];   // { x, z }
   const ebikeSpots = [];     // { x, z, yaw }
   const binSpots = [];       // { x, z, yaw }
+  const hydrantSpots = [];   // { x, z, yaw }
+  const drainSpots = [];     // { x, z, yaw, isManhole }
   const sidewalkSegments = []; // Track for building frontage alignment
 
   let seed = 85202616;
@@ -637,9 +639,41 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
               ebikeSpots.push({ x: ex, z: ez, yaw: isEW ? 0 : Math.PI * 0.5 });
             }
           }
+          // V8.7 Municipal Fire Hydrants (地上红漆消火栓) along commercial sidewalks
+          if (hydrantSpots.length < 44 && rnd() < 0.42) {
+            const hOff = road.width * 0.5 + 1.15;
+            const hx = isEW ? pt - 22 : road.coord + side * hOff;
+            const hz = isEW ? road.coord + side * hOff : pt - 22;
+            if (!isRiverCut(hx, hz)) {
+              hydrantSpots.push({ x: hx, z: hz, yaw: isEW ? 0 : Math.PI * 0.5 });
+            }
+          }
         }
       }
-      // Also place benches & shared e-bikes along Tier 1 trunk boulevards (Dongfang Blvd & Zhanqian Blvd)
+      // V8.7 Cast-Iron Curbside Storm Drain Grates (雨水篦子) & Centerline Municipal Manhole Covers (井盖) on Tier 1-3 roads
+      if (road.tier <= 3 && len >= 36) {
+        const drainSpacing = road.tier === 1 ? 56 : 68;
+        for (let dtPos = s0 + 20; dtPos <= s1 - 20; dtPos += drainSpacing) {
+          if (drainSpots.length >= 220) break;
+          const gutterOff = road.width * 0.5 - 0.55;
+          const gx1 = isEW ? dtPos : road.coord + gutterOff;
+          const gz1 = isEW ? road.coord + gutterOff : dtPos;
+          const gx2 = isEW ? dtPos : road.coord - gutterOff;
+          const gz2 = isEW ? road.coord - gutterOff : dtPos;
+          if (!isRiverCut(gx1, gz1)) {
+            drainSpots.push({ x: gx1, z: gz1, y: road.y + 0.008, yaw: isEW ? 0 : Math.PI * 0.5, isManhole: false });
+          }
+          if (!isRiverCut(gx2, gz2) && drainSpots.length < 220) {
+            drainSpots.push({ x: gx2, z: gz2, y: road.y + 0.008, yaw: isEW ? 0 : Math.PI * 0.5, isManhole: false });
+          }
+          const mx = isEW ? dtPos + 14 : road.coord + (road.tier === 1 ? 5.2 : 2.6);
+          const mz = isEW ? road.coord + (road.tier === 1 ? 5.2 : 2.6) : dtPos + 14;
+          if (!isRiverCut(mx, mz) && drainSpots.length < 220) {
+            drainSpots.push({ x: mx, z: mz, y: road.y + 0.008, yaw: 0, isManhole: true });
+          }
+        }
+      }
+      // Also place benches, hydrants & shared e-bikes along Tier 1 trunk boulevards (Dongfang Blvd & Zhanqian Blvd)
       if (road.tier === 1 && len >= 60) {
         for (let pt = s0 + 44; pt <= s1 - 44; pt += 92) {
           const side = Math.floor(Math.abs(pt) / 92) % 2 === 0 ? 1 : -1;
@@ -648,6 +682,12 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
           const bz = isEW ? road.coord + side * bOff : pt;
           if (!isRiverCut(bx, bz) && benchSpots.length < 72) {
             benchSpots.push({ x: bx, z: bz, yaw: isEW ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) });
+          }
+          if (!isRiverCut(bx, bz) && hydrantSpots.length < 52) {
+            const hOff = road.width * 0.5 + 1.25;
+            const hx = isEW ? pt + 18 : road.coord - side * hOff;
+            const hz = isEW ? road.coord - side * hOff : pt + 18;
+            hydrantSpots.push({ x: hx, z: hz, yaw: isEW ? 0 : Math.PI * 0.5 });
           }
         }
       }
@@ -720,6 +760,23 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
             x: inter.x + sx * (inter.w * 0.5 + 1.65),
             z: inter.z + sz * (inter.d * 0.5 + 1.65),
           });
+        }
+      }
+      // V8.7 Tier-1 6-Lane Crosswalk Pedestrian Refuge Islands (二次过街安全岛, merged into medianCurbMat = 0 extra DC!)
+      if (inter.w >= 28 || inter.d >= 28) {
+        if (inter.w >= 28) {
+          for (const sz of [-1, 1]) {
+            const rz = inter.z + sz * (inter.d * 0.5 - 2.6);
+            pushSurfBox(medianCurbMat, inter.x, inter.y + 0.08, rz, 2.2, 0.16, 4.4);
+            bollardSpots.push({ x: inter.x, z: rz + sz * 1.6 });
+          }
+        }
+        if (inter.d >= 28) {
+          for (const sx of [-1, 1]) {
+            const rx = inter.x + sx * (inter.w * 0.5 - 2.6);
+            pushSurfBox(medianCurbMat, rx, inter.y + 0.08, inter.z, 4.4, 0.16, 2.2);
+            bollardSpots.push({ x: rx + sx * 1.6, z: inter.z });
+          }
         }
       }
     }
@@ -1123,6 +1180,55 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     furnitureGroup.add(binInst);
   }
 
+  // 12. V8.7 Red Municipal Pillar Fire Hydrants (地上消火栓 = 1 compound InstancedMesh!) & Curbside Cast-Iron Storm Drains / Manholes (1 InstancedMesh!)
+  if (hydrantSpots.length) {
+    const hBase = new THREE.CylinderGeometry(0.13, 0.16, 0.72, 8).toNonIndexed();
+    hBase.translate(0, 0.36, 0);
+    const hCap = new THREE.CylinderGeometry(0.08, 0.14, 0.14, 8).toNonIndexed();
+    hCap.translate(0, 0.78, 0);
+    const hNoz = new THREE.BoxGeometry(0.36, 0.11, 0.11).toNonIndexed();
+    hNoz.translate(0, 0.56, 0);
+    const hydrantGeo = mergeGeometries([hBase, hCap, hNoz], false);
+    hBase.dispose(); hCap.dispose(); hNoz.dispose();
+    const hydrantInst = new THREE.InstancedMesh(
+      hydrantGeo,
+      new THREE.MeshStandardMaterial({ color: 0xb82921, roughness: 0.44, metalness: 0.38 }),
+      hydrantSpots.length
+    );
+    hydrantInst.name = 'danyang_municipal_fire_hydrants';
+    hydrantSpots.forEach((hs, idx) => {
+      _pos.set(hs.x, -0.46, hs.z);
+      _euler.set(0, hs.yaw, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      hydrantInst.setMatrixAt(idx, _mat4);
+    });
+    hydrantInst.instanceMatrix.needsUpdate = true;
+    hydrantInst.computeBoundingSphere();
+    furnitureGroup.add(hydrantInst);
+  }
+  if (drainSpots.length) {
+    const drainGeo = new THREE.BoxGeometry(0.82, 0.024, 0.44);
+    const drainInst = new THREE.InstancedMesh(
+      drainGeo,
+      new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.62, metalness: 0.64 }),
+      drainSpots.length
+    );
+    drainInst.name = 'danyang_storm_drains_and_manholes';
+    drainSpots.forEach((ds, idx) => {
+      _pos.set(ds.x, ds.y, ds.z);
+      _euler.set(0, ds.yaw, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(ds.isManhole ? 0.92 : 1.0, 1.0, ds.isManhole ? 1.72 : 1.0);
+      _mat4.compose(_pos, _quat, _scale);
+      drainInst.setMatrixAt(idx, _mat4);
+    });
+    drainInst.instanceMatrix.needsUpdate = true;
+    drainInst.computeBoundingSphere();
+    furnitureGroup.add(drainInst);
+  }
+
   // Helper exported to DanyangBuildingArchitect so buildings align cleanly with zero road overlap!
   const isNearStreet = (wx, wz, extraPad = 14) => {
     for (let i = 0; i < ROADS.length; i++) {
@@ -1168,6 +1274,8 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
       benches: benchSpots.length,
       bollards: bollardSpots.length,
       ebikeRacks: ebikeSpots.length,
+      fireHydrants: hydrantSpots.length,
+      stormDrains: drainSpots.length,
     },
   };
 }

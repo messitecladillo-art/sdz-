@@ -299,6 +299,13 @@ export const HIDDEN_LOOT_SPOTS = [
   { id: 'hide_city_canal_barge', world: [1848.0, 0.72, 108.0], label: '京杭大运河千吨货船 · 驾驶舱暗格', isVault: false, propType: 'grenade_case' },
   { id: 'hide_city_lianhu_heron', world: [-1480.0, 4.66, -880.0], label: '练湖观鹭阁2F · 湿地观测终端', isVault: false, propType: 'retro_crt' },
   { id: 'hide_city_old_east_shop', world: [586.0, -0.50, 112.0], label: '老东街临河茶社柜台 · 丹阳密卷', isVault: false, propType: 'secret_exam' },
+  // --- V8.7 丹阳精细室内战区 & 双层商铺 6 处新增隐秘 1:1 真实物资藏匿点（全图共 46 处！）---
+  { id: 'hide_v87_shop_optical_2f', world: [1161.5, 3.30, -920.0], label: '丹阳精工眼镜旗舰店2F · 验光暗柜磁芯', isVault: true, propType: 'mandel_core' },
+  { id: 'hide_v87_shop_noodle_2f', world: [742.0, 3.30, -90.0], label: '延陵肴肉面馆2F雅座 · 屏风后金墨密卷', isVault: false, propType: 'secret_exam' },
+  { id: 'hide_v87_glasses_optometry', world: [1209.5, 5.66, -1073.0], label: '国际眼镜城2F验光室 · 精密光学主板', isVault: true, propType: 'retro_crt' },
+  { id: 'hide_v87_hospital_pharmacy', world: [884.2, -0.40, -171.5], label: '人民医院急诊药房 · 冷链纳米急救箱', isVault: false, propType: 'ifak_medkit' },
+  { id: 'hide_v87_museum_mural', world: [2888.9, 0.72, -425.5], label: '丹阳市博物馆 · 竹林七贤壁画暗龛重甲', isVault: true, propType: 'porcelain_armor' },
+  { id: 'hide_v87_station_platform2', world: [1076.26, 1.42, -1425.0], label: '丹阳站二站台 · 城际战术投掷补给箱', isVault: false, propType: 'grenade_case' },
 ];
 
 export function resolveSpotWorldPos(spot) {
