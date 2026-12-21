@@ -192,9 +192,12 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
         }
         bool isSky = rawZ >= 0.9995;
+        vec2 edge = coord - 0.5;
+        float dist2 = dot(edge, edge);
+        bool skipPipPeriphery = (uAdsPip > 0.5) && (dist2 > 0.115);
 
         // 1. AMD FidelityFX CAS (Zero-Loss Sky Skip: direct varying coord preserves D3D11 hardware prefetch!)
-        if (!isSky && uCASStrength > 0.01 && uUnderwater <= 0.005) {
+        if (!isSky && !skipPipPeriphery && uCASStrength > 0.01 && uUnderwater <= 0.005) {
           vec3 nN = texture2D(hdr, coord + vec2(0.0, px.y)).rgb;
           vec3 nS = texture2D(hdr, coord - vec2(0.0, px.y)).rgb;
           vec3 nE = texture2D(hdr, coord + vec2(px.x, 0.0)).rgb;
@@ -287,8 +290,8 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           c += rayCol * (rayAccum * radial * uSunScreenPos.z * 0.34);
         }
 
-        // 4. Selective Physical HDR Bloom (4-tap diagonal bilinear cross >1.10; skips non-sun sky pixels!)
-        if (uBloomStrength > 0.01 && (!isSky || sunDist < 0.24)) {
+        // 4. Selective Physical HDR Bloom (4-tap diagonal bilinear cross >1.10; skips non-sun sky & peripheral PiP margin!)
+        if (!skipPipPeriphery && uBloomStrength > 0.01 && (!isSky || sunDist < 0.24)) {
           vec2 o1 = px * 2.8;
           vec2 o2 = px * 5.2;
           vec3 b0 = texture2D(hdr, coord + vec2(o1.x, o2.y)).rgb;
@@ -315,8 +318,6 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           vec3 graded = c * mix(shadowTint, highTint, smoothstep(0.18, 0.88, luma));
           c = mix(c, graded, uDreamcore * 0.72);
         }
-        vec2 edge = coord - 0.5;
-        float dist2 = dot(edge, edge);
         c *= 1.026 - 0.26 * dist2;
         c = mix(vec3(luma), c, 1.06);
 
@@ -446,17 +447,18 @@ export class AdaptiveQualityGovernor {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
-  tick(frameMs, now) {
-    // V5.8 Single-Spike Immunity: ignore isolated >=62ms screenshot/GC/tab-switch stalls in EMA
-    // and require >=3 consecutive >23ms frames before stepping down shader/LOD quality!
+  tick(frameMs, now, pipActive = false) {
+    // V5.8+V8.6 Single-Spike Immunity: ignore isolated >=62ms screenshot/GC/tab-switch stalls in EMA
+    // and require >=3 consecutive slow frames before stepping down shader/LOD quality!
     if (frameMs > 1 && frameMs < 62) {
       this.emaMs = this.emaMs * 0.92 + frameMs * 0.08;
       this.fps = Math.round(1000 / Math.max(4, this.emaMs));
     }
-    if (frameMs > 23.0 && frameMs < 90) {
+    const slowFrameMs = pipActive ? 27.0 : 23.0;
+    if (frameMs > slowFrameMs && frameMs < 90) {
       this._slowStreak = Math.min(12, (this._slowStreak || 0) + 1);
-    } else if (frameMs > 1 && frameMs < 19.0) {
-      this._slowStreak = Math.max(0, (this._slowStreak || 0) - 1);
+    } else if (frameMs > 1 && frameMs <= slowFrameMs) {
+      this._slowStreak = 0;
     }
     this.frames++;
     if (this.mode !== 'auto' || now - this._lastAdjust < 2500 || this.frames < 60) return;
@@ -466,7 +468,8 @@ export class AdaptiveQualityGovernor {
     const maxDpr = this._autoTargetScale();
     const minDpr = this.isMobile ? 0.88 : 1.0;
 
-    if (this.emaMs > 22.0 && this._slowStreak >= 3) {
+    const emaLimit = pipActive ? 27.5 : 22.0;
+    if (this.emaMs > emaLimit && this._slowStreak >= 3) {
       if (this.postQuality > 0.35 || this.nearTrees > 14 || this.microRange > 42) {
         this.postQuality = Math.max(0.30, +(this.postQuality - 0.25).toFixed(2));
         this.nearTrees = Math.max(14, this.nearTrees - 6);

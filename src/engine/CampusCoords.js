@@ -292,6 +292,17 @@ export const OPEN_INTERIOR_ZONES = [
   { name: '练湖观鹭阁', minX: -1512.0, maxX: -1448.0, minZ: -912.0, maxZ: -848.0, minY: -1.0, maxY: 14.0 },
 ];
 
+export function registerDynamicOpenZones(zones) {
+  if (!Array.isArray(zones)) return;
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (!z || !z.id) continue;
+    const idx = OPEN_INTERIOR_ZONES.findIndex((o) => o.id === z.id);
+    if (idx >= 0) OPEN_INTERIOR_ZONES[idx] = z;
+    else OPEN_INTERIOR_ZONES.push(z);
+  }
+}
+
 export function isInsideOpenZone(wx, wy, wz) {
   for (let i = 0; i < OPEN_INTERIOR_ZONES.length; i++) {
     const z = OPEN_INTERIOR_ZONES[i];
@@ -356,7 +367,7 @@ export const TACTICAL_STOPS = [
 
   // V8.5 丹阳全城二期 (23.07 km²) 6 大颗粒化新地标与街区据点（严格追加在 40..45，保持前40处索引零漂移！）
   { id: 'city_golden_eagle', name: '[丹阳城] 金鹰天地 · 96m 双塔云端连廊与停机坪', x: 3021.08 + ORIGIN_X, y: 722.0 + ORIGIN_Y, z: -0.45, tx: 3021.08 + ORIGIN_X, ty: 776.23 + ORIGIN_Y, indoor: false, outer: true, city: true },
-  { id: 'city_qiliang_museum', name: '[丹阳城] 丹阳市博物馆 · 南朝齐梁麒麟天禄石刻广场', x: 2888.90 + ORIGIN_X, y: -342.0 + ORIGIN_Y, z: -0.45, tx: 2888.90 + ORIGIN_X, ty: -399.20 + ORIGIN_Y, indoor: false, outer: true, city: true },
+  { id: 'city_qiliang_museum', name: '[丹阳城] 丹阳市博物馆 · 南朝齐梁麒麟天禄石刻广场', x: 2888.90 + ORIGIN_X, y: -352.0 + ORIGIN_Y, z: -0.45, tx: 2888.90 + ORIGIN_X, ty: -399.20 + ORIGIN_Y, indoor: false, outer: true, city: true },
   { id: 'city_lianhu_island', name: '[丹阳城] 练湖生态湿地 · 曲阿观鹭洲与九曲木栈桥', x: -1480.0 + ORIGIN_X, y: -856.0 + ORIGIN_Y, z: -0.20, tx: -1480.0 + ORIGIN_X, ty: -880.0 + ORIGIN_Y, indoor: false, outer: true, city: true },
   { id: 'city_dongfang_blvd', name: '[丹阳城] 丹金路—东方路 · 六车道东岸CBD林荫大道', x: 2850.0 + ORIGIN_X, y: 180.0 + ORIGIN_Y, z: -0.45, tx: 2850.0 + ORIGIN_X, ty: 40.0 + ORIGIN_Y, indoor: false, outer: true, city: true },
   { id: 'city_canal_barge', name: '[丹阳城] 京杭大运河 · 苏南千吨级运河货船甲板', x: 1848.0 + ORIGIN_X, y: 108.0 + ORIGIN_Y, z: 0.72, tx: 1812.65 + ORIGIN_X, ty: -66.53 + ORIGIN_Y, indoor: false, outer: true, city: true },

@@ -51,6 +51,10 @@ export class ProceduralAudio {
     this._lastWaterStrokeAt = 0;
     this._lastRicochetAt = 0;
     this._lastWhizAt = 0;
+    this._lastCanalHornAt = 0;
+    this._lastCanalLapAt = 0;
+    this._prevTrainAtStation = false;
+    this.danyangAmbienceChimes = 0;
 
     // V3.2 Xiaoyizi VoiceBank + Real-Time WebAudio Analyser Lip-Sync + 4-Domain Vehicle Engine Audio
     this.voiceManifest = null;
@@ -1723,6 +1727,81 @@ export class ProceduralAudio {
     o2.start(t);
     o1.stop(t + 0.26);
     o2.stop(t + 0.22);
+  }
+
+  /**
+   * V8.6 丹阳全城零外链程序化声景（运河水波/远距货船低沉汽笛 + 丹阳站二股道动车进站三音提示）
+   */
+  updateDanyangAmbience(dt, playerPos, trainAtStation = false) {
+    if (!playerPos) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const nearStation = Math.hypot(playerPos.x - 1076.26, playerPos.z - -1375.04) < 165;
+    if (trainAtStation && !this._prevTrainAtStation && nearStation) {
+      this.danyangAmbienceChimes++;
+      if (!this.muted && this.ctx && this.ctx.state === 'running') {
+        const t = this.ctx.currentTime;
+        const notes = [783.99, 987.77, 1174.66]; // Classic 3-note Chinese HSR arrival chime (G5 -> B5 -> D6)
+        notes.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t + idx * 0.22);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t + idx * 0.22);
+          g.gain.exponentialRampToValueAtTime(0.055, t + idx * 0.22 + 0.025);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.22 + 0.42);
+          osc.connect(g);
+          this._route(g, 0.35);
+          osc.start(t + idx * 0.22);
+          osc.stop(t + idx * 0.22 + 0.45);
+        });
+      }
+    }
+    this._prevTrainAtStation = Boolean(trainAtStation);
+
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (Math.abs(playerPos.x) < 220 && Math.abs(playerPos.z) < 250) return;
+
+    const nearCanal = playerPos.x > 1520 && playerPos.x < 2140 && playerPos.z > -880 && playerPos.z < 760;
+    const nearLianLake = playerPos.x < -380 && playerPos.z > -1580 && playerPos.z < 360;
+    if ((nearCanal || nearLianLake) && this.noiseBuf && now - this._lastCanalLapAt > 4800) {
+      this._lastCanalLapAt = now;
+      const t = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(340, t);
+      bp.Q.value = 1.6;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.026, t + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
+      src.connect(bp).connect(g);
+      this._route(g, 0.28);
+      src.start(t);
+      src.stop(t + 0.58);
+    }
+
+    if (nearCanal && now - this._lastCanalHornAt > 22000) {
+      this._lastCanalHornAt = now;
+      const t = this.ctx.currentTime;
+      for (const freq of [142, 178]) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(420, t);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.032, t + 0.22);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.35);
+        osc.connect(lp).connect(g);
+        this._route(g, 0.45);
+        osc.start(t);
+        osc.stop(t + 1.40);
+      }
+    }
   }
 
   getAcousticDiagnostics() {

@@ -10,6 +10,7 @@ import {
 } from '../CampusCoords.js';
 import { buildDanyangStreetscape } from './DanyangStreetDesigner.js';
 import { buildDanyangGranularBuildings, createOrganicTreeGeos } from './DanyangBuildingArchitect.js';
+import { buildDanyangLiveTraffic } from './DanyangLiveTraffic.js';
 
 const _streamFrustum = new THREE.Frustum();
 const _streamProj = new THREE.Matrix4();
@@ -142,15 +143,15 @@ function makeEmbankmentRibbonGeo(pts, halfWidth, wallThick, yBot, yTop) {
 }
 
 /**
- * SDZGTA V8.5 — 丹阳全城 23.07 km² 全颗粒化建筑、四级市政街道与 256m×256m 二级 LOD 流式城市引擎
+ * SDZGTA V8.6 — 丹阳全城 23.07 km² 活态精细建筑、四级市政街道与 256m×256m 二级 LOD 流式城市引擎
  * - 完整覆盖六大片区与四大通航水系（京杭大运河 58m / 九曲河 34m / 简渎河 22m / 香草河 26m）+ 练湖 0.8km² 与观鹭洲
- * - 集成 DanyangStreetDesigner（四级零重叠路网 + 四向斑马线路口 + 花岗岩盲道人行道 + 28 块丹阳蓝底路名牌 + 红绿灯 + 10 公交站 + 双臂路灯）
- * - 集成 DanyangBuildingArchitect（5 套多部件地域建筑语法 + 18 处可步入沿街骑楼商铺 + LOD0 520m 精细立面/招牌/阳台/空调外机）
- * - 多簇有机分层树冠（香樟/垂柳/法桐）全面取代圆球棒棒糖树，校内南门自动剔除远距细件稳守 <= 450 DC！
+ * - 集成 DanyangStreetDesigner（四级零重叠路网 + 24s 红绿灯联动 + 长椅/石球/共享电单车/分类垃圾桶 + 28 块丹阳蓝底路名牌）
+ * - 集成 DanyangBuildingArchitect（5 套地域建筑语法 + 苏南小区院落 + 24 处真双层可登楼临街商铺 + 2F 狙击挑台）
+ * - 集成 DanyangLiveTraffic（36 辆遵守红绿灯的丹阳实景车流 + 2 艘巡航运河货船 + 丹阳站 2 号线进出站动车组）
  */
 export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
   const root = new THREE.Group();
-  root.name = 'SDZ_DanyangCity_V85_GranularStreamer';
+  root.name = 'SDZ_DanyangCity_V86_GranularStreamer';
 
   const collidableBoxes = [];
   const floorRects = [];
@@ -168,6 +169,17 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
       y,
       role,
     });
+  };
+  const addStairRamp = (cx, cz, lx0, lx1, lz0, y0, lz1, y1, yaw = 0) => {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const pt = (lx, ly, lz) => [cx + lx * rx + lz * fx, ly, cz + lx * rz + lz * fz];
+    const a = pt(lx0, y0, lz0);
+    const b = pt(lx1, y0, lz0);
+    const c = pt(lx1, y1, lz1);
+    const d = pt(lx0, y1, lz1);
+    slopedTris.push({ v: [...a, ...b, ...c], isStair: true, role: 'wood' });
+    slopedTris.push({ v: [...a, ...c, ...d], isStair: true, role: 'wood' });
   };
 
   // 1. Canal- & Lake-Excavated Danyang Urban Ground Grid (y = -0.78m, 64m -> 16m riverbank tiles!)
@@ -268,6 +280,12 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
     }
   }
 
+  // V8.6 Paved Hospital Emergency Approach Driveway & Plaza Perimeter Apron (y = -0.50m — smooth 2-step grade from -0.78m/-0.60m -> -0.50m -> -0.26m Hospital Plaza!)
+  pushGroundQuad(878.0, -103.0, 22.0, 52.0, -0.50);
+  addFloor(878.0, -103.0, 22.0, 52.0, -0.50, 'asphalt');
+  pushGroundQuad(878.0, -141.42, 79.0, 33.0, -0.50);
+  addFloor(878.0, -141.42, 79.0, 33.0, -0.50, 'stone');
+
   const outerSurfaceGroup = new THREE.Group();
   outerSurfaceGroup.name = 'danyang_outer_surfaces';
   root.add(outerSurfaceGroup);
@@ -316,16 +334,18 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
   for (const b of streetscape.collidableBoxes) collidableBoxes.push(b);
   for (const f of streetscape.floorRects) floorRects.push(f);
 
-  // 3. Animated Navigable 4-Waterway Surface & Dark Riverbeds (16:40 Jiangnan Jade-Olive Reflection = 2 DC!)
+  // 3. Animated Navigable 4-Waterway Surface & Dark Riverbeds (16:40 Jiangnan Jade-Olive -> 21:30 Midnight Indigo = 2 DC!)
+  const canalNightUniform = { value: 0.28 };
   const canalWaterMat = new THREE.MeshStandardMaterial({
     color: 0x2a4540,
     roughness: 0.16,
     metalness: 0.28,
     side: THREE.DoubleSide,
   });
-  canalWaterMat.customProgramCacheKey = () => 'sdzgta-danyang-canal-v2';
+  canalWaterMat.customProgramCacheKey = () => 'sdzgta-danyang-canal-v3';
   canalWaterMat.onBeforeCompile = (shader) => {
     shader.uniforms.uCanalTime = clockUniform;
+    shader.uniforms.uCanalNight = canalNightUniform;
     shader.vertexShader = 'varying vec3 vCanalPos;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       '#include <project_vertex>\nvCanalPos=(modelMatrix*vec4(transformed,1.)).xyz;'
@@ -333,6 +353,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
     shader.fragmentShader = `
       varying vec3 vCanalPos;
       uniform float uCanalTime;
+      uniform float uCanalNight;
     ` + shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `float w1 = sin(vCanalPos.x * 0.28 + uCanalTime * 1.35 + cos(vCanalPos.z * 0.22)) * 0.5;
@@ -341,13 +362,14 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
        float wave = (w1 + w2 + w3) * 0.45;
        vec3 viewD = normalize(cameraPosition - vCanalPos);
        float fr = pow(1.0 - clamp(abs(viewD.y), 0.0, 1.0), 2.6);
-       if (!gl_FrontFacing) {
+       if (cameraPosition.y < vCanalPos.y - 0.02) {
          float snell = smoothstep(0.16, 0.86, abs(viewD.y));
-         outgoingLight = mix(vec3(0.05, 0.20, 0.19), vec3(0.42, 0.66, 0.60), snell);
+         outgoingLight = mix(vec3(0.05, 0.20, 0.19), vec3(0.42, 0.66, 0.60), snell) * mix(1.0, 0.25, uCanalNight);
        } else {
-         vec3 skyCol = vec3(0.74, 0.66, 0.54);
-         vec3 deepJade = vec3(0.14, 0.25, 0.23);
-         outgoingLight = mix(deepJade * (0.86 + wave * 0.18), skyCol, 0.22 + fr * 0.58) + vec3(0.08, 0.07, 0.04) * max(0.0, wave);
+         vec3 skyCol = mix(vec3(0.74, 0.66, 0.54), vec3(0.05, 0.09, 0.17), uCanalNight);
+         vec3 deepJade = mix(vec3(0.14, 0.25, 0.23), vec3(0.02, 0.05, 0.08), uCanalNight);
+         vec3 specCol = mix(vec3(0.08, 0.07, 0.04), vec3(0.11, 0.08, 0.03), uCanalNight);
+         outgoingLight = mix(deepJade * (0.86 + wave * 0.18), skyCol, 0.22 + fr * 0.58) + specCol * max(0.0, wave);
        }
        #include <opaque_fragment>`
     );
@@ -460,12 +482,13 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
     [LIAN_HERON_ISLAND.cx, LIAN_HERON_ISLAND.cz, 115], // 练湖观鹭洲
   ];
 
-  // Quick exclusion near walk-in shop placements & bus shelters
+  // Quick exclusion near all 24 two-story walk-in shop placements & bus shelters
   const shopAnchors = [
     [642, -43], [742, -90], [985, -43], [1320, -90], [1560, -43], [2140, -43],
     [401.5, -220], [354.5, -520], [401.5, 320], [1161.5, -920], [1118.5, -1160],
     [1161.5, -520], [920, -998.5], [860, -1290], [586, 112], [2823.5, 460],
     [2876.5, -180], [1988.5, 140],
+    [1682, 36], [354.5, -310], [960, -1290], [2640, 718], [2580, -298], [-1222, -520],
   ];
 
   const isClearForDistrictBlock = (wx, wz) => {
@@ -551,8 +574,17 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
     }
   }
 
-  const architect = buildDanyangGranularBuildings(bldgSpecs, { addBox, addFloor, isClear: isClearForDistrictBlock });
+  const architect = buildDanyangGranularBuildings(bldgSpecs, {
+    addBox,
+    addFloor,
+    addStairRamp,
+    isClear: isClearForDistrictBlock,
+  });
   root.add(architect.root);
+
+  // 5b. V8.6 Living Dynamic Danyang Traffic (36 Municipal Cars/Taxis/Buses + 2 Cruising Canal Barges + Track-2 CRH380A!)
+  const liveTraffic = buildDanyangLiveTraffic(streetscape);
+  root.add(liveTraffic.root);
 
   // 6. Multi-Lobe Organic Botanical Boulevard & Park Trees (Zero Plastic Sphere Lollipops! = 2 InstancedMeshes!)
   const treeSpots = [];
@@ -629,20 +661,36 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
 
   let activeChunkCount = architect.chunks.length;
   let activeLod0ChunkCount = 0;
+  let currentNightFactor = 0.28;
+  const setNightFactor = (nf = 0) => {
+    const clamped = Math.max(0, Math.min(1, Number(nf) || 0));
+    currentNightFactor = clamped;
+    canalNightUniform.value = clamped;
+    streetscape.setNightFactor?.(clamped);
+    architect.setNightFactor?.(clamped);
+  };
+  setNightFactor(0.28);
 
   return {
     root,
     chunks: architect.chunks,
     streetscape,
+    architect,
+    liveTraffic,
     walkInShops: architect.walkInShops,
     collidableBoxes,
     floorRects,
     slopedTris,
     buildingCount: architect.buildingCount,
+    setNightFactor,
+    getNightFactor: () => currentNightFactor,
     getActiveChunkCount: () => activeChunkCount,
     getActiveLod0ChunkCount: () => activeLod0ChunkCount,
-    update(cam) {
+    update(cam, timeSec = 0, dt = 0.016, nightFactor = 0.28, playerPos = null) {
       if (!cam) return;
+      if (Math.abs(nightFactor - currentNightFactor) > 0.005) {
+        setNightFactor(nightFactor);
+      }
       const alt = cam.position.y;
       if (alt > 1600) {
         root.visible = false;
@@ -656,8 +704,8 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
       _streamFrustum.setFromProjectionMatrix(_streamProj);
 
       // Strict campus isolation budget: inside 省丹中 campus (ground/corridors < 28m), outer streetscape (>248m behind walls),
-      // street furniture, corner shops & LOD0 building detail are hidden; at ground level (< 18m), sub-horizon outer ground/water
-      // and >672m distant chunks occluded by 5-story teaching buildings + FullMapUrbanRing are also culled (<= 445 DC & 80+ FPS)!
+      // street furniture, corner shops, live traffic & LOD0 building detail are hidden; at ground level (< 18m), sub-horizon
+      // outer city is fully culled so South Gate stays strictly <= 450 DC & 80+ FPS!
       const insideCampus = Math.abs(cam.position.x) < 215 && Math.abs(cam.position.z) < 245 && alt < 28;
       const groundCampus = insideCampus && alt < 18;
       if (groundCampus) {
@@ -671,6 +719,13 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
       streetscape.root.visible = !insideCampus;
       streetscape.furnitureGroup.visible = !insideCampus;
       architect.shopGroup.visible = !insideCampus;
+      liveTraffic.root.visible = !insideCampus && alt < 1350;
+      if (!insideCampus) {
+        streetscape.updateSignals?.(timeSec);
+        if (liveTraffic.root.visible) {
+          liveTraffic.update(dt, timeSec, playerPos, currentNightFactor);
+        }
+      }
 
       const maxRange = alt > 45 ? 3400 : insideCampus ? 820 : 1650;
       const lod0Range = insideCampus ? 0 : 520;

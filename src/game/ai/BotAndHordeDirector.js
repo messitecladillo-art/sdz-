@@ -11,6 +11,8 @@ const _frustum = new THREE.Frustum();
 const _projScreenMat = new THREE.Matrix4();
 const _botSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
 const _losHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, role: 'stone' };
+const _occDir = new THREE.Vector3();
+const _occOrig = new THREE.Vector3();
 const _lootM4 = new THREE.Matrix4();
 const _lootPos = new THREE.Vector3();
 const _lootQuat = new THREE.Quaternion();
@@ -1896,13 +1898,37 @@ export class BotAndHordeDirector {
         _botSphere.radius = b.role === 'juggernaut' ? 2.6 : 2.05;
         inView = _frustum.intersectsSphere(_botSphere);
       }
-      const botVisible = inRange && (distSq < 20.25 || inView);
       let inScopeCone = false;
       if (isScopedAds && localPlayer && distSq > 38 * 38 && distSq < 115 * 115) {
         const dBot = Math.sqrt(distSq);
         const dotAim = ((b.pos.x - localPlayer.pos.x) * aimFx + (b.pos.z - localPlayer.pos.z) * aimFz) / Math.max(0.01, dBot);
         inScopeCone = dotAim > 0.955;
       }
+      if (camera && this.collider && inRange && inView && distSq > 16 * 16 && distSq <= 42 * 42 && !inScopeCone && b.role !== 'juggernaut') {
+        if (b._wallOcc === undefined || ((this._animFrame + i) % 6) === 0) {
+          _occOrig.copy(camera.position);
+          _occDir.set(b.pos.x - _occOrig.x, (b.pos.y + 1.58) - _occOrig.y, b.pos.z - _occOrig.z);
+          const headDist = _occDir.length();
+          let headBlocked = false;
+          if (headDist > 2.0) {
+            _occDir.multiplyScalar(1 / headDist);
+            headBlocked = Boolean(this.collider.raycastWorld(_occOrig, _occDir, headDist - 0.85, _losHit));
+          }
+          let chestBlocked = false;
+          if (headBlocked) {
+            _occDir.set(b.pos.x - _occOrig.x, (b.pos.y + 1.02) - _occOrig.y, b.pos.z - _occOrig.z);
+            const chestDist = _occDir.length();
+            if (chestDist > 2.0) {
+              _occDir.multiplyScalar(1 / chestDist);
+              chestBlocked = Boolean(this.collider.raycastWorld(_occOrig, _occDir, chestDist - 0.85, _losHit));
+            }
+          }
+          b._wallOcc = headBlocked && chestBlocked;
+        }
+      } else if (distSq <= 16 * 16 || inScopeCone) {
+        b._wallOcc = false;
+      }
+      const botVisible = inRange && (distSq < 20.25 || inView) && !b._wallOcc;
       const wantFullBotRig = b.role === 'juggernaut' || (fullRigBotCount < 6 && (distSq <= 38 * 38 || inScopeCone));
       const useFarBotProxy = botVisible && !wantFullBotRig && farBotInstCount < MAX_FAR_BOT_INST;
       if (useFarBotProxy) {

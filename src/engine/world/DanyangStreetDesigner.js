@@ -329,7 +329,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     // Tier 3 — 18-20m Secondary Commercial & Cultural Avenues
     { id: 'dangui_chezhan', name: '丹桂路—车站路', signIdx: 4, axis: 'ns', coord: 1140, start: -1315, end: 940, width: 20, tier: 3, y: -0.60 },
     { id: 'optical_ave', name: '眼镜城大道', signIdx: 6, axis: 'ew', coord: -1020, start: 378, end: 1560, width: 20, tier: 3, y: -0.62 },
-    { id: 'qiliang_rd', name: '齐梁文化大道', signIdx: 10, axis: 'ew', coord: -399.2, start: 1965, end: 3120, width: 20, tier: 3, y: -0.60 },
+    { id: 'qiliang_rd', name: '齐梁文化大道', signIdx: 10, axis: 'ew', coord: -322.0, start: 1965, end: 3120, width: 20, tier: 3, y: -0.60 },
     { id: 'wanshan_rd', name: '万善路', signIdx: 7, axis: 'ns', coord: 1662, start: -66.53, end: 214, width: 18, tier: 3, y: -0.60 },
     { id: 'lianhu_w', name: '练湖大道西线', signIdx: 12, axis: 'ns', coord: -1245, start: -1615, end: 360, width: 18, tier: 3, y: -0.62 },
     { id: 'lianhu_n', name: '练湖环湖北路', signIdx: 12, axis: 'ew', coord: -1615, start: -2260, end: -240, width: 18, tier: 3, y: -0.62 },
@@ -490,11 +490,15 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     return segs;
   };
 
-  // Streetlamp, guardrail, parked car, cabinet & trash-bin placement collectors
+  // Streetlamp, guardrail, parked car, cabinet, bench, bollard, e-bike & trash-bin collectors
   const lampSpots = [];      // { x, z, yaw, doubleArm }
   const guardrailSpots = []; // { x, z, len, yaw }
   const parkedCarSpots = []; // { x, z, yaw, tint }
   const cabinetSpots = [];   // { x, z, yaw }
+  const benchSpots = [];     // { x, z, yaw }
+  const bollardSpots = [];   // { x, z }
+  const ebikeSpots = [];     // { x, z, yaw }
+  const binSpots = [];       // { x, z, yaw }
   const sidewalkSegments = []; // Track for building frontage alignment
 
   let seed = 85202616;
@@ -601,6 +605,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
           const curbZ = isEW ? road.coord + side * (road.width * 0.5 - 1.35) : pt;
           if (Math.abs(curbX) < 320 && Math.abs(curbZ) < 320) continue;
           if (isRiverCut(curbX, curbZ)) continue;
+          if (Math.abs(curbX - 878.0) < 16.0 && Math.abs(curbZ - -72.0) < 20.0) continue; // Keep Hospital Emergency Driveway mouth 100% clear!
           if (parkedCarSpots.length < 78 && rnd() < 0.65) {
             const yaw = isEW ? (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (side > 0 ? 0 : Math.PI);
             parkedCarSpots.push({ x: curbX, z: curbZ, yaw, tint: carPalette[Math.floor(rnd() * carPalette.length)] });
@@ -613,6 +618,36 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
               cabinetSpots.push({ x: cabX, z: cabZ, yaw: isEW ? 0 : Math.PI * 0.5 });
               addBox(cabX, cabZ, 1.15, 0.72, road.y, road.y + 1.48, 'street_prop');
             }
+          }
+          // V8.6 Sidewalk tree-pit wooden benches along Tier 1-3 avenues
+          if (benchSpots.length < 56 && rnd() < 0.52) {
+            const bOff = road.width * 0.5 + 2.45;
+            const bx = isEW ? pt - 14 : road.coord + side * bOff;
+            const bz = isEW ? road.coord + side * bOff : pt - 14;
+            if (!isRiverCut(bx, bz)) {
+              benchSpots.push({ x: bx, z: bz, yaw: isEW ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) });
+            }
+          }
+          // V8.6 Shared e-bike / scooter sidewalk bays along commercial corridors
+          if (ebikeSpots.length < 28 && rnd() < 0.28) {
+            const eOff = road.width * 0.5 + 1.85;
+            const ex = isEW ? pt + 22 : road.coord - side * eOff;
+            const ez = isEW ? road.coord - side * eOff : pt + 22;
+            if (!isRiverCut(ex, ez)) {
+              ebikeSpots.push({ x: ex, z: ez, yaw: isEW ? 0 : Math.PI * 0.5 });
+            }
+          }
+        }
+      }
+      // Also place benches & shared e-bikes along Tier 1 trunk boulevards (Dongfang Blvd & Zhanqian Blvd)
+      if (road.tier === 1 && len >= 60) {
+        for (let pt = s0 + 44; pt <= s1 - 44; pt += 92) {
+          const side = Math.floor(Math.abs(pt) / 92) % 2 === 0 ? 1 : -1;
+          const bOff = road.width * 0.5 + 2.75;
+          const bx = isEW ? pt : road.coord + side * bOff;
+          const bz = isEW ? road.coord + side * bOff : pt;
+          if (!isRiverCut(bx, bz) && benchSpots.length < 72) {
+            benchSpots.push({ x: bx, z: bz, yaw: isEW ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) });
           }
         }
       }
@@ -662,20 +697,31 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     addFloor(inter.x, inter.z, inter.w + 0.6, inter.d + 0.6, inter.y, 'stone');
 
     if (inter.major) {
-      // Twin diagonal L-cantilever traffic light gantries at opposite corners
+      // Twin diagonal L-cantilever traffic light gantries at opposite corners (tagged by EW/NS signal phase!)
       gantrySpots.push({
         x: inter.x + inter.w * 0.5 + 1.4,
         z: inter.z + inter.d * 0.5 + 1.4,
         yaw: Math.PI,
+        axis: 'ew',
       });
       gantrySpots.push({
         x: inter.x - inter.w * 0.5 - 1.4,
         z: inter.z - inter.d * 0.5 - 1.4,
         yaw: 0,
+        axis: 'ns',
       });
       // Pair of authentic bilingual blue Danyang municipal road-name signs at NW & SE corners!
       pushRoadSign(inter.x + inter.w * 0.5 + 2.4, inter.z - inter.d * 0.5 - 2.2, 0, inter.ewSignIdx);
       pushRoadSign(inter.x - inter.w * 0.5 - 2.4, inter.z + inter.d * 0.5 + 2.2, Math.PI * 0.5, inter.nsSignIdx);
+      // V8.6 Granite anti-ramming sphere bollards guarding all 4 crosswalk corners!
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          bollardSpots.push({
+            x: inter.x + sx * (inter.w * 0.5 + 1.65),
+            z: inter.z + sz * (inter.d * 0.5 + 1.65),
+          });
+        }
+      }
     }
   }
 
@@ -715,11 +761,13 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     }
   }
 
-  // 3. Build L-Shaped Cantilever Traffic Signal Gantries (InstancedMeshes = 4 DC total!)
+  // 3. Build L-Shaped Cantilever Traffic Signal Gantries with Live 24s Synchronized Phases (InstancedMeshes = 4 DC!)
   const steelPoleMat = new THREE.MeshStandardMaterial({ color: 0xadb5bd, roughness: 0.38, metalness: 0.72 });
   const darkHousingMat = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.58, metalness: 0.45 });
-  const redLedMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
-  const greenLedMat = new THREE.MeshBasicMaterial({ color: 0x30e86b });
+  const redLedMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const greenLedMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  let redInst = null;
+  let greenInst = null;
 
   if (gantrySpots.length) {
     // Compound L-gantry arm geometry (vertical 6.8m pole + 5.6m cantilevered signal arm)
@@ -742,8 +790,8 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
 
     const gantryInst = new THREE.InstancedMesh(gantryGeo, steelPoleMat, gantrySpots.length);
     const housingInst = new THREE.InstancedMesh(housingGeo, darkHousingMat, gantrySpots.length);
-    const redInst = new THREE.InstancedMesh(ledGeo, redLedMat, gantrySpots.length);
-    const greenInst = new THREE.InstancedMesh(ledGeo, greenLedMat, gantrySpots.length);
+    redInst = new THREE.InstancedMesh(ledGeo, redLedMat, gantrySpots.length);
+    greenInst = new THREE.InstancedMesh(ledGeo, greenLedMat, gantrySpots.length);
     gantryInst.name = 'danyang_traffic_gantries';
 
     gantrySpots.forEach((g, idx) => {
@@ -756,26 +804,59 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
       housingInst.setMatrixAt(idx, _mat4);
 
       const cY = Math.cos(g.yaw), sY = Math.sin(g.yaw);
-      const isEven = idx % 2 === 0;
-      const rx = isEven ? -3.85 : -2.95;
-      const gx = isEven ? -2.95 : -3.85;
+      const rx = -3.85;
+      const gx = -2.95;
       _pos.set(g.x + rx * cY, 5.45, g.z + rx * sY);
       _mat4.compose(_pos, _quat, _scale);
       redInst.setMatrixAt(idx, _mat4);
       _pos.set(g.x + gx * cY, 5.45, g.z + gx * sY);
       _mat4.compose(_pos, _quat, _scale);
       greenInst.setMatrixAt(idx, _mat4);
+      redInst.setColorAt(idx, _color.setHex(g.axis === 'ew' ? 0x2a1414 : 0xff3b30));
+      greenInst.setColorAt(idx, _color.setHex(g.axis === 'ew' ? 0x30e86b : 0x14261a));
     });
     for (const inst of [gantryInst, housingInst, redInst, greenInst]) {
       inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       inst.computeBoundingSphere();
       furnitureGroup.add(inst);
     }
   }
 
+  /** Synchronized 24s municipal traffic signal state ('green' | 'amber' | 'red') */
+  const getSignalState = (axis, timeSec = 0) => {
+    const t = ((timeSec % 24) + 24) % 24;
+    if (axis === 'ew') {
+      if (t < 10) return 'green';
+      if (t < 12) return 'amber';
+      return 'red';
+    }
+    if (t < 12) return 'red';
+    if (t < 22) return 'green';
+    return 'amber';
+  };
+
+  let lastSignalPhase = -1;
+  const updateSignals = (timeSec = 0) => {
+    if (!redInst || !greenInst || !gantrySpots.length) return;
+    const t = ((timeSec % 24) + 24) % 24;
+    const phase = t < 10 ? 0 : t < 12 ? 1 : t < 22 ? 2 : 3;
+    if (phase === lastSignalPhase) return;
+    lastSignalPhase = phase;
+    for (let i = 0; i < gantrySpots.length; i++) {
+      const st = getSignalState(gantrySpots[i].axis, timeSec);
+      const rHex = st === 'red' ? 0xff3b30 : st === 'amber' ? 0xffb326 : 0x2a1414;
+      const gHex = st === 'green' ? 0x30e86b : 0x14261a;
+      redInst.setColorAt(i, _color.setHex(rHex));
+      greenInst.setColorAt(i, _color.setHex(gHex));
+    }
+    if (redInst.instanceColor) redInst.instanceColor.needsUpdate = true;
+    if (greenInst.instanceColor) greenInst.instanceColor.needsUpdate = true;
+  };
+
   // 4. Build 10 Networked Danyang Municipal Bus Shelters (丹阳公交港湾站台 = 3 merged meshes!)
   const BUS_SHELTERS = [
-    { name: '丹阳市人民医院站', x: 878, z: -82.5, yaw: 0 },
+    { name: '丹阳市人民医院站', x: 904, z: -82.5, yaw: 0 },
     { name: '小东门开泰桥站', x: 486, z: -82.5, yaw: 0 },
     { name: '丹凤公园站', x: 394.5, z: -355, yaw: -Math.PI * 0.5 },
     { name: '万善公园站', x: 1620, z: -82.5, yaw: 0 },
@@ -783,7 +864,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     { name: '中国丹阳国际眼镜城站', x: 1154.5, z: -1075, yaw: -Math.PI * 0.5 },
     { name: '丹阳站南广场站', x: 1030, z: -1297, yaw: Math.PI },
     { name: '丹阳金鹰天地站', x: 2871, z: 700, yaw: -Math.PI * 0.5 },
-    { name: '丹阳市博物馆站', x: 2871, z: -348, yaw: -Math.PI * 0.5 },
+    { name: '丹阳市博物馆站', x: 2926, z: -333.5, yaw: 0 },
     { name: '练湖生态湿地站', x: -1258.5, z: -760, yaw: Math.PI * 0.5 },
   ];
   const shelterSteelGeos = [];
@@ -810,6 +891,10 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     pushShelterBox(shelterSignGeos, bs.x, y0, bs.z, 3.4, 1.75, 0.16, -1.75, 1.52, -0.76, bs.yaw);
     const rot90 = Math.abs(Math.sin(bs.yaw)) > 0.5;
     addBox(bs.x, bs.z, rot90 ? 1.4 : 8.2, rot90 ? 8.2 : 1.4, -0.6, 2.6, 'shelter');
+    // Pair a dual-bin sorting trash can & shared e-bike bay beside every bus shelter!
+    const cB = Math.cos(bs.yaw), sB = Math.sin(bs.yaw);
+    binSpots.push({ x: bs.x + 4.8 * cB, z: bs.z + 4.8 * sB, yaw: bs.yaw });
+    ebikeSpots.push({ x: bs.x - 5.8 * cB, z: bs.z - 5.8 * sB, yaw: bs.yaw });
   }
   if (shelterSteelGeos.length) {
     const m1 = mergeGeometries(shelterSteelGeos, false); shelterSteelGeos.forEach((g) => g.dispose());
@@ -821,6 +906,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
   }
 
   // 5. ~420 Double/Single-Arm Swan-Neck Municipal Streetlamps (2 InstancedMeshes = 2 DC!)
+  const warmLedMat = new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb84d, emissiveIntensity: 0.85, roughness: 0.25 });
   if (lampSpots.length) {
     const mast = new THREE.CylinderGeometry(0.08, 0.13, 8.2, 6).toNonIndexed();
     mast.translate(0, 3.5, 0);
@@ -830,7 +916,6 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     mast.dispose(); armL.dispose();
 
     const lampHeadGeo = new THREE.BoxGeometry(0.38, 0.14, 0.78);
-    const warmLedMat = new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb84d, emissiveIntensity: 1.45, roughness: 0.25 });
 
     const poleInst = new THREE.InstancedMesh(singleLampGeo, steelPoleMat, lampSpots.length);
     const headInst = new THREE.InstancedMesh(lampHeadGeo, warmLedMat, lampSpots.length);
@@ -906,7 +991,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     furnitureGroup.add(bodyInst, cabinInst);
   }
 
-  // 8. Roadside Green Power/Telecom Cabinets & Dual Recycling Bins (1 InstancedMesh!)
+  // 8. Roadside Green Power/Telecom Cabinets & Dual-Bin Sorting Trash Cans (2 InstancedMeshes!)
   if (cabinetSpots.length) {
     const cabGeo = new THREE.BoxGeometry(1.12, 1.42, 0.68);
     const cabMat = new THREE.MeshStandardMaterial({ color: 0x3d5c48, roughness: 0.62, metalness: 0.22 });
@@ -924,6 +1009,120 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     furnitureGroup.add(cabInst);
   }
 
+  // 9. V8.6 Sidewalk Wooden Benches + Granite Tree-Pit Curbs (1 compound InstancedMesh!)
+  if (benchSpots.length) {
+    const seat = new THREE.BoxGeometry(1.85, 0.08, 0.48).toNonIndexed();
+    seat.translate(0, 0.44, 0);
+    const back = new THREE.BoxGeometry(1.85, 0.36, 0.07).toNonIndexed();
+    back.translate(0, 0.68, -0.22);
+    const legL = new THREE.BoxGeometry(0.10, 0.44, 0.44).toNonIndexed();
+    legL.translate(-0.78, 0.22, 0);
+    const legR = new THREE.BoxGeometry(0.10, 0.44, 0.44).toNonIndexed();
+    legR.translate(0.78, 0.22, 0);
+    const benchGeo = mergeGeometries([seat, back, legL, legR], false);
+    seat.dispose(); back.dispose(); legL.dispose(); legR.dispose();
+    const benchInst = new THREE.InstancedMesh(
+      benchGeo,
+      new THREE.MeshStandardMaterial({ color: 0x7b5638, roughness: 0.78, metalness: 0.06 }),
+      benchSpots.length
+    );
+    benchInst.name = 'danyang_sidewalk_benches';
+    benchSpots.forEach((bs, idx) => {
+      _pos.set(bs.x, -0.46, bs.z);
+      _euler.set(0, bs.yaw, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      benchInst.setMatrixAt(idx, _mat4);
+    });
+    benchInst.instanceMatrix.needsUpdate = true;
+    benchInst.computeBoundingSphere();
+    furnitureGroup.add(benchInst);
+  }
+
+  // 10. V8.6 Granite Anti-Ramming Sphere Bollards at Crosswalks & Landmark Plazas (1 InstancedMesh!)
+  if (bollardSpots.length) {
+    const bBase = new THREE.CylinderGeometry(0.20, 0.24, 0.28, 7).toNonIndexed();
+    bBase.translate(0, 0.14, 0);
+    const rawBall = new THREE.IcosahedronGeometry(0.26, 1);
+    const bBall = rawBall.index ? rawBall.toNonIndexed() : rawBall;
+    bBall.translate(0, 0.44, 0);
+    if (bBase.attributes.uv) bBase.deleteAttribute('uv');
+    if (bBall.attributes.uv) bBall.deleteAttribute('uv');
+    const bollardGeo = mergeGeometries([bBase, bBall], false);
+    bBase.dispose(); bBall.dispose();
+    const bollardInst = new THREE.InstancedMesh(
+      bollardGeo,
+      new THREE.MeshStandardMaterial({ color: 0x9b9991, roughness: 0.72, metalness: 0.08 }),
+      bollardSpots.length
+    );
+    bollardInst.name = 'danyang_granite_bollards';
+    bollardSpots.forEach((bl, idx) => {
+      _pos.set(bl.x, -0.46, bl.z);
+      _quat.identity();
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      bollardInst.setMatrixAt(idx, _mat4);
+    });
+    bollardInst.instanceMatrix.needsUpdate = true;
+    bollardInst.computeBoundingSphere();
+    furnitureGroup.add(bollardInst);
+  }
+
+  // 11. V8.6 Danyang Shared E-Bike Sidewalk Bays (3 neatly parked cyan/yellow e-bikes per bay = 1 InstancedMesh!) & Dual Sorting Trash Cans!
+  if (ebikeSpots.length) {
+    const parts = [];
+    for (const ox of [-0.95, 0.0, 0.95]) {
+      const frame = new THREE.BoxGeometry(0.22, 0.62, 1.38).toNonIndexed();
+      frame.translate(ox, 0.48, 0);
+      const handle = new THREE.BoxGeometry(0.56, 0.08, 0.12).toNonIndexed();
+      handle.translate(ox, 0.96, 0.46);
+      const seatB = new THREE.BoxGeometry(0.24, 0.10, 0.34).toNonIndexed();
+      seatB.translate(ox, 0.84, -0.22);
+      parts.push(frame, handle, seatB);
+    }
+    const ebikeBayGeo = mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
+    const ebikeInst = new THREE.InstancedMesh(
+      ebikeBayGeo,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.40, metalness: 0.35 }),
+      ebikeSpots.length
+    );
+    ebikeInst.name = 'danyang_shared_ebike_bays';
+    ebikeSpots.forEach((eb, idx) => {
+      _pos.set(eb.x, -0.46, eb.z);
+      _euler.set(0, eb.yaw, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      ebikeInst.setMatrixAt(idx, _mat4);
+      ebikeInst.setColorAt(idx, _color.setHex(idx % 2 === 0 ? 0x1ea8d6 : 0xe5b12e));
+    });
+    ebikeInst.instanceMatrix.needsUpdate = true;
+    if (ebikeInst.instanceColor) ebikeInst.instanceColor.needsUpdate = true;
+    ebikeInst.computeBoundingSphere();
+    furnitureGroup.add(ebikeInst);
+  }
+  if (binSpots.length) {
+    const binGeo = new THREE.BoxGeometry(0.92, 0.96, 0.44);
+    const binInst = new THREE.InstancedMesh(
+      binGeo,
+      new THREE.MeshStandardMaterial({ color: 0x2b5d82, roughness: 0.54, metalness: 0.25 }),
+      binSpots.length
+    );
+    binSpots.forEach((bn, idx) => {
+      _pos.set(bn.x, 0.02, bn.z);
+      _euler.set(0, bn.yaw, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      binInst.setMatrixAt(idx, _mat4);
+    });
+    binInst.instanceMatrix.needsUpdate = true;
+    binInst.computeBoundingSphere();
+    furnitureGroup.add(binInst);
+  }
+
   // Helper exported to DanyangBuildingArchitect so buildings align cleanly with zero road overlap!
   const isNearStreet = (wx, wz, extraPad = 14) => {
     for (let i = 0; i < ROADS.length; i++) {
@@ -937,6 +1136,11 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     return false;
   };
 
+  const setNightFactor = (nf = 0) => {
+    warmLedMat.emissiveIntensity = 0.25 + nf * 2.35;
+    busLightMat.emissiveIntensity = 0.35 + nf * 1.25;
+  };
+
   return {
     root,
     surfaceGroup,
@@ -948,6 +1152,11 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     collidableBoxes,
     floorRects,
     isNearStreet,
+    getSignalState,
+    updateSignals,
+    setNightFactor,
+    warmLedMat,
+    busLightMat,
     stats: {
       roadSegments: ROADS.length,
       intersections: intersections.length,
@@ -956,6 +1165,9 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
       busShelters: BUS_SHELTERS.length,
       streetlamps: lampSpots.length,
       parkedCars: parkedCarSpots.length,
+      benches: benchSpots.length,
+      bollards: bollardSpots.length,
+      ebikeRacks: ebikeSpots.length,
     },
   };
 }

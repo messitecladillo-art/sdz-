@@ -662,3 +662,29 @@
   - 省丹中南门 1080p 满画质：**`drawCalls = 427`（`-31 DC` vs V8.0）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 85.2 FPS`**（`hipfirePan 109.1 FPS` / `walkAcrossTrees 84.2 FPS` / `pipAdsFiring 70.6 FPS` / `p99 21.0ms` / `runJumpLift 1.12m`），大成 2F `405 DC` / 来秀 5F `336 DC` / 西翼 `357 DC`，手机 `844×390` `overlaps = []`。
   - 丹阳全城 6 张 1080p 视觉图全绿逐张目检：`v85_streetscape_intersection_and_shops.png`（`144 FPS / 306 DC`）、`v85_xiaodongmen_water_street_and_arch_bridge.png`（`141 FPS / 398 DC`，纯净简渎河零重叠）、`v85_grand_canal_barges_and_wanshan_pagoda.png`（`99 FPS / 505 DC`）、`v85_golden_eagle_96m_cbd_and_dongfang_blvd.png`（`128 FPS / 139 DC`）、`v85_qiliang_museum_qilin_and_station.png`（`194 FPS / 258 DC`）与 `v85_glasses_city_2f_atrium_and_23km_map.png`（23.07 km² 舆图与 2F 中庭）。
   - 持久化浏览器纯键鼠复测 `http://localhost:3000/`：SW 缓存穿透成功加载 `danyang_phase1_heroes.glb?v=8.5.0`，金鹰天地 1F 中庭→`[E]` 直梯→`68m 云端玻璃连廊`→`[E]`→`96m 停机坪（◎ 苍穹 VTOL 12m）`、齐梁博物馆广场（`109 FPS / 201 DC`）、老东街骑楼水巷与开泰石拱桥（`69–98 FPS / 218 DC`，简渎河纯净无跨河柏油）全程 **0 控制台/页面/网络报错**。
+
+---
+
+## V8.6 丹阳活态全城：36 辆红绿灯联动动态车流 × 巡航运河货船 × 丹阳站 2 号线动车 × 24 栋真双层可登楼 CQB 商铺 × 21:30 夜景地标照明 × 城外动态矢量雷达（52/52 QA / 南门 408 DC 78.6 FPS / 71.0 PiP FPS）
+
+### 1. 活态丹阳全城交通引擎与 24s 同步红绿灯相位（`src/engine/world/DanyangLiveTraffic.js` [NEW], `DanyangStreetDesigner.js`, `DanyangCityStreamer.js`）
+- 新建低 Draw Call 动态交通引擎 **`DanyangLiveTraffic.js`**：驱动 **`36` 辆 GPU Instanced 实景丹阳车流**（出租车/私家车/公交车，含随 `nightFactor` 自动点亮的车灯与尾灯），严格同步读取 `DanyangStreetDesigner` 的 **`24s` 红绿灯相位**（`10s` 绿灯 / `2s` 黄灯 / `12s` 红灯）在路口停止线自动刹停排队，并在遇到前车或玩家横穿马路时平稳减速礼让；
+- 新增 **`2` 艘 `32m` 京杭大运河动态巡航货船** 沿大运河航道穿行万善大桥通航孔，以及 **`1` 列 6 节 CRH380A 动车组** 在丹阳站 2 号线（`z = -1415.6`）进站停靠 `8s` 后再加速东出；
+- 完善人行道微设施与路网对齐：新增 `56` 张木质长椅、`68` 颗花岗岩防撞石球、`38` 处共享电单车停放区与公交站双桶分类垃圾箱；将 `qiliang_rd` 与 `丹阳市博物馆站` 贴齐博物馆广场南沿（`z = -322.0`）消除广场内路网与龙门架侵入；新建 **人民医院急诊铺装进出车道（`22m` 宽，`y = -0.50m` 平顺两级坡过渡至 `-0.26m` 广场与 `-0.60m` 新民中路）** 并清空车道口公交站与路侧泊车。
+
+### 2. 24 栋真双层可登楼 CQB 临街商铺 × 苏南小区院落（`src/engine/world/DanyangBuildingArchitect.js`, `CampusCoords.js`, `CampusCollider.js`）
+- 将全城可步入商铺扩展并重构为 **`24` 栋全四朝向（`N/S/E/W`）真双层 CQB 建筑**：配备 `4.2m` 敞开 1F 门洞、条纹遮阳雨棚、无额外 DC 的光滑室内粉墙衬板、右侧 12 级室内木楼梯（平滑斜坡碰撞直登 `+3.24m` 2F）、**2F 楼梯井双边 `1.10m` 安全护栏**，以及三块无缝拼接的 **全宽 `12.6m × 1.5m` 悬挑 2F 临街狙击挑台**（彻底修复前右方 2F 地板缺口导致的跌落问题，`1.14m` 围栏精准触发 `probeCoverBrace` 架枪稳镜）；
+- 为苏南多层住宅区补全真实小区口袋绿地、带 `6.8m` 敞开大门的砖垛围墙及蓝顶电动自行车棚；新增 `CampusCoords.registerDynamicOpenZones()` 动态注册全部 24 处商铺室内区，并在 `CampusCollider.js` 补强校外 `23.07 km²` 干地兜底判定以消除邻近代理所在空间格的空气阻挡。
+
+### 3. 全城 `21:30` 动态夜景照明、地标近景精修、零资产声景与城外动态矢量雷达（`scripts/danyang/build_danyang_phase1_glb.py`, `DanyangCityStreamer.js`, `ProceduralAudio.js`, `main.js`, `public/index.html`, `public/sw.js`）
+- 升级离线生成器导出 **`public/assets/danyang_phase1_heroes.glb`（`2.46 MB` / `35` 网格 / `23,708` 三角面，`sha256=aa1624898a13...`）**：精雕丹阳市博物馆洞石壁柱、藻井吊顶、鎏金青铜铭牌与三层莲瓣须弥座双翼独角麒麟/双角天禄神兽，细化老东街骑楼 1F 青瓦挑檐与开泰桥锁石吸水兽，并新增 `danyang_night_skipcol_lights` 夜景地标泛光层；
+- 修复 `canalWaterMat` 夜间水体朝向判定缺陷（改用 `cameraPosition.y < vCanalPos.y - 0.02` + `uCanalNight` 深靛蓝夜色水面）；新增零资产 WebAudio 丹阳城市声景（大运河水浪与货船低鸣汽笛 + 丹阳站 3 音高铁进站提示音）；新增 **城外 380m 动态矢量圆形雷达（`#radarCityCanvas`，校内零开销）**；修复 `isUnfocusedIdle` 失焦节能逻辑未检测 `keys.size > 0` 导致嵌入式 WebView 长按行进降频问题，升级 `public/sw.js` 至 `sdzgta-v86-final`。
+
+### 4. 南门/PiP 零损性能优化与 V8.6 全链路验收结果
+- 实施省丹中南门外环遮挡剔除（`occludedOuterRing`）、2 射线 Bot 墙体遮挡剔除、自发枪声 `drawInkFxCanvas` 跳过、PiP 镜外区域免 CAS/Bloom 及连续慢帧 `_slowStreak` 稳定化，100% 保持满画质零降级。
+- **资产完整性 (`python scripts/restore_assets.py --verify-only`)**：6 个上游 `v7.5` 校园扇区（`167.14 MB` / `12,299,412` 三角面）+ V8.6 12 地标 GLB（`2.46 MB`）全部校验通过。
+- **无头 CLI QA (`npm run test:sim`)**：**52/52 PASS（0 报错/0 告警）**（Check 50–52 完整验证 24 栋双层商铺 1F→楼梯→2F 全宽挑台左右端走动零跌落与架枪、人民医院急诊车道南北畅通、36 辆动态车流红灯排队/巡航货船/丹阳站 2 号线动车组、人行道微设施、21:30 夜景发光与南门校内 0 泄漏）。
+- **RTX 4060 实机 1080p 回归 + V8.6 四视角视觉验收 (`docs/qa_v35_perf_report.json` & `scripts/qa_v86_living_city_visual.mjs`)**：
+  - 省丹中南门 1080p 满画质：**`drawCalls = 408`（`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 78.6 FPS`**（`hipfirePan 86.7 FPS` / `walkAcrossTrees 79.6 FPS` / `pipAdsFiring 71.0 FPS` / `p50 12.5ms` / `p95 17.0ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
+  - V8.6 四张 1080p 高清实景图逐张目检通过：`v86_2story_shop_balcony_and_live_traffic.png`（`104 FPS / 329 DC`）、`v86_danyang_night_2130_golden_eagle_lit.png`（`176 FPS / 148 DC`）、`v86_qiliang_qilin_close_and_station_dual_crh.png`（`164 FPS / 271 DC`）与 `v86_canal_cruising_barges_and_night_pagoda.png`（`82 FPS / 532 DC`）。
+  - 实机持久化浏览器纯键鼠实测 `http://localhost:3000/?room=sdz-main`：完整验证万善路双层商铺 1F→楼梯→2F 全宽挑台左右端走动 `100% 站立` 零跌落（`final_step_742.png`）、36 号人民医院急诊广场北上台阶→180° 南下急诊车道畅通直达新民中路柏油主道 + 左下 380m 动态全城矢量雷达实时滚动（`final_step_756.png`）、`21:30` 夜间演训与丹阳市博物馆神道石刻广场，全程 **0 控制台/页面/网络报错**。

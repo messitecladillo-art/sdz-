@@ -1,9 +1,9 @@
 {
   "version": "2.0.0",
-  "passed": 49,
+  "passed": 52,
   "checks": [
     {
-      "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=504663, floors=180745, outerBldgs=84)",
+      "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=505743, floors=181145, outerBldgs=84)",
       "ok": true
     },
     {
@@ -121,7 +121,7 @@
     {
       "name": "V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync",
       "ok": true,
-      "ms": 123.5
+      "ms": 115.1
     },
     {
       "name": "V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur",
@@ -130,7 +130,7 @@
     {
       "name": "V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album",
       "ok": true,
-      "ms": 278.3
+      "ms": 282.9
     },
     {
       "name": "V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish",
@@ -139,27 +139,27 @@
     {
       "name": "V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier",
       "ok": true,
-      "ms": 42.3
+      "ms": 37.1
     },
     {
       "name": "V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8",
       "ok": true,
-      "ms": 34.4
+      "ms": 31.6
     },
     {
       "name": "V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger",
       "ok": true,
-      "ms": 79
+      "ms": 68.9
     },
     {
       "name": "V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash)",
       "ok": true,
-      "ms": 35.3
+      "ms": 27.2
     },
     {
       "name": "V7.5 upstream alignment (danyang-1640-v7, 6 sectors <45MB, 10 reviewPoints + 11 climbViews + 7 multi-floor tours walked 2090 steps)",
       "ok": true,
-      "ms": 81.5
+      "ms": 61.5
     },
     {
       "name": "V7.6 running jump (60/144/240Hz) + 2-phase anti-clip/anti-flash vault + 0/92 static car clip + 3-sphere vehicle hull",
@@ -204,7 +204,19 @@
     {
       "name": "V8.5 2-tier 256m chunk LOD culls all LOD0 architectural detail inside campus & streams LOD0 along Danyang streets",
       "ok": true
+    },
+    {
+      "name": "V8.6 24 two-story CQB shops: unobstructed walk 1F -> stairs -> 2F sniper balcony + cover-brace verification",
+      "ok": true
+    },
+    {
+      "name": "V8.6 DanyangLiveTraffic: >=32 cars obeying 24s traffic signals, 2 cruising barges & Track-2 CRH380A station schedule",
+      "ok": true
+    },
+    {
+      "name": "V8.6 sidewalk micro-furniture (benches/bollards/e-bikes), dynamic 21:30 night lighting & zero South Gate leakage",
+      "ok": true
     }
   ],
-  "elapsedSec": 6
+  "elapsedSec": 5.86
 }

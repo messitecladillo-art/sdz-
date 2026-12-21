@@ -999,7 +999,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '8.5.0', `Expected server version 8.5.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '8.6.0', `Expected server version 8.6.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1418,7 +1418,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '8.5.0', `Server /api/health must report version 8.5.0 (got ${health52.version})`);
+      assert.equal(health52.version, '8.6.0', `Server /api/health must report version 8.6.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1863,7 +1863,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '8.5.0', `/api/rooms must report version 8.5.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '8.6.0', `/api/rooms must report version 8.6.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1888,7 +1888,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.5'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.6'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2089,7 +2089,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V8.5'), 'index.html must declare SDZGTA V8.5');
+      assert.ok(html57.includes('SDZGTA V8.6'), 'index.html must declare SDZGTA V8.6');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2221,7 +2221,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '8.5.0'"), 'main.js must report version 8.5.0');
+      assert.ok(mainSrc58.includes("version: '8.6.0'"), 'main.js must report version 8.6.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -2836,7 +2836,12 @@ async function run() {
       const dist = Math.hypot(dx, dz);
       const stepN = 28;
       for (let k = 0; k < stepN; k++) {
-        collider.moveCharacter(p, (dx / dist) * 0.28, (dz / dist) * 0.28, { crouch: false, airborne: false });
+        const rx = sh.interiorX - p.x;
+        const rz = sh.interiorZ - p.z;
+        const rd = Math.hypot(rx, rz);
+        if (rd < 0.20) break;
+        const step = Math.min(0.28, rd);
+        collider.moveCharacter(p, (rx / rd) * step, (rz / rd) * step, { crouch: false, airborne: false });
       }
       const rem = Math.hypot(p.x - sh.interiorX, p.z - sh.interiorZ);
       assert.ok(rem < 1.25, `Must walk cleanly off sidewalk THROUGH open doorway into ${sh.name} (remaining=${rem.toFixed(2)}m)`);
@@ -2889,8 +2894,126 @@ async function run() {
     assert.ok(danyangCity.getActiveLod0ChunkCount() >= 2, `Danyang street view must stream >=2 LOD0 detail chunks (got ${danyangCity.getActiveLod0ChunkCount()})`);
   });
 
+  // 36. Check 50: V8.6 24 True Two-Story Walkable CQB Street Shops (1F Doorway -> Interior Stairs -> 2F Sniper Balcony Cover Brace!)
+  check('V8.6 24 two-story CQB shops: unobstructed walk 1F -> stairs -> 2F sniper balcony + cover-brace verification', () => {
+    const shops = danyangCity.walkInShops || [];
+    assert.ok(shops.length >= 24, `Expected >=24 two-story walk-in CQB shops (got ${shops.length})`);
+    const walkTo = (p, tx, tz, maxSteps = 56, stepLen = 0.25) => {
+      for (let k = 0; k < maxSteps; k++) {
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.22) break;
+        const s = Math.min(stepLen, d);
+        collider.moveCharacter(p, (dx / d) * s, (dz / d) * s, { crouch: false, airborne: false });
+      }
+    };
+    // Verify 4 shops covering all 4 street facing directions (N/S/E/W)!
+    const sampleIds = ['shop_xinmin_1', 'shop_xinmin_2', 'shop_yunyang_1', 'shop_yunyang_2'];
+    for (const sid of sampleIds) {
+      const sh = shops.find((s) => s.id === sid);
+      assert.ok(sh, `Missing expected two-story shop ${sid}`);
+      const p = new THREE.Vector3(sh.entryX, sh.floorY + 0.05, sh.entryZ);
+      // 1F entry -> 1F interior -> bottom of right-hand stairs
+      walkTo(p, sh.interiorX, sh.interiorZ, 44);
+      walkTo(p, sh.stairBottomX, sh.stairBottomZ, 44);
+      // Climb 12-step interior staircase straight up to 2F top landing (+3.24m!)
+      walkTo(p, sh.stairTopX, sh.stairTopZ, 56, 0.22);
+      assert.ok(
+        Math.abs(p.y - sh.floor2Y) < 0.40,
+        `${sh.name} stair climb must reach 2F y≈${sh.floor2Y}m (got y=${p.y.toFixed(2)}m at (${p.x.toFixed(1)}, ${p.z.toFixed(1)}))`
+      );
+      // Cross 2F room and step out onto cantilevered street-overlook sniper balcony!
+      const fx = Math.sin(sh.yaw), fz = Math.cos(sh.yaw);
+      const rx = Math.cos(sh.yaw), rz = -Math.sin(sh.yaw);
+      const mid2X = sh.x + (-1.2) * rx + (-3.75) * fx;
+      const mid2Z = sh.z + (-1.2) * rz + (-3.75) * fz;
+      walkTo(p, mid2X, mid2Z, 48);
+      walkTo(p, sh.balconyX, sh.balconyZ, 56);
+      assert.ok(
+        Math.abs(p.y - sh.floor2Y) < 0.35 && Math.hypot(p.x - sh.balconyX, p.z - sh.balconyZ) < 0.95,
+        `${sh.name} must reach 2F sniper balcony cleanly (pos=(${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}), target=(${sh.balconyX},${sh.floor2Y},${sh.balconyZ}))`
+      );
+      const brace = collider.probeCoverBrace(p, sh.balconyFaceYaw, 0, false);
+      assert.equal(brace.braced, true, `${sh.name} 2F balcony balustrade must trigger tactical cover-brace (got ${JSON.stringify(brace)})`);
+      // Also walk laterally across the full-width 12.6m cantilevered balcony to front-right corner (lx=+4.6, lz=+5.92) with ZERO drop to 1F!
+      const balRightX = sh.x + 4.6 * rx + 5.92 * fx;
+      const balRightZ = sh.z + 4.6 * rz + 5.92 * fz;
+      walkTo(p, balRightX, balRightZ, 44);
+      assert.ok(
+        Math.abs(p.y - sh.floor2Y) < 0.35 && Math.hypot(p.x - balRightX, p.z - balRightZ) < 0.95,
+        `${sh.name} front-right 2F balcony corner must remain solid at y≈${sh.floor2Y}m (got y=${p.y.toFixed(2)}m at (${p.x.toFixed(1)},${p.z.toFixed(1)}))`
+      );
+    }
+
+    // Verify unobstructed Hospital Emergency Driveway: Stop 36 (878,-124) -> North onto Hospital Plaza (-138, y≈-0.26m) -> South onto Xinmin Mid Rd (-66.53)!
+    const hp = collider.spawn(878.0, -124.0, -0.50);
+    walkTo(hp, 878.0, -138.0, 80, 0.25);
+    assert.ok(hp.z < -135.5 && hp.y > -0.35, `Must walk smoothly North from Stop 36 onto Hospital Plaza (got pos=(${hp.x.toFixed(1)},${hp.y.toFixed(2)},${hp.z.toFixed(1)}))`);
+    walkTo(hp, 878.0, -66.53, 340, 0.25);
+    assert.ok(Math.hypot(hp.x - 878.0, hp.z - -66.53) < 0.85, `Must walk straight South along Hospital Emergency Driveway onto Xinmin Mid Rd (stopped at (${hp.x.toFixed(1)},${hp.y.toFixed(2)},${hp.z.toFixed(1)}))`);
+  });
+
+  // 37. Check 51: V8.6 Living Danyang Dynamic Traffic (36 Cars Obeying 24s Traffic Lights + 2 Cruising Canal Barges + Track-2 CRH380A!)
+  check('V8.6 DanyangLiveTraffic: >=32 cars obeying 24s traffic signals, 2 cruising barges & Track-2 CRH380A station schedule', () => {
+    const lt = danyangCity.liveTraffic;
+    const ss = danyangCity.streetscape;
+    assert.ok(lt, 'DanyangCityStreamer must expose liveTraffic engine');
+    assert.ok(lt.vehicles.length >= 32, `Expected >=32 autonomous Danyang vehicles (got ${lt.vehicles.length})`);
+    assert.equal(ss.getSignalState('ew', 4.0), 'green', 'EW signal must be green at t=4s');
+    assert.equal(ss.getSignalState('ns', 4.0), 'red', 'NS signal must be red at t=4s');
+    assert.equal(ss.getSignalState('ew', 16.0), 'red', 'EW signal must be red at t=16s');
+    assert.equal(ss.getSignalState('ns', 16.0), 'green', 'NS signal must be green at t=16s');
+
+    const b0Start = lt.getStats().bargePositions[0];
+    let maxRedStops = 0;
+    for (let step = 0; step < 320; step++) {
+      const tSim = step * 0.1;
+      lt.update(0.1, tSim, null, 0.28);
+      maxRedStops = Math.max(maxRedStops, lt.getStats().stoppedAtRedCount);
+    }
+    assert.ok(maxRedStops >= 1, `Live traffic must brake and queue at red intersection signals (maxRedStops=${maxRedStops})`);
+    const b0End = lt.getStats().bargePositions[0];
+    assert.ok(Math.hypot(b0End[0] - b0Start[0], b0End[1] - b0Start[1]) > 1.5, 'Cruising Grand Canal cargo barges must advance along canal polyline');
+
+    // Track-2 Express CRH380A: dwells 8s at Danyang Station Platform 2 (t ∈ [13..21]) then accelerates east
+    lt.update(0.05, 16.0, null, 0.28);
+    const dwellStats = lt.getStats();
+    assert.equal(dwellStats.trainAtStation, true, 'Track-2 CRH380A must dwell at Danyang Station Platform 2 at t=16s');
+    assert.ok(Math.abs(dwellStats.trainX - 1076.26) < 2.0, `Station dwell X must align with Danyang Station (got ${dwellStats.trainX})`);
+    lt.update(0.05, 29.0, null, 0.28);
+    const departStats = lt.getStats();
+    assert.equal(departStats.trainAtStation, false, 'Track-2 CRH380A must have departed station at t=29s');
+    assert.ok(departStats.trainX > 1200, `Departing CRH380A must advance east past station (got x=${departStats.trainX})`);
+  });
+
+  // 38. Check 52: V8.6 Sidewalk Micro-Furniture & Dynamic 21:30 Night Lighting + Strict South Gate Campus Isolation
+  check('V8.6 sidewalk micro-furniture (benches/bollards/e-bikes), dynamic 21:30 night lighting & zero South Gate leakage', () => {
+    const ss = danyangCity.streetscape;
+    assert.ok(ss.stats.benches >= 24, `Expected >=24 sidewalk benches (got ${ss.stats.benches})`);
+    assert.ok(ss.stats.bollards >= 30, `Expected >=30 granite sphere bollards (got ${ss.stats.bollards})`);
+    assert.ok(ss.stats.ebikeRacks >= 14, `Expected >=14 shared e-bike parking bays (got ${ss.stats.ebikeRacks})`);
+
+    danyangCity.setNightFactor(0.0);
+    const dayLed = ss.warmLedMat.emissiveIntensity;
+    const daySign = danyangCity.architect.shopSignMat.emissiveIntensity;
+    danyangCity.setNightFactor(1.0);
+    const nightLed = ss.warmLedMat.emissiveIntensity;
+    const nightSign = danyangCity.architect.shopSignMat.emissiveIntensity;
+    assert.ok(nightLed > dayLed * 2.0, `21:30 night streetlamp emissive (${nightLed}) must exceed 2x noon (${dayLed})`);
+    assert.ok(nightSign > daySign * 2.0, `21:30 night shop sign emissive (${nightSign}) must exceed 2x noon (${daySign})`);
+
+    // Ground-level campus camera at South Gate MUST keep entire Danyang city streamer (incl. live traffic) hidden!
+    const camSG = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 9600);
+    camSG.position.set(-29, 1.7, 180);
+    camSG.lookAt(-29, 1.7, 140);
+    danyangCity.update(camSG, 16.0, 0.016, 1.0, camSG.position);
+    assert.equal(danyangCity.root.visible, false, 'South Gate ground view must keep DanyangCityStreamer root hidden (0 extra DCs)');
+    assert.equal(danyangCity.getActiveLod0ChunkCount(), 0);
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V8.5 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V8.6 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

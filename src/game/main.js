@@ -28,7 +28,7 @@ const isTouchDevice =
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('/sw.js?v=8.5.0').then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=8.6.0').then((r) => r.update()).catch(() => {});
 }
 
 // =========================================================================
@@ -982,7 +982,20 @@ const drawTacticalWaypoints = updateTacticalWaypointsDOM;
 
 function drawInkFxCanvas(dt) {
   if (!inkFxCanvas || !inkFxCtx) return;
-  const hasSound = !uiPaused && Boolean(director?.soundEvents?.length);
+  let hasSound = false;
+  if (!uiPaused && director?.soundEvents?.length) {
+    for (let si = 0; si < director.soundEvents.length; si++) {
+      const se = director.soundEvents[si];
+      if (!se || Number(se.life ?? se.ttl ?? 0) <= 0) continue;
+      const sdx = se.x - player.pos.x;
+      const sdz = se.z - player.pos.z;
+      const sd2 = sdx * sdx + sdz * sdz;
+      if (sd2 >= 4.0 && sd2 <= 140 * 140) {
+        hasSound = true;
+        break;
+      }
+    }
+  }
   const hasDamage = damageArcs.length > 0;
   const hasHits = floatingHits.length > 0;
   const activeTurret = !uiPaused ? getLocalTurret() : null;
@@ -3571,7 +3584,7 @@ function drawFullMapCanvas() {
       [1965, -1460, 1965, 1040],       // 运河东岸开发大道
       [2850, -1580, 2850, 1080],       // 丹金路—东方路 (32m 六车道快速轴!)
       [1965, 742, 3140, 742],          // 金鹰大道
-      [1965, -399.2, 3120, -399.2],    // 齐梁文化大道
+      [1965, -322.0, 3120, -322.0],    // 齐梁文化大道（贴博物馆广场南沿）
       [-1245, -1615, -1245, 360],      // 练湖大道西线
       [-2260, -1615, -240, -1615],     // 练湖环湖北路
     ];
@@ -6033,13 +6046,111 @@ function updateHUD(stats) {
     }
   }
 
-  // Minimap radar shift (dirty-gated transform writes)
-  const sx = player.pos.x + ORIGIN_X;
-  const sy = player.pos.z + ORIGIN_Y;
-  const ux = THREE.MathUtils.clamp(0.5 + (sx - 150) / 375, 0.05, 0.95);
-  const uy = THREE.MathUtils.clamp(0.5 + (sy - 218) / 468.75, 0.05, 0.95);
-  const radarTf = `translate(${(-ux * 100).toFixed(2)}%, ${(-uy * 100).toFixed(2)}%)`;
-  if (_hudCache.radarTf !== radarTf) { _hudCache.radarTf = radarTf; $('radarImg').style.transform = radarTf; }
+  // Minimap radar shift: campus aerial JPEG inside campus core, live 380m Danyang City vector radar outside campus!
+  const outsideCampusRadar = Math.abs(player.pos.x) > 185 || Math.abs(player.pos.z) > 205;
+  const radarCityCanvas = $('radarCityCanvas');
+  if (radarCityCanvas) {
+    const wantCityDisp = outsideCampusRadar ? 'block' : 'none';
+    if (_hudCache.radarCityDisp !== wantCityDisp) {
+      _hudCache.radarCityDisp = wantCityDisp;
+      radarCityCanvas.style.display = wantCityDisp;
+    }
+    if (outsideCampusRadar) {
+      const dxR = player.pos.x - (_hudCache.cityRadarX ?? 1e9);
+      const dzR = player.pos.z - (_hudCache.cityRadarZ ?? 1e9);
+      if (dxR * dxR + dzR * dzR > 1.44) {
+        _hudCache.cityRadarX = player.pos.x;
+        _hudCache.cityRadarZ = player.pos.z;
+        const rctx = radarCityCanvas.getContext('2d');
+        const rw = radarCityCanvas.width, rh = radarCityCanvas.height;
+        const spanM = 380;
+        const px = player.pos.x, pz = player.pos.z;
+        const toR = (wx, wz) => [rw * 0.5 + ((wx - px) / spanM) * rw, rh * 0.5 + ((wz - pz) / spanM) * rh];
+        rctx.fillStyle = '#182227';
+        rctx.fillRect(0, 0, rw, rh);
+        // Subtle 50m tactical grid
+        rctx.strokeStyle = 'rgba(218,228,232,0.08)';
+        rctx.lineWidth = 1;
+        const gx0 = Math.floor((px - spanM * 0.5) / 50) * 50;
+        const gz0 = Math.floor((pz - spanM * 0.5) / 50) * 50;
+        rctx.beginPath();
+        for (let gx = gx0; gx <= px + spanM * 0.5; gx += 50) {
+          const [cx] = toR(gx, pz);
+          rctx.moveTo(cx, 0); rctx.lineTo(cx, rh);
+        }
+        for (let gz = gz0; gz <= pz + spanM * 0.5; gz += 50) {
+          const [, cy] = toR(px, gz);
+          rctx.moveTo(0, cy); rctx.lineTo(rw, cy);
+        }
+        rctx.stroke();
+        // Lian Lake & 4 Waterways
+        const [lx0, lz0] = toR(LIAN_LAKE_BOUNDS.minX, LIAN_LAKE_BOUNDS.minZ);
+        const [lx1, lz1] = toR(LIAN_LAKE_BOUNDS.maxX, LIAN_LAKE_BOUNDS.maxZ);
+        rctx.fillStyle = '#1c4d5b';
+        rctx.fillRect(lx0, lz0, lx1 - lx0, lz1 - lz0);
+        const drawW = (pts, wm) => {
+          rctx.strokeStyle = '#205f6e';
+          rctx.lineWidth = Math.max(2.5, (wm / spanM) * rw);
+          rctx.lineCap = 'round';
+          rctx.lineJoin = 'round';
+          rctx.beginPath();
+          for (let i = 0; i < pts.length; i++) {
+            const [cx, cy] = toR(pts[i][0], pts[i][1]);
+            if (i === 0) rctx.moveTo(cx, cy); else rctx.lineTo(cx, cy);
+          }
+          rctx.stroke();
+        };
+        drawW(GRAND_CANAL_POLYLINE, 58);
+        drawW(JIUQU_CANAL_POLYLINE, 34);
+        drawW(JIANDU_RIVER_POLYLINE, 22);
+        drawW(XIANGCAO_RIVER_POLYLINE, 26);
+        // Danyang arterial roads + Hospital Emergency Driveway
+        rctx.strokeStyle = '#627382';
+        rctx.lineCap = 'butt';
+        const miniRoads = [
+          [-660, 214, 1740, 214, 16], [248, -66.53, 3120, -66.53, 24],
+          [378, -1580, 378, 1020, 20], [1140, -1315, 1140, 940, 20],
+          [-340, -1315, 1460, -1315, 18], [378, -1020, 1560, -1020, 18],
+          [1662, -70, 1662, 214, 16], [1965, -1460, 1965, 1040, 22],
+          [2850, -1580, 2850, 1080, 32], [1965, 742, 3140, 742, 22],
+          [1965, -322.0, 3120, -322.0, 18], [-1245, -1615, -1245, 360, 16],
+          [878, -142, 878, -66.53, 22],
+        ];
+        for (let i = 0; i < miniRoads.length; i++) {
+          const [ax, az, bx, bz, wm] = miniRoads[i];
+          const [x0, y0] = toR(ax, az);
+          const [x1, y1] = toR(bx, bz);
+          rctx.lineWidth = Math.max(2, (wm / spanM) * rw);
+          rctx.beginPath(); rctx.moveTo(x0, y0); rctx.lineTo(x1, y1); rctx.stroke();
+        }
+        // Nearby 2-story CQB shops & landmark anchors
+        const shops = world.danyangCity?.walkInShops;
+        if (shops) {
+          rctx.fillStyle = '#e5b968';
+          for (let i = 0; i < shops.length; i++) {
+            const [sxR, syR] = toR(shops[i].x, shops[i].z);
+            if (sxR > -4 && sxR < rw + 4 && syR > -4 && syR < rh + 4) rctx.fillRect(sxR - 2, syR - 2, 4, 4);
+          }
+        }
+        rctx.fillStyle = '#73d2a2';
+        for (let i = 34; i < TACTICAL_STOPS.length; i++) {
+          const sW = siteToWorld(TACTICAL_STOPS[i].x, TACTICAL_STOPS[i].y, 0);
+          const [txR, tyR] = toR(sW.x, sW.z);
+          if (txR > -4 && txR < rw + 4 && tyR > -4 && tyR < rh + 4) {
+            rctx.beginPath(); rctx.arc(txR, tyR, 3.2, 0, Math.PI * 2); rctx.fill();
+          }
+        }
+      }
+    }
+  }
+  if (!outsideCampusRadar) {
+    const sx = player.pos.x + ORIGIN_X;
+    const sy = player.pos.z + ORIGIN_Y;
+    const ux = THREE.MathUtils.clamp(0.5 + (sx - 150) / 375, 0.05, 0.95);
+    const uy = THREE.MathUtils.clamp(0.5 + (sy - 218) / 468.75, 0.05, 0.95);
+    const radarTf = `translate(${(-ux * 100).toFixed(2)}%, ${(-uy * 100).toFixed(2)}%)`;
+    if (_hudCache.radarTf !== radarTf) { _hudCache.radarTf = radarTf; $('radarImg').style.transform = radarTf; }
+  }
   const playerTf = `translate(-50%, -50%) rotate(${((-player.yaw * 180) / Math.PI).toFixed(1)}deg)`;
   if (_hudCache.playerTf !== playerTf) { _hudCache.playerTf = playerTf; $('radarPlayer').style.transform = playerTf; }
 
@@ -6067,12 +6178,17 @@ canvas.addEventListener('mousemove', wakeEcoLoop, { passive: true });
 
 function animate(now) {
   requestAnimationFrame(animate);
-  // V3.9 Smart Unfocused & Idle-WebView Eco-Standby: when user alt-tabs or leaves an embedded tab untouched >12s,
-  // throttle GPU to ~7 FPS and wake in 0ms on any mouse/key/touch/wheel/focus/pointer-lock!
-  const isUnfocusedIdle = !window.__SDZGTA_FORCE_ACTIVE__ && (
+  // V3.9+V8.6 Smart Unfocused & Idle-WebView Eco-Standby: never throttle while movement/fire keys or joystick are actively held!
+  const hasActiveControl =
+    mouseDownLeft ||
+    mouseDownRight ||
+    keys.size > 0 ||
+    Boolean(touchHud?.firing) ||
+    (Math.abs(touchHud?.joy?.x || 0) + Math.abs(touchHud?.joy?.y || 0)) > 0.05;
+  const isUnfocusedIdle = !window.__SDZGTA_FORCE_ACTIVE__ && !hasActiveControl && (
     document.hidden ||
     (!document.hasFocus() && !document.pointerLockElement && now > ecoWakeUntil) ||
-    (!document.pointerLockElement && !mouseDownLeft && !mouseDownRight && keys.size === 0 && (now - lastUserActMs > 12000))
+    (!document.pointerLockElement && (now - lastUserActMs > 12000))
   );
   if (isUnfocusedIdle && (now - lastEcoRenderMs) < 140) {
     return;
@@ -6379,7 +6495,8 @@ function animate(now) {
   }
 
   atmosphere.update(camera.position, dt, false);
-  world.update(camera, now, dt, governor, pipActiveThisFrame);
+  world.update(camera, now, dt, governor, pipActiveThisFrame, atmosphere.currentPreset.id, player.pos);
+  audio.updateDanyangAmbience?.(dt, player.pos, Boolean(world?.danyangCity?.liveTraffic?.isTrainAtStation?.()));
 
   const camUnderwater = camera.position.y < WATER_Y - 0.04 && isInWaterXZ(camera.position.x, camera.position.z);
   player.underwaterFactor = THREE.MathUtils.lerp(player.underwaterFactor || 0, camUnderwater ? 1.0 : 0.0, Math.min(1, dt * 10));
@@ -6405,8 +6522,10 @@ function animate(now) {
   if (pipActiveThisFrame && weapons?.viewMesh?.userData?.pipSpec) {
     const pSpec = weapons.viewMesh.userData.pipSpec;
     const targetPipFov = weapons.activeId === 'awm' && player.awpZoomStage === 2 ? pSpec.fov2 : pSpec.fov1;
-    if (Math.abs(pipCam.fov - targetPipFov) > 0.05) {
+    const targetPipFar = weapons.activeId === 'awm' ? 280 : 195;
+    if (Math.abs(pipCam.fov - targetPipFov) > 0.05 || Math.abs(pipCam.far - targetPipFar) > 0.5) {
       pipCam.fov = targetPipFov;
+      pipCam.far = targetPipFar;
       pipCam.updateProjectionMatrix();
     }
     camera.updateMatrixWorld(true);
@@ -6429,9 +6548,11 @@ function animate(now) {
         const dx = it.center.x - cx, dy = it.center.y - cy, dz = it.center.z - cz;
         const d2 = dx * dx + dy * dy + dz * dz;
         let hide = false;
-        if (it.tier === 'micro' && d2 > 45 * 45) hide = true;
-        else if (it.tier === 'metal_trim' && d2 > 95 * 95) hide = true;
-        else if (!it.isExterior && d2 > 85 * 85) hide = true;
+        if (it.tier === 'micro' && d2 > 34 * 34) hide = true;
+        else if (it.tier === 'ornament' && d2 > 68 * 68) hide = true;
+        else if (it.tier === 'metal_trim' && d2 > 76 * 76) hide = true;
+        else if (it.tier === 'stair' && d2 > 88 * 88) hide = true;
+        else if (!it.isExterior && d2 > 64 * 64) hide = true;
         else if (d2 > (it.radius + 6) * (it.radius + 6)) {
           _pipSphere.center.copy(it.center);
           _pipSphere.radius = it.radius + 2.5;
@@ -6440,6 +6561,27 @@ function animate(now) {
         if (hide) {
           it.obj.visible = false;
           _pipHiddenWorld.push(it.obj);
+        }
+      }
+    }
+    if (world?.pipExteriorMeshes) {
+      const pMeshes = world.pipExteriorMeshes;
+      const cx = pipCam.position.x, cy = pipCam.position.y, cz = pipCam.position.z;
+      for (let i = 0; i < pMeshes.length; i++) {
+        const pm = pMeshes[i];
+        if (!pm.obj.visible) continue;
+        const dx = pm.center.x - cx, dy = pm.center.y - cy, dz = pm.center.z - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const maxD = targetPipFar + pm.radius;
+        let hide = d2 > maxD * maxD;
+        if (!hide && d2 > (pm.radius + 4) * (pm.radius + 4)) {
+          _pipSphere.center.copy(pm.center);
+          _pipSphere.radius = pm.radius + 2.0;
+          if (!_pipFrustum.intersectsSphere(_pipSphere)) hide = true;
+        }
+        if (hide) {
+          pm.obj.visible = false;
+          _pipHiddenWorld.push(pm.obj);
         }
       }
     }
@@ -6492,11 +6634,20 @@ function animate(now) {
     }
     const prevVis = weapons.viewModelPivot.visible;
     const prevShellsVis = vfx.shells ? vfx.shells.visible : false;
+    const prevSceneryVis = world.scenery ? world.scenery.visible : false;
+    const prevPlinthVis = world.plinth ? world.plinth.visible : false;
+    const savedShadowNeed = renderer.shadowMap.needsUpdate;
     weapons.viewModelPivot.visible = false;
     if (vfx.shells) vfx.shells.visible = false;
+    if (world.scenery) world.scenery.visible = false;
+    if (world.plinth) world.plinth.visible = false;
+    renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(pipTarget);
     renderer.render(scene, pipCam);
     renderer.setRenderTarget(null);
+    renderer.shadowMap.needsUpdate = savedShadowNeed;
+    if (world.scenery) world.scenery.visible = prevSceneryVis;
+    if (world.plinth) world.plinth.visible = prevPlinthVis;
     for (let i = 0; i < _pipHiddenBots.length; i++) _pipHiddenBots[i].visible = true;
     for (let i = 0; i < _pipHiddenPeers.length; i++) _pipHiddenPeers[i].visible = true;
     for (let i = 0; i < _pipHiddenVehs.length; i++) _pipHiddenVehs[i].visible = true;
@@ -6547,7 +6698,7 @@ function animate(now) {
   updateTacticalWaypointsDOM(now);
   updateWorldBubbles(dt);
 
-  governor.tick(rawMs, now);
+  governor.tick(rawMs, now, pipActiveThisFrame);
   hudAcc += dt;
   if (hudAcc >= 0.08) {
     hudAcc = 0;
@@ -6799,7 +6950,7 @@ async function boot() {
     camera.updateProjectionMatrix();
     updateCamera(0.016);
     camera.updateMatrixWorld(true);
-    world.update(camera, performance.now(), 0.016, governor, false);
+    world.update(camera, performance.now(), 0.016, governor, false, atmosphere.currentPreset.id, player.pos);
     if (postPipeline && governor.usePost) {
       postPipeline.render(scene, camera);
       postPipeline.resetFboResizes();
@@ -6813,9 +6964,9 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V8.5)
+  // Expose deterministic QA & visual inspection API (SDZGTA V8.6)
   window.__SDZGTA__ = {
-    version: '8.5.0',
+    version: '8.6.0',
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
     useDanyangElevator: () => useDanyangElevator(),
     getDanyangSummary: () => ({
@@ -6825,6 +6976,8 @@ async function boot() {
       districtBuildings: world.danyangCity?.buildingCount || 0,
       walkInShops: world.danyangCity?.walkInShops?.length || 0,
       streetStats: world.danyangCity?.streetscape?.stats || null,
+      liveTraffic: world.danyangCity?.liveTraffic?.getStats?.() || null,
+      nightFactor: world.danyangCity?.getNightFactor?.() ?? 0,
       heroesLoaded: Boolean(world.danyangHeroes),
       stopsTotal: TACTICAL_STOPS.length,
     }),
@@ -7230,7 +7383,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '8.5.0',
+      version: '8.6.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7521,7 +7674,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '8.5.0',
+      version: '8.6.0',
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

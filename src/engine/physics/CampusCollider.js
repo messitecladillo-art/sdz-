@@ -2087,12 +2087,16 @@ export class CampusCollider {
           pos.z = nz;
           return true;
         }
-        // Outside campus plinth: V8.0 Danyang City Phase 1 (~7.86 km²) open world
-        if (!this._cellAt(nx, nz) && isInsideDanyangBounds(nx, nz)) {
-          pos.x = nx;
-          pos.z = nz;
-          pos.y = Math.max(-0.78, pos.y);
-          return true;
+        // Outside campus plinth: V8.0/V8.6 Danyang City (23.07 km²) open world dry ground (-0.78m)
+        if (!inWaterZone && isInsideDanyangBounds(nx, nz) && pos.y <= -0.78 + STEP_HEIGHT) {
+          const outsideCampusCore = nx < -175 || nx > 185 || nz < -195 || nz > 195;
+          if (!this._cellAt(nx, nz) || outsideCampusCore) {
+            if (this.blocked(nx, -0.78, nz, head, radius, Math.max(pos.y, -0.78))) return false;
+            pos.x = nx;
+            pos.z = nz;
+            pos.y = -0.78;
+            return true;
+          }
         }
         return false;
       };

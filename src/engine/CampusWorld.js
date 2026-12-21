@@ -15,6 +15,7 @@ import { UnderwaterDragonShrine } from '../game/world/UnderwaterDragonShrine.js'
 import { DestructibleSceneSystem } from '../game/world/DestructibleSceneSystem.js';
 
 const INTERIOR_MAT_CACHE = new Map();
+const _worldCamDir = new THREE.Vector3();
 
 class GrowBuffer {
   constructor(ArrayCtor, initCap = 1024) {
@@ -504,6 +505,7 @@ export class CampusWorld {
     this.interiorsLoaded = false;
     this.interiorsReady = null;
     this.v75Manifest = null;
+    this.pipExteriorMeshes = [];
     this.stats = {
       portalCuts: 0,
       campusBatched: null,
@@ -654,6 +656,16 @@ export class CampusWorld {
       for (let hi = 0; hi < toHlod.length; hi++) {
         hlodGroup.attach(toHlod[hi]);
       }
+      secRoot.updateMatrixWorld(true);
+      secRoot.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (obj.isInstancedMesh && /^~(cam|cedar|willow|gold|hedge|car)/i.test(obj.name || '')) return;
+        _sb.setFromObject(obj);
+        if (_sb.isEmpty()) return;
+        const center = _sb.getCenter(new THREE.Vector3());
+        const radius = _sb.getSize(new THREE.Vector3()).length() * 0.5;
+        this.pipExteriorMeshes.push({ obj, center, radius });
+      });
       for (let si = 0; si < shadowCandidates.length; si++) {
         this.hlod.registerShadowCaster(shadowCandidates[si]);
       }
@@ -681,6 +693,7 @@ export class CampusWorld {
     plinth.rotation.x = -Math.PI / 2;
     plinth.position.set(450, -5.65, -350);
     plinth.receiveShadow = true;
+    this.plinth = plinth;
     this.scene.add(plinth);
 
     onProgress(86, '正在绑定 V7.5 釉面瓷砖微结构、实景风动树冠与砚池反射…');
@@ -702,24 +715,36 @@ export class CampusWorld {
     this.stats.outerBuildings = this.urbanRing.buildingCount + this.danyangCity.buildingCount;
     this.stats.danyangChunks = this.danyangCity.chunks.length;
 
-    // Load V8.5 All-12 Granular Danyang Hero Landmarks GLB (2.26 MB, 34 meshes, 21,740 tris) + Smart Distance Culling!
+    // Load V8.6 Living Granular All-12 Danyang Hero Landmarks GLB (with night lights, Qilin/Tianlu winged beasts & arcade eaves)
     this.danyangHeroes = null;
     this._heroEntries = [];
+    this._nightHeroMats = [];
     try {
-      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.5.0');
+      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.6.0');
       const heroGltf = await this.loader.parseAsync(heroBuf, '');
       const heroRoot = heroGltf.scene;
       heroRoot.name = 'SDZ_DanyangAll12_Heroes';
       const hb = new THREE.Box3();
       heroRoot.traverse((ch) => {
         if (ch.isMesh) {
-          ch.castShadow = /pagoda_brick|bridge_arch|hospital_tower|station_steel|glasses_city_aluminum|golden_eagle_tower|qiliang_museum_granite/i.test(ch.name);
-          ch.receiveShadow = true;
+          const isNightLights = /night_skipcol_lights/i.test(ch.name);
+          ch.castShadow = !isNightLights && /pagoda_brick|bridge_arch|hospital_tower|station_steel|glasses_city_aluminum|golden_eagle_tower|qiliang_museum_granite/i.test(ch.name);
+          ch.receiveShadow = !isNightLights;
           if (ch.material) {
-            ch.material.vertexColors = true;
-            if (/glass/i.test(ch.name)) {
-              ch.material.roughness = 0.14;
-              ch.material.metalness = 0.35;
+            if (isNightLights) {
+              ch.material = ch.material.clone();
+              ch.material.vertexColors = true;
+              ch.material.emissive = new THREE.Color(0xffc978);
+              ch.material.emissiveIntensity = 0.55;
+              ch.material.roughness = 0.22;
+              ch.material.toneMapped = false;
+              this._nightHeroMats.push(ch.material);
+            } else {
+              ch.material.vertexColors = true;
+              if (/glass/i.test(ch.name)) {
+                ch.material.roughness = 0.14;
+                ch.material.metalness = 0.35;
+              }
             }
           }
           if (ch.geometry) {
@@ -728,7 +753,7 @@ export class CampusWorld {
             hb.copy(ch.geometry.boundingBox);
             const center = hb.getCenter(new THREE.Vector3());
             const radius = ch.geometry.boundingSphere.radius || 40;
-            const isSkyline = hb.max.y >= 28.0 || /pagoda|hospital_tower|golden_eagle_tower/i.test(ch.name);
+            const isSkyline = isNightLights || hb.max.y >= 28.0 || /pagoda|hospital_tower|golden_eagle_tower/i.test(ch.name);
             this._heroEntries.push({ mesh: ch, center, radius, isSkyline });
           }
         }
@@ -738,17 +763,17 @@ export class CampusWorld {
       this.collider.ingestDanyangHeroes(heroRoot);
       this.danyangHeroes = heroRoot;
     } catch (err) {
-      console.warn('[SDZGTA V8.5] danyang_phase1_heroes.glb load warning:', err);
+      console.warn('[SDZGTA V8.6] danyang_phase1_heroes.glb load warning:', err);
     }
 
-    // V7.6+V8.5 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m & 京杭大运河 -4.50m) + Destructibles
+    // V7.6+V8.6 Underwater Dragon King Sanctuaries (砚池 -4.35m & 练湖 -4.55m & 京杭大运河 -4.50m) + Destructibles
     this.dragonShrine = new UnderwaterDragonShrine(this.scene);
     this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
 
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V8.5 · 省丹中×丹阳全城 23.07km² 精雕开放世界演训场就绪！');
+    onProgress(100, 'SDZGTA V8.6 · 省丹中×丹阳活态全城 23.07km² 开放世界演训场就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {
@@ -787,21 +812,36 @@ export class CampusWorld {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  update(cam, nowMs, dt, governor, pipActive = false) {
+  update(cam, nowMs, dt, governor, pipActive = false, weatherId = 'dream1640', playerPos = null) {
     this.breezeUniform.value = nowMs * 0.001;
     const alt = cam.position.y;
     const nearby = alt < 180;
+    const nightFactor = weatherId === 'night' ? 1.0 : weatherId === 'dusk' ? 0.68 : weatherId === 'noon' ? 0.0 : 0.28;
+    cam.getWorldDirection(_worldCamDir);
+    const insideCampus = Math.abs(cam.position.x) < 215 && Math.abs(cam.position.z) < 245 && alt < 28;
+    const groundCampus = insideCampus && alt < 18;
+    const occludedOuterRing =
+      groundCampus && alt < 14 && Math.abs(cam.position.x) < 168 && cam.position.z > -175 && cam.position.z < 192 && (
+        (Math.abs(cam.position.x) < 132 && cam.position.z > -105 && cam.position.z < 115 && alt < 11) ||
+        (cam.position.z >= 95 && _worldCamDir.z < -0.58) ||
+        (cam.position.z <= -95 && _worldCamDir.z > 0.58)
+      );
     if (this.scenery) this.scenery.visible = alt < 520;
+    if (this.plinth) this.plinth.visible = !occludedOuterRing;
     if (this.urbanRing) {
-      this.urbanRing.root.visible = alt < 1350;
-      this.urbanRing.update(nowMs);
+      this.urbanRing.root.visible = alt < 1350 && !occludedOuterRing;
+      if (this.urbanRing.root.visible) this.urbanRing.update(nowMs);
     }
     if (this.danyangCity) {
-      this.danyangCity.update(cam);
+      this.danyangCity.update(cam, nowMs * 0.001, dt, nightFactor, playerPos);
+    }
+    if (this._nightHeroMats?.length) {
+      const targetGlow = 0.04 + nightFactor * 2.15;
+      for (let i = 0; i < this._nightHeroMats.length; i++) {
+        this._nightHeroMats[i].emissiveIntensity = targetGlow;
+      }
     }
     if (this.danyangHeroes) {
-      const insideCampus = Math.abs(cam.position.x) < 215 && Math.abs(cam.position.z) < 245 && alt < 28;
-      const groundCampus = insideCampus && alt < 18;
       const showHeroes = alt < 1850 && !groundCampus;
       this.danyangHeroes.visible = showHeroes;
       if (showHeroes && this._heroEntries?.length) {

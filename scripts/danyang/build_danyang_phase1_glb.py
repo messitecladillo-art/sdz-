@@ -460,7 +460,7 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
     g_walk.add_box(cx, 3.15 - 0.28, bz, bw * 2.0, 0.56, 18.0, 0x9b998e)
     g_walk.add_ramp(cx - bw, 3.15, cx + bw, base_y, 161.0, 176.0, 0.55, 0x9b998e, along_z=True)
 
-    # Sculpted stone voussoir semicircular arch ribs along east/west bridge faces (open 14m vault!)
+    # Sculpted stone voussoir semicircular arch ribs + keystone + dragon-head waterspouts (吸水兽) along east/west bridge faces!
     arch_r = 7.4
     arch_cy = -1.15
     for si in range(10):
@@ -475,6 +475,12 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
             sp_h = max(0.25, (3.15 - 0.35) - (vy + 0.25))
             if sp_h > 0.25:
                 g_wall.add_box(cx + side * (bw - 0.45), vy + 0.25 + sp_h * 0.5, vz, 0.78, sp_h, 1.95, 0x96958b)
+    # Carved bluestone arch crown keystones & projecting Ming dragon-head waterspouts (镇桥吸水兽)
+    for side in (-1.0, 1.0):
+        g_wall.add_box(cx + side * (bw - 0.10), 2.86, bz, 0.48, 0.86, 1.12, 0xa8a69b)
+        for wz_s in (bz - 5.2, bz + 5.2):
+            g_wall.add_box(cx + side * (bw + 0.36), 2.74, wz_s, 0.95, 0.34, 0.44, 0x94968e)
+            g_wall.add_box(cx + side * (bw + 0.78), 2.80, wz_s, 0.34, 0.44, 0.36, 0xa5a399)
 
     # Carved bluestone bridge balustrades + stone lotus pillar posts
     for side in (-1.0, 1.0):
@@ -520,12 +526,17 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
         g_wall.add_box(ax, base_y + ah * 0.5, az, aw, ah, ad, 0xede7db)
         # Upper 2F cantilevered overhang covering the walkable colonnade (starts at y = +3.6m so players walk right underneath!)
         g_wall.add_box(ax, base_y + 3.6 + (ah - 3.6) * 0.5, col_z, aw, ah - 3.6, 2.8, 0xefe9de)
-        # Timber colonnade columns & hanging festive red Jiangnan lanterns (红灯笼)
+        # Timber colonnade columns, overhanging dark-tile 1F eave skirt, carved wood shop plaque (匾额) & festive red lanterns!
         for col_i in range(3):
             px_c = ax - aw * 0.42 + col_i * (aw * 0.42)
             pz_c = az + col_dir * (ad * 0.5 + 2.55)
             g_wall.add_box(px_c, base_y + 1.85, pz_c, 0.34, 3.7, 0.34, 0x6b2c20)
             g_roof.add_prism(px_c, base_y + 2.85, base_y + 3.35, pz_c + col_dir * 0.35, 0.24, 0.24, 6, 0xc83226)
+        # 1F Colonnade dark-tile overhanging eave skirt (骑楼挑檐) + carved lacquered signboard plaque
+        eave_z = az + col_dir * (ad * 0.5 + 3.05)
+        g_roof.add_box(ax, base_y + 3.68, eave_z, aw + 0.4, 0.28, 1.18, 0x3b4248)
+        g_wall.add_box(ax, base_y + 3.32, eave_z - col_dir * 0.15, 4.4, 0.82, 0.22, 0x382018)
+        g_wall.add_box(ax, base_y + 3.32, eave_z - col_dir * 0.04, 3.8, 0.58, 0.08, 0xc9a04e)
         # Ground plinth & timber shopfront + upper carved wood window bands
         g_wall.add_box(ax, base_y + 0.65, az, aw + 0.18, 1.3, ad + 0.18, 0x5c605e)
         g_wall.add_box(ax, base_y + 2.25, az, aw + 0.22, 2.1, ad + 0.22, 0x563928)
@@ -885,12 +896,19 @@ def build_qiliang_museum_and_beasts(groups: dict[str, MeshGroup]):
     g_walk.add_box(cx, base_y + 0.72, cz - 14.0, 82.0, 1.12, 46.0, 0x87847c)
     g_walk.add_ramp(cx - 14.0, base_y + 0.32, cx + 14.0, base_y + 1.28, cz + 18.0, cz + 8.5, 0.45, 0xa8a498, along_z=True)
 
-    # Monumental Dark-Granite & Bronze-Frieze Museum Hall with Walk-In 1F Cultural Exhibition Atrium!
+    # Monumental Dark-Granite & Bronze-Frieze Museum Hall with Travertine Portal Pilasters & Walk-In 1F Cultural Exhibition Atrium!
     y_hall = base_y + 1.28
     g_wall.add_box(cx - 28.0, y_hall + 8.0, cz - 16.0, 24.0, 16.0, 38.0, 0x4b4a47)
     g_wall.add_box(cx + 28.0, y_hall + 8.0, cz - 16.0, 24.0, 16.0, 38.0, 0x4b4a47)
     g_wall.add_box(cx, y_hall + 8.0, cz - 32.0, 34.0, 16.0, 6.0, 0x464542)
     g_wall.add_box(cx, y_hall + 12.2, cz - 14.0, 36.0, 7.6, 36.0, 0x52504c)  # Upper cantilevered exhibition wing
+    # Warm travertine monumental entrance pilasters + coffered atrium ceiling ribs + bronze nameplate fascia
+    for px_m in (-15.2, -10.8, 10.8, 15.2):
+        g_wall.add_box(cx + px_m, y_hall + 4.3, cz + 3.4, 1.35, 8.6, 1.55, 0xa89f8d)
+    for cx_rib in (-12.0, -4.0, 4.0, 12.0):
+        g_bronze.add_box(cx + cx_rib, y_hall + 8.32, cz - 8.0, 0.45, 0.32, 22.0, 0x7a6343)
+    g_bronze.add_box(cx, y_hall + 9.45, cz + 4.25, 19.6, 1.95, 0.42, 0x59442b)
+    g_bronze.add_box(cx, y_hall + 9.45, cz + 4.52, 16.8, 1.18, 0.14, 0xd4ae62)
     # Dramatic Cantilevered Dark-Bronze Heritage Roof Overhang + Inscribed Qi-Liang Relief Frieze!
     g_bronze.add_box(cx, y_hall + 17.2, cz - 14.0, 88.0, 1.85, 48.0, 0x6b563c)
     g_bronze.add_box(cx, y_hall + 16.0, cz + 5.2, 54.0, 1.15, 0.45, 0xb89452)
@@ -906,34 +924,49 @@ def build_qiliang_museum_and_beasts(groups: dict[str, MeshGroup]):
         def xf(lx, ly, lz):
             return (bx + lx * c - lz * s, base_y + 0.32 + ly, bz + lx * s + lz * c)
 
-        # Carved 2-tier bluestone Sumeru pedestal
-        g_wall.add_box(bx, base_y + 0.95, bz, 3.6, 1.25, 6.4, 0x8e8c84, yaw=yaw)
-        g_wall.add_box(bx, base_y + 1.85, bz, 2.9, 0.58, 5.6, 0xa29f95, yaw=yaw)
-        # Sculpted limestone beast body (S-curved feline torso, proud chest, muscular legs, swept wings, upturned head & horn!)
+        # Carved 3-tier lotus-molded bluestone Sumeru pedestal (须弥座莲瓣束腰)
+        g_wall.add_box(bx, base_y + 0.85, bz, 3.85, 1.08, 6.7, 0x87857d, yaw=yaw)
+        g_wall.add_box(bx, base_y + 1.54, bz, 3.25, 0.34, 6.0, 0x76746c, yaw=yaw)
+        g_wall.add_box(bx, base_y + 1.94, bz, 3.05, 0.48, 5.8, 0xa4a196, yaw=yaw)
+        # Sculpted limestone beast body (S-curved feline torso, proud fluted chest mane, muscular striding paws,
+        # 3-tier layered swept cloud-feather wings, carved dorsal spine ridge, roaring open jaw & horn!)
         parts = [
             # (lx, ly, lz, sx, sy, sz, hex)
-            (0.0, 3.45, 0.0, 1.45, 1.45, 3.45, 0xb2aca0),   # Powerful torso
-            (0.0, 4.15, 1.25, 1.52, 1.65, 1.45, 0xb8b2a5),  # Proud arched chest & mane
-            (0.0, 5.25, 1.65, 1.05, 1.15, 1.15, 0xbdb7aa),  # Raised neck
-            (0.0, 5.75, 2.15, 1.18, 1.05, 1.42, 0xc2bcb0),  # Roaring head & muzzle
-            # 4 Sturdy striding legs
-            (-0.55, 2.45, 1.25, 0.48, 1.65, 0.56, 0xa8a397),
-            (0.55, 2.45, 1.25, 0.48, 1.65, 0.56, 0xa8a397),
-            (-0.55, 2.40, -1.25, 0.52, 1.55, 0.62, 0xa8a397),
-            (0.55, 2.40, -1.25, 0.52, 1.55, 0.62, 0xa8a397),
-            # Swept carved cloud wings on both flanks (南朝神兽飞翼!)
-            (-0.92, 3.85, 0.25, 0.34, 1.15, 2.15, 0xc7c1b4),
-            (0.92, 3.85, 0.25, 0.34, 1.15, 2.15, 0xc7c1b4),
-            # Arched tail sweeping down to pedestal
-            (0.0, 3.15, -2.05, 0.42, 1.35, 0.95, 0xa8a397),
+            (0.0, 3.45, -0.10, 1.48, 1.46, 3.55, 0xb2aca0),   # Powerful muscular S-torso
+            (0.0, 4.18, 1.25, 1.62, 1.72, 1.52, 0xb9b3a6),    # Proud arched chest & fluted mane
+            (0.0, 4.32, 0.05, 0.34, 0.42, 2.85, 0xc9c3b6),    # Carved dorsal S-spine ridge
+            (0.0, 4.65, 1.32, 0.92, 0.72, 0.96, 0xc6c0b2),    # Sculpted mane ruff collar
+            (0.0, 5.32, 1.68, 1.06, 1.18, 1.18, 0xbeb8ab),    # Raised arched neck
+            (0.0, 5.88, 2.18, 1.22, 0.72, 1.48, 0xc4beb2),    # Upper brow, nose & fangs
+            (0.0, 5.26, 2.34, 0.92, 0.34, 1.15, 0xb5afa2),    # Roaring lower open jaw
+            (0.0, 5.56, 2.10, 0.66, 0.34, 0.62, 0x5c5850),    # Recessed roaring mouth cavity
+            # 4 Sturdy striding legs + carved lion paws
+            (-0.56, 2.48, 1.28, 0.50, 1.68, 0.58, 0xa8a397),
+            (0.56, 2.48, 1.28, 0.50, 1.68, 0.58, 0xa8a397),
+            (-0.56, 1.76, 1.46, 0.58, 0.32, 0.78, 0xb7b1a4),
+            (0.56, 1.76, 1.46, 0.58, 0.32, 0.78, 0xb7b1a4),
+            (-0.56, 2.42, -1.28, 0.54, 1.58, 0.64, 0xa8a397),
+            (0.56, 2.42, -1.28, 0.54, 1.58, 0.64, 0xa8a397),
+            (-0.56, 1.76, -1.16, 0.60, 0.32, 0.80, 0xb7b1a4),
+            (0.56, 1.76, -1.16, 0.60, 0.32, 0.80, 0xb7b1a4),
+            # 3-Tier Layered Swept Cloud-Feather Wings on BOTH flanks (南朝神兽三叠云翼!)
+            (-0.92, 3.92, 0.36, 0.30, 1.18, 2.25, 0xc8c2b5),
+            (0.92, 3.92, 0.36, 0.30, 1.18, 2.25, 0xc8c2b5),
+            (-1.12, 4.38, -0.08, 0.24, 0.82, 1.88, 0xd1cbbd),
+            (1.12, 4.38, -0.08, 0.24, 0.82, 1.88, 0xd1cbbd),
+            (-1.26, 4.78, -0.56, 0.18, 0.48, 1.32, 0xd9d3c6),
+            (1.26, 4.78, -0.56, 0.18, 0.48, 1.32, 0xd9d3c6),
+            # Arched sweeping tail & curl onto pedestal
+            (0.0, 3.22, -2.08, 0.42, 1.38, 0.96, 0xa8a397),
+            (0.0, 2.15, -2.35, 0.52, 0.46, 0.62, 0xb9b3a5),
         ]
         if two_horns:
             # 双角天禄 (Two-horned Tianlu)
-            parts.append((-0.34, 6.45, 1.95, 0.18, 0.68, 0.24, 0xcbc5b8))
-            parts.append((0.34, 6.45, 1.95, 0.18, 0.68, 0.24, 0xcbc5b8))
+            parts.append((-0.34, 6.55, 1.98, 0.18, 0.78, 0.24, 0xcfc9bc))
+            parts.append((0.34, 6.55, 1.98, 0.18, 0.78, 0.24, 0xcfc9bc))
         else:
             # 独角麒麟 (Danyang iconic Unicorn Qilin!)
-            parts.append((0.0, 6.55, 2.05, 0.22, 0.85, 0.28, 0xcbc5b8))
+            parts.append((0.0, 6.65, 2.08, 0.22, 0.96, 0.28, 0xcfc9bc))
         for lx, ly, lz, sx, sy, sz, col in parts:
             px, py, pz = xf(lx, ly, lz)
             g_wall.add_box(px, py, pz, sx, sy, sz, col, yaw=yaw)
@@ -1004,6 +1037,64 @@ def build_lianhu_heron_island(groups: dict[str, MeshGroup]):
     g_walk.add_box(cx, -0.68, cz + 66.0, 8.5, 0.32, 26.0, 0x7e5a3a)
 
 
+def build_danyang_night_lights(groups: dict[str, MeshGroup]):
+    """11. V8.6 全城地标 21:30 夜景泛光照明（金鹰双塔/万善塔七层挑檐灯笼/丹阳站波浪屋盖/眼镜城冠顶/老东街红灯笼 — 1 DC skipcol!）"""
+    g_lit = groups["danyang_night_skipcol_lights"]
+
+    # 1) 金鹰天地 96m/80m 双塔四角竖向暖金泛光灯带 + 68m 云端玻璃连廊暖光腰线 + 裙楼铭牌背光
+    ge_x, ge_z = 3021.08, 776.23
+    for tx, tz, tw, td, th in ((ge_x - 22.0, ge_z + 4.0, 32.0, 30.0, 96.0), (ge_x + 22.0, ge_z + 4.0, 30.0, 28.0, 80.0)):
+        core_h = th - 18.0
+        for sx in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                g_lit.add_box(tx + sx * (tw * 0.5 + 0.55), 18.0 + core_h * 0.5, tz + sz * (td * 0.5 + 0.55), 0.36, core_h, 0.36, 0xffe09a)
+        # Crown warm beacon ring
+        g_lit.add_box(tx, th + 1.45, tz - td * 0.5 - 0.5, tw + 1.0, 0.42, 0.32, 0xffd176)
+        g_lit.add_box(tx, th + 1.45, tz + td * 0.5 + 0.5, tw + 1.0, 0.42, 0.32, 0xffd176)
+        g_lit.add_box(tx - tw * 0.5 - 0.5, th + 1.45, tz, 0.32, 0.42, td + 1.0, 0xffd176)
+        g_lit.add_box(tx + tw * 0.5 + 0.5, th + 1.45, tz, 0.32, 0.42, td + 1.0, 0xffd176)
+    g_lit.add_box(ge_x, 67.65, ge_z + 4.0 - 5.3, 19.6, 0.36, 0.28, 0x92e5ff)
+    g_lit.add_box(ge_x, 67.65, ge_z + 4.0 + 5.3, 19.6, 0.36, 0.28, 0x92e5ff)
+    g_lit.add_box(ge_x, 19.0, ge_z - 36.75, 24.4, 2.0, 0.22, 0xffcc5c)
+
+    # 2) 万善塔 7 层八角飞檐暖琥珀角灯（明塔夜景倒映京杭大运河！）
+    wp_x, wp_z = 1661.59, 77.62
+    story_h = [5.8, 5.5, 5.3, 5.1, 4.9, 4.7, 4.5]
+    radii = [8.6, 8.0, 7.45, 6.95, 6.45, 5.95, 5.45]
+    y_cur = 0.45
+    phase = math.pi / 8.0
+    for idx in range(7):
+        y_next = y_cur + story_h[idx]
+        r_eave = radii[idx] + 3.25
+        for s_i in range(8):
+            vang = phase + s_i * (math.pi / 4.0)
+            lx = wp_x + math.cos(vang) * r_eave
+            lz = wp_z + math.sin(vang) * r_eave
+            g_lit.add_box(lx, y_next - 0.58, lz, 0.34, 0.48, 0.34, 0xffc864)
+        y_cur = y_next
+    # Pagoda finial spire warm spotlight crown
+    g_lit.add_box(wp_x, y_cur + 6.45, wp_z, 0.55, 0.65, 0.55, 0xffe49e)
+
+    # 3) 丹阳站波浪钢屋盖檐下洗墙灯带 & 红色站名牌夜景泛光
+    st_x, st_z = 1076.26, -1375.04
+    g_lit.add_box(st_x, 18.7, st_z + 21.8, 108.0, 0.38, 0.32, 0xfff0cc)
+    g_lit.add_box(st_x, 25.4, st_z + 23.62, 24.8, 3.2, 0.14, 0xff6b52)
+
+    # 4) 中国丹阳国际眼镜城屋顶双镜框灯带 & 丹阳市博物馆金铜铭牌洗墙灯
+    gl_x, gl_z = 1227.31, -1075.63
+    g_lit.add_box(gl_x, 32.6, gl_z + 26.8, 28.0, 0.45, 0.38, 0xffd27a)
+    mu_x, mu_z = 2888.90, -399.20
+    g_lit.add_box(mu_x, 10.6, mu_z + 4.7, 17.4, 0.24, 0.22, 0xffd788)
+
+    # 5) 丹阳市人民医院 58m 天台停机坪航标灯 & 红十字背光
+    ho_x, ho_z = 878.0, -177.42
+    g_lit.add_box(ho_x, 6.58, ho_z + 37.26, 3.6, 1.05, 0.12, 0xff5a48)
+    g_lit.add_box(ho_x, 6.58, ho_z + 37.26, 1.05, 3.15, 0.12, 0xff5a48)
+    for ox in (-21.5, 21.5):
+        for oz in (-12.5, 12.5):
+            g_lit.add_box(ho_x + ox, 58.95, ho_z - 2.0 + oz, 0.42, 0.42, 0.42, 0x5ef0a8)
+
+
 def export_glb(groups: dict[str, MeshGroup]):
     materials = [
         {"name": "danyang_masonry_vcol", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0.05, "roughnessFactor": 0.84}},
@@ -1065,7 +1156,7 @@ def export_glb(groups: dict[str, MeshGroup]):
         bin_chunks.append(0)
 
     gltf_json = {
-        "asset": {"version": "2.0", "generator": "SDZGTA V8.5 Complete 12-Landmark Granular Danyang City Builder"},
+        "asset": {"version": "2.0", "generator": "SDZGTA V8.6 Living Granular 12-Landmark Danyang City Builder"},
         "scene": 0,
         "scenes": [{"name": "DanyangCityAll12Heroes", "nodes": list(range(len(nodes)))}],
         "nodes": nodes,
@@ -1091,27 +1182,27 @@ def export_glb(groups: dict[str, MeshGroup]):
     raw = OUT_GLB.read_bytes()
     sha256 = hashlib.sha256(raw).hexdigest()
     manifest = {
-        "version": "8.5.0",
+        "version": "8.6.0",
         "file": OUT_GLB.name,
         "bytes": len(raw),
         "sha256": sha256,
         "meshCount": len(meshes),
         "totalTris": total_tris,
         "landmarks": [
-            "万善塔(46.7m 7F可登顶 + 望河亭 + 180m运河栏杆)",
-            "万善大桥(水陆双层 + 4座市政跨河桥 + 3艘38m可登船大运河货船)",
-            "小东门历史水街 · 明万历开泰真圆弧石拱桥 · 老东街骑楼长廊 & 乌篷船",
-            "丹阳市人民医院(15F + 1F急诊大厅 + 120救护车 + 58m天台停机坪)",
+            "万善塔(46.7m 7F可登顶 + 望河亭 + 180m运河栏杆 + 夜景飞檐灯)",
+            "万善大桥(水陆双层 + 5座市政跨河桥 + 3艘38m可登船大运河货船)",
+            "小东门历史水街 · 明万历开泰真圆弧石拱桥吸水兽 · 老东街骑楼挑檐匾额 & 乌篷船",
+            "丹阳市人民医院(15F + 1F急诊大厅 + 120救护车 + 58m天台停机坪航标灯)",
             "中国丹阳国际眼镜城(6F弧幕 + 1-2F双扶梯光学中庭 + 眼镜广场雕塑)",
-            "丹阳站高铁综合枢纽(波浪钢屋盖 + 过轨天桥直达1/2站台 + 接触网 + 6编组CRH380A)",
+            "丹阳站高铁综合枢纽(波浪钢屋盖夜景灯 + 过轨天桥直达1/2站台 + 接触网 + 双股道CRH380A)",
             "丹凤公园九曲水榭 & 九曲河水利船闸控制楼",
-            "丹阳金鹰天地商业综合体(96m/80m双塔 + 68m可步行玻璃连廊 + 96m停机坪)",
-            "丹阳市博物馆 & 南朝齐梁独角麒麟/双角天禄石刻文化广场",
+            "丹阳金鹰天地商业综合体(96m/80m双塔夜景灯带 + 68m可步行玻璃连廊 + 96m停机坪)",
+            "丹阳市博物馆(青铜铭牌柱廊) & 南朝齐梁三叠云翼独角麒麟/双角天禄石刻广场",
             "练湖生态湿地观鹭洲 & 九曲木栈桥 + 双层曲阿观鹭阁",
         ],
     }
     OUT_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[SDZGTA V8.5] Built {OUT_GLB.name}: {len(raw)/1024:.1f} KB, {len(meshes)} hero meshes, {total_tris:,} tris, sha256={sha256[:12]}...")
+    print(f"[SDZGTA V8.6] Built {OUT_GLB.name}: {len(raw)/1024:.1f} KB, {len(meshes)} hero meshes, {total_tris:,} tris, sha256={sha256[:12]}...")
 
 
 def main():
@@ -1150,6 +1241,7 @@ def main():
         "lianhu_island_boardwalk_walk": MeshGroup("lianhu_island_boardwalk_walk", 0),
         "lianhu_island_pavilion_wood": MeshGroup("lianhu_island_pavilion_wood", 0),
         "lianhu_island_skipcol_roof": MeshGroup("lianhu_island_skipcol_roof", 3),
+        "danyang_night_skipcol_lights": MeshGroup("danyang_night_skipcol_lights", 0),
     }
 
     build_wanshan_pagoda(groups)
@@ -1162,6 +1254,7 @@ def main():
     build_golden_eagle_cbd(groups)
     build_qiliang_museum_and_beasts(groups)
     build_lianhu_heron_island(groups)
+    build_danyang_night_lights(groups)
     export_glb(groups)
 
 

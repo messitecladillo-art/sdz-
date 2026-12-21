@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { registerDynamicOpenZones } from '../CampusCoords.js';
 
 const _mat4 = new THREE.Matrix4();
 const _pos = new THREE.Vector3();
@@ -295,15 +296,33 @@ function createPitchedRoofGeo() {
   return g;
 }
 
+function makeShopAwningTex() {
+  if (typeof document === 'undefined') return makeHeadlessDummyTex();
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#9c2d23' : '#f2ead8';
+    ctx.fillRect(i * 32, 0, 32, 128);
+  }
+  ctx.fillStyle = 'rgba(20,16,12,0.22)';
+  ctx.fillRect(0, 108, 256, 20);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 /**
- * SDZGTA V8.5 — 丹阳全城 256m×256m 二级 LOD 复合建筑群 + 18 处可步入沿街骑楼商铺生成器
- * 每栋建筑均由多部件组合而成（裙房/主楼退台 + 坡顶青瓦/马头墙/电梯机房/太阳能热水器 + LOD0 凸阳台/空调外机/商铺招牌），
- * 彻底消除单方块盒子感，同时保持高帧率分块流式剔除！
+ * SDZGTA V8.6 — 丹阳全城 256m×256m 二级 LOD 复合建筑群 + 苏南小区院落微环境 + 24 处双层可步入沿街 CQB 底商生成器
+ * 每栋建筑均由多部件组合而成（裙房/主楼退台 + 坡顶青瓦/马头墙/电梯机房/太阳能热水器 + LOD0 小区围墙/蓝顶电动车棚/凸阳台/空调外机/商铺招牌），
+ * 全 24 处沿街底商均配敞开门洞、条纹遮阳棚、1F 货架桌椅、室内实走楼梯与 2F 临街狙击露台（1.14m 栏杆完美触发架枪稳镜）！
  */
 export function buildDanyangGranularBuildings(specs, helpers) {
-  const { addBox, addFloor, isClear } = helpers;
+  const { addBox, addFloor, addStairRamp } = helpers;
   const root = new THREE.Group();
-  root.name = 'SDZ_Danyang_CompoundBuildings_V85';
+  root.name = 'SDZ_Danyang_CompoundBuildings_V86';
 
   const facadeMats = [
     new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('jiangnan'), roughness: 0.88, metalness: 0.04 }),
@@ -317,8 +336,18 @@ export function buildDanyangGranularBuildings(specs, helpers) {
   const podiumStoneMat = new THREE.MeshStandardMaterial({ color: 0xc2bcb0, roughness: 0.82, metalness: 0.05 });
   const trimDetailMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: 0.80, metalness: 0.08 });
   const acUnitMat = new THREE.MeshStandardMaterial({ color: 0xd9dce0, roughness: 0.56, metalness: 0.32 });
-  const solarGlassMat = new THREE.MeshStandardMaterial({ color: 0x22384f, roughness: 0.18, metalness: 0.55 });
-  const shopSignMat = new THREE.MeshStandardMaterial({ map: makeShopSignboardAtlas(), roughness: 0.34, metalness: 0.12 });
+  const solarGlassMat = new THREE.MeshStandardMaterial({ color: 0x224668, roughness: 0.18, metalness: 0.52 });
+  const courtyardLawnMat = new THREE.MeshStandardMaterial({ color: 0x4f6d41, roughness: 0.92, metalness: 0.0 });
+  const shopSignAtlas = makeShopSignboardAtlas();
+  const shopSignMat = new THREE.MeshStandardMaterial({
+    map: shopSignAtlas,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: shopSignAtlas,
+    emissiveIntensity: 0.22,
+    roughness: 0.34,
+    metalness: 0.12,
+  });
+  const awningMat = new THREE.MeshStandardMaterial({ map: makeShopAwningTex(), roughness: 0.78, metalness: 0.04 });
   const interiorTileMat = new THREE.MeshStandardMaterial({ color: 0xd9d3c6, roughness: 0.72, metalness: 0.05 });
   const counterWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b492e, roughness: 0.74, metalness: 0.05 });
 
@@ -366,6 +395,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     const balconyItems = [];
     const acItems = [];
     const solarItems = [];
+    const courtyardLawnItems = [];
     const signGeos = [];
 
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxH = 0;
@@ -413,6 +443,25 @@ export function buildDanyangGranularBuildings(specs, helpers) {
         // Ground-floor neighborhood store signboard
         if (bi % 2 === 0) {
           pushAtlasSignQuad(signGeos, b.wx, baseY + 3.45, b.wz + b.d * 0.5 + 0.22, Math.min(9.2, b.w * 0.55), 1.4, 0, (bi * 5 + 4) % 16);
+        }
+        // V8.6 Sunan Residential Compound Courtyard Micro-Environment (pocket lawn + low brick-pier courtyard walls with wide open street entry + blue e-bike shed!)
+        courtyardLawnItems.push({ x: b.wx, y: baseY + 0.04, z: b.wz + b.d * 0.5 + 5.2, w: b.w * 0.84, h: 0.08, d: 6.4 });
+        // Left & right low perimeter courtyard walls leaving a wide 6.8m open gate gap in front
+        const sideW = Math.max(2.4, (b.w - 6.8) * 0.5);
+        balconyItems.push({ x: b.wx - (3.4 + sideW * 0.5), y: baseY + 0.72, z: b.wz + b.d * 0.5 + 8.6, w: sideW, h: 1.44, d: 0.32 });
+        balconyItems.push({ x: b.wx + (3.4 + sideW * 0.5), y: baseY + 0.72, z: b.wz + b.d * 0.5 + 8.6, w: sideW, h: 1.44, d: 0.32 });
+        // Gate pillars framing compound entry
+        balconyItems.push({ x: b.wx - 3.45, y: baseY + 1.05, z: b.wz + b.d * 0.5 + 8.6, w: 0.58, h: 2.1, d: 0.58 });
+        balconyItems.push({ x: b.wx + 3.45, y: baseY + 1.05, z: b.wz + b.d * 0.5 + 8.6, w: 0.58, h: 2.1, d: 0.58 });
+        // Blue polycarbonate e-bike / bicycle parking shed tucked along side of courtyard
+        if (bi % 2 === 0) {
+          const shedX = b.wx + b.w * 0.5 + 3.4;
+          const shedZ = b.wz + b.d * 0.15;
+          solarItems.push({ x: shedX, y: baseY + 2.35, z: shedZ, w: 4.4, h: 0.16, d: 8.6 });
+          balconyItems.push({ x: shedX - 1.9, y: baseY + 1.15, z: shedZ - 3.8, w: 0.16, h: 2.3, d: 0.16 });
+          balconyItems.push({ x: shedX + 1.9, y: baseY + 1.15, z: shedZ - 3.8, w: 0.16, h: 2.3, d: 0.16 });
+          balconyItems.push({ x: shedX - 1.9, y: baseY + 1.15, z: shedZ + 3.8, w: 0.16, h: 2.3, d: 0.16 });
+          balconyItems.push({ x: shedX + 1.9, y: baseY + 1.15, z: shedZ + 3.8, w: 0.16, h: 2.3, d: 0.16 });
         }
       } else if (b.styleIdx === 2) {
         // Grammar C: Danyang Optical Commercial — 2F Wide Podium + Illuminated Shop Fascia + Rooftop HVAC!
@@ -465,11 +514,12 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     addBoxInstances(lod1Group, unitBoxGeo, podiumStoneMat, podiumItems);
     addBoxInstances(lod1Group, pitchedRoofGeo, pitchedRoofMat, pitchedRoofs, true);
 
-    // LOD0 Detail Layer (visible ONLY within 520m & hidden inside campus!): parapets, balconies, gables, AC units, solar heaters & Chinese shop signs!
+    // LOD0 Detail Layer (visible ONLY within 520m & hidden inside campus!): parapets, balconies, courtyards, e-bike sheds, AC units, solar heaters & Chinese shop signs!
     addBoxInstances(lod0DetailGroup, unitBoxGeo, darkTileRoofMat, flatParapetCaps);
     addBoxInstances(lod0DetailGroup, unitBoxGeo, trimDetailMat, balconyItems);
     addBoxInstances(lod0DetailGroup, unitBoxGeo, acUnitMat, acItems);
     addBoxInstances(lod0DetailGroup, unitBoxGeo, solarGlassMat, solarItems);
+    addBoxInstances(lod0DetailGroup, unitBoxGeo, courtyardLawnMat, courtyardLawnItems);
     if (signGeos.length) {
       const mergedSigns = mergeGeometries(signGeos, false);
       signGeos.forEach((g) => g.dispose());
@@ -495,14 +545,14 @@ export function buildDanyangGranularBuildings(specs, helpers) {
   }
 
   // =========================================================================
-  // 18 Walk-In Street-Corner Shops (可步入沿街骑楼底商 — True Open Doorway CQB!)
-  // Every shop sits flush along a main sidewalk with an unobstructed 3.8m doorway,
-  // tiled interior floor, counter, merchandise racks, upper story & Chinese signboard!
+  // V8.6: 24 Two-Story Walkable CQB Street-Corner Shops (1F Storefront + Awning + Walkable Interior Stairs + 2F Street-Overlook Sniper Balcony!)
+  // Every shop has an unobstructed 4.2m 1F doorway, interior furniture, walkable wooden stairs up to +3.24m 2F,
+  // and a cantilevered 2F balcony with a 1.14m balustrade that triggers tactical rifle cover-bracing!
   // =========================================================================
   const WALKIN_SHOP_CANDIDATES = [
     // 新民中路—新民东路南/北侧 (facing road wz = -66.53)
-    { id: 'shop_xinmin_1', name: '云阳书局 · 沿街店', x: 642, z: -43.0, faceDir: -1, signIdx: 4 },
-    { id: 'shop_xinmin_2', name: '延陵肴肉面馆', x: 742, z: -90.0, faceDir: 1, signIdx: 3 },
+    { id: 'shop_xinmin_1', name: '云阳书局 · 沿街双层店', x: 642, z: -43.0, faceDir: -1, signIdx: 4 },
+    { id: 'shop_xinmin_2', name: '延陵肴肉面馆 · 二楼雅座', x: 742, z: -90.0, faceDir: 1, signIdx: 3 },
     { id: 'shop_xinmin_3', name: '益丰便民药房', x: 985, z: -43.0, faceDir: -1, signIdx: 5 },
     { id: 'shop_xinmin_4', name: '曲阿封缸老酒坊', x: 1320, z: -90.0, faceDir: 1, signIdx: 2 },
     { id: 'shop_xinmin_5', name: '万善文创咖啡馆', x: 1560, z: -43.0, faceDir: -1, signIdx: 13 },
@@ -511,20 +561,27 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     { id: 'shop_yunyang_1', name: '练湖生鲜超市', x: 401.5, z: -220, faceDir: -2, signIdx: 6 },
     { id: 'shop_yunyang_2', name: '中国邮政便民站', x: 354.5, z: -520, faceDir: 2, signIdx: 9 },
     { id: 'shop_yunyang_3', name: '江南糕团老店', x: 401.5, z: 320, faceDir: -2, signIdx: 11 },
+    { id: 'shop_danfeng_1', name: '丹凤便民大药房', x: 354.5, z: -310, faceDir: 2, signIdx: 5 },
     // 丹桂路—车站路 & 眼镜城商圈
     { id: 'shop_chezhan_1', name: '丹阳精工眼镜旗舰店', x: 1161.5, z: -920, faceDir: -2, signIdx: 0 },
     { id: 'shop_chezhan_2', name: '视光配镜中心', x: 1118.5, z: -1160, faceDir: 2, signIdx: 1 },
     { id: 'shop_chezhan_3', name: '明眸光学镜片行', x: 1161.5, z: -520, faceDir: -2, signIdx: 12 },
     { id: 'shop_optical_1', name: '新民数码通讯', x: 920, z: -998.5, faceDir: -1, signIdx: 10 },
-    // 站前大道 & 老东街 & 东方路 CBD
+    // 站前大道 & 老东街 & 万善路 & 东方路 CBD & 练湖西线
     { id: 'shop_station_1', name: '丹阳五金机电行', x: 860, z: -1290.0, faceDir: -1, signIdx: 8 },
+    { id: 'shop_station_2', name: '高铁站前延陵面馆', x: 960, z: -1290.0, faceDir: -1, signIdx: 3 },
     { id: 'shop_laodong_1', name: '老东街临河茶社', x: 586, z: 112.0, faceDir: 1, signIdx: 7 },
+    { id: 'shop_wanshan_1', name: '万善茶韵古玩阁', x: 1682, z: 36.0, faceDir: -2, signIdx: 7 },
     { id: 'shop_dongfang_1', name: '金鹰奢尚便利店', x: 2823.5, z: 460, faceDir: 2, signIdx: 6 },
     { id: 'shop_dongfang_2', name: '齐梁工艺石艺馆', x: 2876.5, z: -180, faceDir: -2, signIdx: 15 },
+    { id: 'shop_goldeneagle_2', name: '金鹰南岸精品眼镜', x: 2640, z: 718.0, faceDir: 1, signIdx: 0 },
+    { id: 'shop_qiliang_2', name: '齐梁文化古籍书店', x: 2580, z: -298.0, faceDir: -1, signIdx: 4 },
     { id: 'shop_kaifa_1', name: '运河东岸便民超市', x: 1988.5, z: 140, faceDir: -2, signIdx: 14 },
+    { id: 'shop_lianhu_1', name: '练湖湿地观景咖啡', x: -1222, z: -520, faceDir: -2, signIdx: 13 },
   ];
 
   const walkInShops = [];
+  const shopOpenZones = [];
   const shopGroup = new THREE.Group();
   shopGroup.name = 'danyang_walkin_corner_shops';
   const shopWallGeos = [];
@@ -532,6 +589,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
   const shopCounterGeos = [];
   const shopRoofGeos = [];
   const shopSignGeos = [];
+  const shopAwningGeos = [];
 
   const pushLocalBox = (arr, cx, cy, cz, w, h, d, lx, ly, lz, yaw) => {
     const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
@@ -551,28 +609,83 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     const yaw = s.faceDir === 1 ? 0 : s.faceDir === -1 ? Math.PI : s.faceDir === 2 ? Math.PI * 0.5 : -Math.PI * 0.5;
     const fx = Math.sin(yaw), fz = Math.cos(yaw); // Local +Z in world space
     const rx = Math.cos(yaw), rz = -Math.sin(yaw); // Local +X in world space
+    const rot90 = Math.abs(rx) < 0.5;
     const y0 = -0.56;
-    const sw = 12.0, sd = 10.0, h1 = 4.2, hUpper = 6.8;
+    const sw = 12.6, sd = 10.6, h1 = 3.80, h2 = 3.60;
+    const y2 = y0 + h1;       // +3.24m walkable 2F floor & street-overlook sniper balcony!
+    const yRoof = y2 + h2;    // +6.84m roof eave
+
+    const toWorldXZ = (lx, lz) => [s.x + lx * rx + lz * fx, s.z + lx * rz + lz * fz];
+    const addLocalFloor = (lx, lz, bw, bd, y, role = 'tile') => {
+      const [wx, wz] = toWorldXZ(lx, lz);
+      addFloor(wx, wz, rot90 ? bd : bw, rot90 ? bw : bd, y, role);
+    };
+    const addLocalObb = (lx, lz, bw, bd, lo, hi, kind = 'shop_wall') => {
+      const [wx, wz] = toWorldXZ(lx, lz);
+      addBox(wx, wz, rot90 ? bd : bw, rot90 ? bw : bd, lo, hi, kind);
+    };
 
     // 1. Walkable 1F Interior Tile Floor + Entrance Apron extending out to sidewalk!
-    pushLocalBox(shopFloorGeos, s.x, y0, s.z, sw, 0.24, sd + 2.4, 0, -0.12, 1.0, yaw);
-    addFloor(s.x, s.z, Math.abs(rx) > 0.5 ? sw : sd + 2.4, Math.abs(rx) > 0.5 ? sd + 2.4 : sw, y0, 'tile');
-    // Also add 2F ceiling/roof floor
-    addFloor(s.x, s.z, Math.abs(rx) > 0.5 ? sw : sd, Math.abs(rx) > 0.5 ? sd : sw, y0 + h1 + hUpper, 'stone');
+    pushLocalBox(shopFloorGeos, s.x, y0, s.z, sw, 0.24, sd + 2.6, 0, -0.12, 0.9, yaw);
+    addLocalFloor(0, 0.9, sw, sd + 2.6, y0, 'tile');
 
-    // 2. 3 Solid Perimeter Walls + 2 Front Side Piers (leaving a 3.8m WIDE OPEN DOORWAY in the center!)
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, sw, h1, 0.45, 0, h1 * 0.5, -sd * 0.5 + 0.22, yaw); // Back wall
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.45, h1, sd, -sw * 0.5 + 0.22, h1 * 0.5, 0, yaw); // Left wall
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.45, h1, sd, sw * 0.5 - 0.22, h1 * 0.5, 0, yaw);  // Right wall
-    // Front piers flanking the 3.8m doorway (pier width = (12 - 3.8)/2 = 4.1m)
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.0, h1, 0.45, -4.0, h1 * 0.5, sd * 0.5 - 0.22, yaw);
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.0, h1, 0.45, 4.0, h1 * 0.5, sd * 0.5 - 0.22, yaw);
-    // Upper 2F-3F solid architectural massing above the open 1F shop (starts cleanly at y0 + h1!)
-    pushLocalBox(shopWallGeos, s.x, y0, s.z, sw + 0.4, hUpper, sd + 0.4, 0, h1 + hUpper * 0.5, 0, yaw);
-    // Crisp dark-tile pitched roof over shop building
+    // 2. Walkable 2F Slabs cleanly framing the right-hand stairwell opening (lx: +3.5..+6.1, lz: -2.6..+2.65)!
+    // 2a. Main 2F Room + Full +1.5m Cantilevered Street-Overlook Sniper Balcony (lx: -6.3..+3.5, lz: -5.3..+6.8)
+    pushLocalBox(shopFloorGeos, s.x, y2, s.z, 9.8, 0.22, 12.1, -1.4, -0.11, 0.75, yaw);
+    addLocalFloor(-1.4, 0.75, 9.8, 12.1, y2, 'wood');
+    // 2b. Rear-Right 2F Stair Top Landing (lx: +3.5..+6.3, lz: -5.3..-2.60)
+    pushLocalBox(shopFloorGeos, s.x, y2, s.z, 2.8, 0.22, 2.70, 4.9, -0.11, -3.95, yaw);
+    addLocalFloor(4.9, -3.95, 2.8, 2.70, y2, 'wood');
+    // 2c. Front-Right 2F Corner & Full-Width Right Balcony Slab (lx: +3.5..+6.3, lz: +2.65..+6.8; 3.58m headroom over 1F stair foot!)
+    pushLocalBox(shopFloorGeos, s.x, y2, s.z, 2.8, 0.22, 4.15, 4.9, -0.11, 4.725, yaw);
+    addLocalFloor(4.9, 4.725, 2.8, 4.15, y2, 'wood');
+    // Roof floor slab
+    pushLocalBox(shopFloorGeos, s.x, yRoof, s.z, sw + 0.2, 0.22, sd + 0.2, 0, -0.11, 0, yaw);
+    addLocalFloor(0, 0, sw, sd, yRoof, 'stone');
+
+    // 3. Walkable Right-Side Interior Staircase (12 visual stepped wooden treads + smooth slopedTris stair ramp!)
+    const stairSteps = 12;
+    for (let st = 0; st < stairSteps; st++) {
+      const t = (st + 0.5) / stairSteps;
+      const stepLz = 2.6 - t * 5.2;
+      const stepH = (st + 1) * (h1 / stairSteps);
+      pushLocalBox(shopCounterGeos, s.x, y0, s.z, 2.3, 0.24, 0.48, 4.75, stepH - 0.12, stepLz, yaw);
+    }
+    // Inner stair stringer guard rail (lx = +3.52) on 1F + 1.10m 2F stairwell safety balustrades (left & front edges of opening!)
+    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.14, 1.10, 5.2, 3.52, 0.55, 0.0, yaw);
+    pushLocalBox(shopCounterGeos, s.x, y2, s.z, 0.16, 1.10, 5.20, 3.46, 0.55, 0.05, yaw);
+    pushLocalBox(shopCounterGeos, s.x, y2, s.z, 2.68, 1.10, 0.16, 4.76, 0.55, 2.62, yaw);
+    if (addStairRamp) {
+      addStairRamp(s.x, s.z, 3.55, 6.05, 2.65, y0, -2.65, y2, yaw);
+    }
+
+    // 4. 1F Perimeter Walls + Front Piers (4.2m WIDE OPEN DOORWAY in center!) + Header Lintel + Smooth Interior Plaster Liners
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, sw, h1 + h2, 0.45, 0, (h1 + h2) * 0.5, -sd * 0.5 + 0.22, yaw); // Full 2-story back wall
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.45, h1 + h2, sd, -sw * 0.5 + 0.22, (h1 + h2) * 0.5, 0, yaw); // Full 2-story left wall
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 0.45, h1 + h2, sd, sw * 0.5 - 0.22, (h1 + h2) * 0.5, 0, yaw);  // Full 2-story right wall
+    // Thin smooth plaster interior liners (merged into shopFloorGeos = 0 extra DC, hides exterior window texture inside rooms!)
+    pushLocalBox(shopFloorGeos, s.x, y0, s.z, sw - 0.96, h1 + h2 - 0.24, 0.06, 0, (h1 + h2) * 0.5, -sd * 0.5 + 0.48, yaw);
+    pushLocalBox(shopFloorGeos, s.x, y0, s.z, 0.06, h1 + h2 - 0.24, sd - 0.96, -sw * 0.5 + 0.48, (h1 + h2) * 0.5, 0, yaw);
+    pushLocalBox(shopFloorGeos, s.x, y0, s.z, 0.06, h1 + h2 - 0.24, sd - 0.96, sw * 0.5 - 0.48, (h1 + h2) * 0.5, 0, yaw);
+    // 1F Front piers flanking 4.2m doorway (lx ∈ [-2.1..+2.1]) + header beam
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.2, h1, 0.45, -4.2, h1 * 0.5, sd * 0.5 - 0.22, yaw);
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.2, h1, 0.45, 4.2, h1 * 0.5, sd * 0.5 - 0.22, yaw);
+    pushLocalBox(shopWallGeos, s.x, y0, s.z, 4.4, 0.65, 0.45, 0, h1 - 0.32, sd * 0.5 - 0.22, yaw);
+
+    // 5. 2F Street-Facing Panoramic Archway (6.4m wide!) + Full-Width 12.6m Cantilevered Balcony Waist Balustrade (1.14m = exact probeCoverBrace height!)
+    pushLocalBox(shopWallGeos, s.x, y2, s.z, 3.1, h2, 0.45, -4.75, h2 * 0.5, sd * 0.5 - 0.22, yaw);
+    pushLocalBox(shopWallGeos, s.x, y2, s.z, 3.1, h2, 0.45, 4.75, h2 * 0.5, sd * 0.5 - 0.22, yaw);
+    pushLocalBox(shopWallGeos, s.x, y2, s.z, 6.6, 0.65, 0.45, 0, h2 - 0.32, sd * 0.5 - 0.22, yaw);
+    // Full-Width 2F Balcony Balustrade (front + left/right cheeks, 1.14m tall — clean plaster/stone material!)
+    pushLocalBox(shopFloorGeos, s.x, y2, s.z, sw, 1.14, 0.24, 0, 0.57, 6.68, yaw);
+    pushLocalBox(shopFloorGeos, s.x, y2, s.z, 0.24, 1.14, 1.50, -6.18, 0.57, 6.05, yaw);
+    pushLocalBox(shopFloorGeos, s.x, y2, s.z, 0.24, 1.14, 1.50, 6.18, 0.57, 6.05, yaw);
+
+    // 6. Protruding Striped Fabric Shopfront Awning (遮阳雨棚) & Dark-Tile Pitched Roof!
+    pushLocalBox(shopAwningGeos, s.x, y0, s.z, 6.8, 0.20, 1.55, 0, 3.30, sd * 0.5 + 0.72, yaw);
     const rg = pitchedRoofGeo.clone();
-    rg.scale(sw + 1.0, 2.4, sd + 1.0);
-    rg.translate(0, h1 + hUpper, 0);
+    rg.scale(sw + 1.1, 2.5, sd + 1.1);
+    rg.translate(0, h1 + h2, 0);
     _pos.set(s.x, y0, s.z);
     _euler.set(0, yaw, 0);
     _quat.setFromEuler(_euler);
@@ -581,52 +694,85 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     rg.applyMatrix4(_mat4);
     shopRoofGeos.push(rg);
 
-    // Interior service counter (near back wall, clear of doorway!) & left/right display shelves
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 4.6, 1.08, 0.85, 0, 0.54, -2.6, yaw);
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.72, 1.85, 4.2, -4.8, 0.92, -0.4, yaw);
-    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.72, 1.85, 4.2, 4.8, 0.92, -0.4, yaw);
+    // 7. 1F Interior Furnishings (left-side service counter, wall merchandise shelves, cafe/noodle table & stools — right stair corridor 100% clear!)
+    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 4.4, 1.06, 0.85, -2.2, 0.53, -3.1, yaw);
+    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.68, 1.95, 4.4, -5.55, 0.97, -0.4, yaw);
+    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 1.35, 0.76, 1.35, -2.8, 0.38, 1.2, yaw);
+    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.42, 0.46, 0.42, -3.8, 0.23, 1.2, yaw);
+    pushLocalBox(shopCounterGeos, s.x, y0, s.z, 0.42, 0.46, 0.42, -1.8, 0.23, 1.2, yaw);
+    // 2F Tactical Cover Desk inside 2F room (offset west so central aisle to sniper balcony stays wide open!)
+    pushLocalBox(shopCounterGeos, s.x, y2, s.z, 2.4, 0.88, 0.95, -3.7, 0.44, -1.6, yaw);
 
-    // Illuminated Chinese Shopfront Signboard directly over the open 3.8m doorway!
+    // 8. Illuminated Chinese Shopfront Signboard mounted cleanly above the 1F awning!
     pushAtlasSignQuad(
       shopSignGeos,
-      s.x + fx * (sd * 0.5 + 0.28),
-      y0 + h1 + 0.65,
-      s.z + fz * (sd * 0.5 + 0.28),
-      8.6,
-      1.48,
+      s.x + fx * (sd * 0.5 + 0.30),
+      y0 + h1 + 0.12,
+      s.z + fz * (sd * 0.5 + 0.30),
+      8.8,
+      1.42,
       yaw,
       s.signIdx
     );
 
-    // Exact non-blocking OBB colliders for the 3 walls + 2 front piers + upper floors (ZERO box blocking doorway!)
-    const addLocalObb = (lx, lz, bw, bd, lo, hi) => {
-      const wx = s.x + lx * rx + lz * fx;
-      const wz = s.z + lx * rz + lz * fz;
-      const rot90 = Math.abs(rx) < 0.5;
-      addBox(wx, wz, rot90 ? bd : bw, rot90 ? bw : bd, lo, hi, 'shop_wall');
-    };
-    addLocalObb(0, -sd * 0.5 + 0.22, sw, 0.55, y0 - 0.2, y0 + h1);     // Back wall
-    addLocalObb(-sw * 0.5 + 0.22, 0, 0.55, sd, y0 - 0.2, y0 + h1);     // Left wall
-    addLocalObb(sw * 0.5 - 0.22, 0, 0.55, sd, y0 - 0.2, y0 + h1);      // Right wall
-    addLocalObb(-4.0, sd * 0.5 - 0.22, 3.8, 0.55, y0 - 0.2, y0 + h1);  // Front left pier
-    addLocalObb(4.0, sd * 0.5 - 0.22, 3.8, 0.55, y0 - 0.2, y0 + h1);   // Front right pier
-    addLocalObb(0, -2.6, 4.4, 0.8, y0, y0 + 1.08);                     // Back counter cover
-    // Upper stories start at y0 + h1 (clear 4.2m 1F headroom!)
-    addLocalObb(0, 0, sw + 0.2, sd + 0.2, y0 + h1, y0 + h1 + hUpper);
+    // 9. Exact Non-Blocking OBB Colliders for 1F & 2F Walls + Full-Width 2F Balcony & Stairwell Guardrails!
+    addLocalObb(0, -sd * 0.5 + 0.22, sw, 0.55, y0 - 0.2, yRoof);            // 1F+2F Back wall
+    addLocalObb(-sw * 0.5 + 0.22, 0, 0.55, sd, y0 - 0.2, yRoof);            // 1F+2F Left wall
+    addLocalObb(sw * 0.5 - 0.22, 0, 0.55, sd, y0 - 0.2, yRoof);             // 1F+2F Right wall
+    addLocalObb(-4.2, sd * 0.5 - 0.22, 4.1, 0.55, y0 - 0.2, y2);            // 1F Front left pier
+    addLocalObb(4.2, sd * 0.5 - 0.22, 4.1, 0.55, y0 - 0.2, y2);             // 1F Front right pier
+    addLocalObb(-4.75, sd * 0.5 - 0.22, 3.0, 0.55, y2, yRoof);              // 2F Front left pier
+    addLocalObb(4.75, sd * 0.5 - 0.22, 3.0, 0.55, y2, yRoof);               // 2F Front right pier
+    addLocalObb(0, 6.68, sw, 0.32, y2, y2 + 1.14, 'balcony_rail');          // Full-Width 2F Sniper Balcony front balustrade (1.14m!)
+    addLocalObb(-6.18, 6.05, 0.32, 1.50, y2, y2 + 1.14, 'balcony_rail');    // 2F Balcony left cheek
+    addLocalObb(6.18, 6.05, 0.32, 1.50, y2, y2 + 1.14, 'balcony_rail');     // 2F Balcony right cheek
+    addLocalObb(3.46, 0.05, 0.24, 5.20, y2, y2 + 1.10, 'balcony_rail');     // 2F Stairwell left safety guardrail
+    addLocalObb(4.76, 2.62, 2.68, 0.24, y2, y2 + 1.10, 'balcony_rail');     // 2F Stairwell front safety guardrail
+    addLocalObb(-2.2, -3.1, 4.3, 0.80, y0, y0 + 1.06, 'shop_counter');      // 1F Counter cover
+    addLocalObb(-5.55, -0.4, 0.68, 4.3, y0, y0 + 1.95, 'shop_counter');     // 1F Left wall shelf
+    addLocalObb(-3.7, -1.6, 2.3, 0.90, y2, y2 + 0.88, 'shop_counter');      // 2F Desk cover
+
+    const [entryX, entryZ] = toWorldXZ(0, sd * 0.5 + 2.4);
+    const [interiorX, interiorZ] = toWorldXZ(0.4, 1.2);
+    const [stairBottomX, stairBottomZ] = toWorldXZ(4.75, 2.95);
+    const [stairTopX, stairTopZ] = toWorldXZ(4.75, -3.75);
+    const [balconyX, balconyZ] = toWorldXZ(-0.8, 5.92);
+    const balconyFaceYaw = Math.atan2(-fx, -fz);
+
+    shopOpenZones.push({
+      id: `open_${s.id}`,
+      name: s.name,
+      minX: s.x - 9.0,
+      maxX: s.x + 9.0,
+      minZ: s.z - 9.0,
+      maxZ: s.z + 9.0,
+      minY: -1.0,
+      maxY: yRoof + 1.5,
+    });
 
     walkInShops.push({
       id: s.id,
       name: s.name,
       x: s.x,
       z: s.z,
-      entryX: +(s.x + fx * (sd * 0.5 + 2.4)).toFixed(2),
-      entryZ: +(s.z + fz * (sd * 0.5 + 2.4)).toFixed(2),
-      interiorX: +(s.x + fx * 0.4).toFixed(2),
-      interiorZ: +(s.z + fz * 0.4).toFixed(2),
+      entryX: +entryX.toFixed(2),
+      entryZ: +entryZ.toFixed(2),
+      interiorX: +interiorX.toFixed(2),
+      interiorZ: +interiorZ.toFixed(2),
+      stairBottomX: +stairBottomX.toFixed(2),
+      stairBottomZ: +stairBottomZ.toFixed(2),
+      stairTopX: +stairTopX.toFixed(2),
+      stairTopZ: +stairTopZ.toFixed(2),
+      balconyX: +balconyX.toFixed(2),
+      balconyZ: +balconyZ.toFixed(2),
+      balconyFaceYaw,
       floorY: y0,
+      floor2Y: y2,
       yaw,
     });
   }
+
+  registerDynamicOpenZones(shopOpenZones);
 
   if (shopWallGeos.length) {
     const mW = mergeGeometries(shopWallGeos, false); shopWallGeos.forEach((g) => g.dispose());
@@ -634,11 +780,13 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     const mC = mergeGeometries(shopCounterGeos, false); shopCounterGeos.forEach((g) => g.dispose());
     const mR = mergeGeometries(shopRoofGeos, false); shopRoofGeos.forEach((g) => g.dispose());
     const mS = mergeGeometries(shopSignGeos, false); shopSignGeos.forEach((g) => g.dispose());
+    const mA = mergeGeometries(shopAwningGeos, false); shopAwningGeos.forEach((g) => g.dispose());
     if (mW) { const o = new THREE.Mesh(mW, facadeMats[0]); o.receiveShadow = true; shopGroup.add(o); }
     if (mF) { const o = new THREE.Mesh(mF, interiorTileMat); o.receiveShadow = true; shopGroup.add(o); }
     if (mC) { const o = new THREE.Mesh(mC, counterWoodMat); o.receiveShadow = true; shopGroup.add(o); }
     if (mR) { const o = new THREE.Mesh(mR, darkTileRoofMat); o.receiveShadow = true; shopGroup.add(o); }
     if (mS) shopGroup.add(new THREE.Mesh(mS, shopSignMat));
+    if (mA) { const o = new THREE.Mesh(mA, awningMat); o.receiveShadow = true; shopGroup.add(o); }
   }
   root.add(shopGroup);
 
@@ -647,6 +795,10 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     chunks,
     shopGroup,
     walkInShops,
+    shopSignMat,
+    setNightFactor(nf = 0) {
+      shopSignMat.emissiveIntensity = 0.16 + nf * 1.15;
+    },
     buildingCount: specs.length + walkInShops.length,
   };
 }

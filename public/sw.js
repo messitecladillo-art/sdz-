@@ -1,5 +1,5 @@
-const CACHE = 'sdzgta-v85-assets';
-const PRECACHE = ['/', '/index.html', '/dist/sdzgta.bundle.js?v=8.5.0', '/manifest.json', '/assets/map.jpg'];
+const CACHE = 'sdzgta-v86-final';
+const PRECACHE = ['/', '/index.html', '/dist/sdzgta.bundle.js?v=8.6.0', '/manifest.json', '/assets/map.jpg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

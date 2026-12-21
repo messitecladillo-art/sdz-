@@ -1,0 +1,461 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { WATER_Y, GRAND_CANAL_POLYLINE } from '../CampusCoords.js';
+
+const _mat4 = new THREE.Matrix4();
+const _pos = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _scale = new THREE.Vector3(1, 1, 1);
+const _euler = new THREE.Euler();
+const _color = new THREE.Color();
+
+function paintGeo(g, hex) {
+  const geo = g.index ? g.toNonIndexed() : g;
+  if (geo.attributes.uv) geo.deleteAttribute('uv');
+  const cnt = geo.attributes.position.count;
+  const arr = new Float32Array(cnt * 3);
+  _color.setHex(hex);
+  for (let i = 0; i < cnt; i++) {
+    arr[i * 3] = _color.r;
+    arr[i * 3 + 1] = _color.g;
+    arr[i * 3 + 2] = _color.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
+function buildTrafficVehicleBodyGeo() {
+  const parts = [];
+  const lower = new THREE.BoxGeometry(1.88, 0.66, 4.42).toNonIndexed();
+  lower.translate(0, 0.56, 0);
+  parts.push(lower);
+  const bumperF = new THREE.BoxGeometry(1.90, 0.24, 0.22).toNonIndexed();
+  bumperF.translate(0, 0.34, 2.24);
+  parts.push(bumperF);
+  const bumperR = new THREE.BoxGeometry(1.90, 0.24, 0.22).toNonIndexed();
+  bumperR.translate(0, 0.34, -2.24);
+  parts.push(bumperR);
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+function buildTrafficCabinAndWheelsGeo() {
+  const parts = [];
+  const cab = paintGeo(new THREE.BoxGeometry(1.62, 0.58, 2.22), 0x263846);
+  cab.translate(0, 1.16, -0.15);
+  parts.push(cab);
+  for (const wx of [-0.90, 0.90]) {
+    for (const wz of [-1.32, 1.32]) {
+      const wh = paintGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 8), 0x1e2226);
+      wh.rotateZ(Math.PI * 0.5);
+      wh.translate(wx, 0.32, wz);
+      parts.push(wh);
+    }
+  }
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+function buildTrafficLightsGeo() {
+  const parts = [];
+  for (const lx of [-0.64, 0.64]) {
+    const hl = paintGeo(new THREE.BoxGeometry(0.32, 0.16, 0.08), 0xfff3cc);
+    hl.translate(lx, 0.64, 2.25);
+    parts.push(hl);
+    const tl = paintGeo(new THREE.BoxGeometry(0.34, 0.14, 0.08), 0xff2f28);
+    tl.translate(lx, 0.66, -2.25);
+    parts.push(tl);
+  }
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+function buildCruisingBargeGeo() {
+  const parts = [];
+  // 32m Sunan river steel cargo barge hull
+  const hull = paintGeo(new THREE.BoxGeometry(7.6, 1.55, 30.0), 0x38434c);
+  hull.translate(0, 0.52, 0);
+  parts.push(hull);
+  const bow = paintGeo(new THREE.BoxGeometry(5.6, 1.45, 3.6), 0x9b362b);
+  bow.translate(0, 0.65, 16.4);
+  parts.push(bow);
+  const cargo = paintGeo(new THREE.BoxGeometry(6.4, 1.05, 18.0), 0xaa9a78);
+  cargo.translate(0, 1.55, 1.2);
+  parts.push(cargo);
+  const cabin = paintGeo(new THREE.BoxGeometry(6.2, 3.1, 5.6), 0xe8e5dc);
+  cabin.translate(0, 2.65, -10.8);
+  parts.push(cabin);
+  const band = paintGeo(new THREE.BoxGeometry(6.35, 0.75, 5.75), 0x244869);
+  band.translate(0, 3.15, -10.8);
+  parts.push(band);
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+function buildExpressCrh380aGeo() {
+  const parts = [];
+  // 6-car streamlined Huning Intercity CRH380A along X axis (146m total length!)
+  for (let ci = -2; ci <= 3; ci++) {
+    const cx = (ci - 0.5) * 23.8;
+    const body = paintGeo(new THREE.BoxGeometry(23.0, 3.4, 3.32), 0xf0f4f8);
+    body.translate(cx, 1.92, 0);
+    parts.push(body);
+    const stripe = paintGeo(new THREE.BoxGeometry(23.1, 0.46, 3.38), 0x1a58a6);
+    stripe.translate(cx, 1.12, 0);
+    parts.push(stripe);
+    const win = paintGeo(new THREE.BoxGeometry(21.4, 0.88, 3.38), 0x263d52);
+    win.translate(cx, 2.22, 0);
+    parts.push(win);
+    if (ci === -1 || ci === 2) {
+      const pant = paintGeo(new THREE.BoxGeometry(2.0, 0.85, 1.3), 0x4b535c);
+      pant.translate(cx, 4.05, 0);
+      parts.push(pant);
+    }
+  }
+  for (const side of [-1, 1]) {
+    const nx = side * 74.0;
+    const n1 = paintGeo(new THREE.BoxGeometry(7.2, 2.3, 3.12), 0xf0f4f8);
+    n1.translate(nx, 1.52, 0);
+    parts.push(n1);
+    const n2 = paintGeo(new THREE.BoxGeometry(4.4, 1.4, 2.42), 0xf0f4f8);
+    n2.translate(nx + side * 4.5, 1.06, 0);
+    parts.push(n2);
+    const hl = paintGeo(new THREE.BoxGeometry(0.45, 0.36, 1.65), 0xfff5d4);
+    hl.translate(nx + side * 6.8, 0.92, 0);
+    parts.push(hl);
+  }
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+function samplePolyline(pts, tNorm) {
+  const t = ((tNorm % 1) + 1) % 1;
+  let total = 0;
+  const segLens = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    segLens.push(d);
+    total += d;
+  }
+  let target = t * total;
+  for (let i = 0; i < segLens.length; i++) {
+    if (target <= segLens[i] || i === segLens.length - 1) {
+      const u = segLens[i] > 1e-4 ? Math.max(0, Math.min(1, target / segLens[i])) : 0;
+      const ax = pts[i][0], az = pts[i][1];
+      const bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const dx = bx - ax, dz = bz - az;
+      return {
+        x: ax + dx * u,
+        z: az + dz * u,
+        yaw: Math.atan2(dx, dz),
+      };
+    }
+    target -= segLens[i];
+  }
+  return { x: pts[0][0], z: pts[0][1], yaw: 0 };
+}
+
+function wanshanBridgeHeightAtX(x) {
+  // Smoothly matches Wanshan Bridge (+6.6m across Grand Canal x ∈ [1718..1908])
+  if (x <= 1718 || x >= 1908) return -0.58;
+  if (x < 1762) return -0.58 + ((x - 1718) / 44) * 7.18;
+  if (x <= 1864) return 6.60;
+  return 6.60 - ((x - 1864) / 44) * 7.18;
+}
+
+function jianduBridgeHeightAtZ(z) {
+  // Smoothly arches over Jiandu River on Yunyang Rd (x=378, z≈141)
+  const d = Math.abs(z - 141.0);
+  if (d >= 24) return -0.58;
+  return -0.58 + Math.cos((d / 24) * Math.PI * 0.5) * 2.85;
+}
+
+/**
+ * SDZGTA V8.6 — 丹阳全城活体动态交通、运河航运与沪宁城际二股道动车组引擎
+ * - 36 台自主市政车流（丹阳绿银出租、丹阳公交、苏南家轿与货运厢车），严格遵循四向红绿灯相位停车/起步与遇玩家礼让（仅 3 DC）
+ * - 2 艘 32m 京杭大运河航行货船（自南向北/自北向南穿行万善大桥桥洞，仅 1 DC）
+ * - 1 列 6 节编组 CRH380A 高铁动车沿丹阳站北侧二股道（z=-1415.6）周期进站停靠 8s 再加速离站（仅 1 DC）
+ * - 全组挂于 DanyangCityStreamer 之下，校内地面层自动剔除（南门 0 额外 DC！）
+ */
+export function buildDanyangLiveTraffic(streetscape) {
+  const root = new THREE.Group();
+  root.name = 'SDZ_Danyang_LiveTraffic_V86';
+
+  const ROUTES = [
+    { id: 'dongfang', axis: 'ns', coord: 2850, min: -1460, max: 1000, laneOff: 8.2, count: 6, speed: 15.5 },
+    { id: 'xinmin_canal', axis: 'ew', coord: -66.53, min: 410, max: 3040, laneOff: 5.4, count: 6, speed: 13.5, hasWanshanBridge: true },
+    { id: 'zhanqian', axis: 'ew', coord: -1315, min: -220, max: 1410, laneOff: 6.5, count: 5, speed: 14.5 },
+    { id: 'yunyang', axis: 'ns', coord: 378, min: -1460, max: 940, laneOff: 5.4, count: 4, speed: 12.5, hasJianduBridge: true },
+    { id: 'dangui_chezhan', axis: 'ns', coord: 1140, min: -1270, max: 860, laneOff: 4.8, count: 4, speed: 12.0 },
+    { id: 'kaifa', axis: 'ns', coord: 1965, min: -1360, max: 960, laneOff: 5.4, count: 4, speed: 14.0 },
+    { id: 'golden_eagle_ave', axis: 'ew', coord: 742, min: 2010, max: 3080, laneOff: 5.4, count: 4, speed: 13.0 },
+    { id: 'qiliang_rd', axis: 'ew', coord: -322.0, min: 2010, max: 3080, laneOff: 4.8, count: 3, speed: 12.5 },
+  ];
+
+  // Pre-index intersection stop coordinates for each route
+  const intersectionsByRoute = new Map();
+  for (const r of ROUTES) {
+    const stops = [];
+    for (const inter of streetscape?.intersections || []) {
+      if (r.axis === 'ew' && Math.abs(inter.z - r.coord) < 3 && inter.x > r.min + 15 && inter.x < r.max - 15) {
+        stops.push({ pos: inter.x, halfSpan: inter.w * 0.5 + 3.2 });
+      } else if (r.axis === 'ns' && Math.abs(inter.x - r.coord) < 3 && inter.z > r.min + 15 && inter.z < r.max - 15) {
+        stops.push({ pos: inter.z, halfSpan: inter.d * 0.5 + 3.2 });
+      }
+    }
+    stops.sort((a, b) => a.pos - b.pos);
+    intersectionsByRoute.set(r.id, stops);
+  }
+
+  // Palette: Danyang emerald taxi, Danyang municipal bus blue, silver/white/obsidian sedans, champagne SUV
+  const vehicleSpecs = [
+    { tint: 0x268b62, sx: 1.0, sy: 1.0, sz: 1.0 },   // 丹阳出租车 (emerald green)
+    { tint: 0x2a69a8, sx: 1.24, sy: 1.72, sz: 2.15 }, // 丹阳公交大巴 (1路/6路!)
+    { tint: 0xe6e8ec, sx: 1.0, sy: 1.02, sz: 1.02 },
+    { tint: 0x3b4550, sx: 1.04, sy: 1.14, sz: 1.06 },
+    { tint: 0xb8bec6, sx: 0.98, sy: 0.96, sz: 0.98 },
+    { tint: 0xc9b48d, sx: 1.08, sy: 1.22, sz: 1.12 },
+  ];
+
+  const vehicles = [];
+  let vIdx = 0;
+  for (const r of ROUTES) {
+    const span = r.max - r.min;
+    for (let i = 0; i < r.count; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const tPos = r.min + ((i + 0.35) / r.count) * span;
+      const spec = vehicleSpecs[vIdx % vehicleSpecs.length];
+      vIdx++;
+      vehicles.push({
+        route: r,
+        dir,
+        tPos,
+        speed: r.speed * (0.88 + (vIdx % 4) * 0.06),
+        maxSpeed: r.speed * (0.88 + (vIdx % 4) * 0.06),
+        spec,
+        stoppedAtRed: false,
+        x: 0,
+        y: -0.58,
+        z: 0,
+        yaw: 0,
+      });
+    }
+  }
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.52 });
+  const cabinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.38 });
+  const lightMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    emissive: new THREE.Color(0xfff0d0),
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+    toneMapped: false,
+  });
+
+  const bodyInst = new THREE.InstancedMesh(buildTrafficVehicleBodyGeo(), bodyMat, vehicles.length);
+  const cabinInst = new THREE.InstancedMesh(buildTrafficCabinAndWheelsGeo(), cabinMat, vehicles.length);
+  const lightInst = new THREE.InstancedMesh(buildTrafficLightsGeo(), lightMat, vehicles.length);
+  bodyInst.name = 'danyang_live_traffic_bodies';
+  cabinInst.name = 'danyang_live_traffic_cabins';
+  lightInst.name = 'danyang_live_traffic_lights';
+  bodyInst.frustumCulled = false;
+  cabinInst.frustumCulled = false;
+  lightInst.frustumCulled = false;
+  vehicles.forEach((v, idx) => bodyInst.setColorAt(idx, _color.setHex(v.spec.tint)));
+  if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true;
+  root.add(bodyInst, cabinInst, lightInst);
+
+  // 2 Live Cruising 32m Grand Canal Cargo Barges (1 InstancedMesh!)
+  const bargeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.24 });
+  const bargeInst = new THREE.InstancedMesh(buildCruisingBargeGeo(), bargeMat, 2);
+  bargeInst.name = 'danyang_live_canal_barges';
+  bargeInst.frustumCulled = false;
+  const barges = [
+    { u: 0.24, dir: 1, laneOff: 8.5, x: 0, z: 0 },
+    { u: 0.72, dir: -1, laneOff: -8.5, x: 0, z: 0 },
+  ];
+  root.add(bargeInst);
+
+  // 1 Live Track-2 Huning Intercity Express CRH380A EMU Train (north track z = -1415.6, clear of static Track 1 train!)
+  const trainMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    emissive: new THREE.Color(0xffe9ba),
+    emissiveIntensity: 0.08,
+    roughness: 0.28,
+    metalness: 0.42,
+  });
+  const trainMesh = new THREE.Mesh(buildExpressCrh380aGeo(), trainMat);
+  trainMesh.name = 'danyang_live_crh380a_track2';
+  trainMesh.position.set(1076.26, -0.32, -1415.6);
+  trainMesh.frustumCulled = false;
+  root.add(trainMesh);
+
+  let stoppedAtRedCount = 0;
+  let trainAtStation = false;
+
+  const update = (dt, timeSec = 0, playerPos = null, nightFactor = 0.28) => {
+    const safeDt = Math.min(0.1, Math.max(0.001, dt || 0.016));
+    streetscape?.updateSignals?.(timeSec);
+
+    lightMat.emissiveIntensity = 0.35 + nightFactor * 2.15;
+    trainMat.emissiveIntensity = 0.04 + nightFactor * 0.42;
+
+    // 1. Update 36 Autonomous Road Vehicles obeying red lights & yielding to ahead cars / player
+    let redStops = 0;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      const r = v.route;
+      const isEW = r.axis === 'ew';
+      const sig = streetscape?.getSignalState ? streetscape.getSignalState(r.axis, timeSec) : 'green';
+      const stops = intersectionsByRoute.get(r.id) || [];
+
+      let mustStop = false;
+      v.stoppedAtRed = false;
+      if (sig !== 'green') {
+        for (let si = 0; si < stops.length; si++) {
+          const st = stops[si];
+          const stopLine = st.pos - v.dir * st.halfSpan;
+          const ahead = (stopLine - v.tPos) * v.dir;
+          if (ahead >= -1.2 && ahead <= 18.0) {
+            mustStop = true;
+            v.stoppedAtRed = true;
+            break;
+          }
+        }
+      }
+
+      // Yield to same-lane car directly ahead
+      if (!mustStop) {
+        for (let j = 0; j < vehicles.length; j++) {
+          if (j === i) continue;
+          const o = vehicles[j];
+          if (o.route !== r || o.dir !== v.dir) continue;
+          const ahead = (o.tPos - v.tPos) * v.dir;
+          if (ahead > 0.5 && ahead < 13.5) {
+            mustStop = true;
+            if (o.stoppedAtRed) v.stoppedAtRed = true;
+            break;
+          }
+        }
+      }
+
+      // Compute current world coordinates & yield cleanly to player within 10.5m ahead
+      const laneSide = v.dir > 0 ? r.laneOff : -r.laneOff;
+      const curX = isEW ? v.tPos : r.coord + laneSide;
+      const curZ = isEW ? r.coord + laneSide : v.tPos;
+      if (!mustStop && playerPos && Math.abs(playerPos.y - v.y) < 3.5) {
+        const dxP = playerPos.x - curX;
+        const dzP = playerPos.z - curZ;
+        const fwdDot = isEW ? dxP * v.dir : dzP * v.dir;
+        const latDist = isEW ? Math.abs(dzP) : Math.abs(dxP);
+        if (fwdDot > 0 && fwdDot < 11.0 && latDist < 3.4) {
+          mustStop = true;
+        }
+      }
+
+      const targetSpd = mustStop ? 0 : v.maxSpeed;
+      v.speed += (targetSpd - v.speed) * Math.min(1, safeDt * (mustStop ? 6.5 : 2.6));
+      if (v.speed < 0.08 && mustStop) v.speed = 0;
+      if (v.stoppedAtRed && v.speed < 0.6) redStops++;
+
+      v.tPos += v.dir * v.speed * safeDt;
+      if (v.tPos > r.max) v.tPos = r.min;
+      else if (v.tPos < r.min) v.tPos = r.max;
+
+      const nx = isEW ? v.tPos : r.coord + laneSide;
+      const nz = isEW ? r.coord + laneSide : v.tPos;
+      let ny = -0.58;
+      let pitch = 0;
+      if (r.hasWanshanBridge) {
+        ny = wanshanBridgeHeightAtX(nx);
+        const nyAhead = wanshanBridgeHeightAtX(nx + v.dir * 2.0);
+        pitch = -Math.atan2(nyAhead - ny, 2.0);
+      } else if (r.hasJianduBridge) {
+        ny = jianduBridgeHeightAtZ(nz);
+        const nyAhead = jianduBridgeHeightAtZ(nz + v.dir * 2.0);
+        pitch = -Math.atan2(nyAhead - ny, 2.0);
+      }
+      const yaw = isEW ? (v.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (v.dir > 0 ? 0 : Math.PI);
+      v.x = nx; v.y = ny; v.z = nz; v.yaw = yaw;
+
+      _pos.set(nx, ny, nz);
+      _euler.set(pitch, yaw, 0, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _scale.set(v.spec.sx, v.spec.sy, v.spec.sz);
+      _mat4.compose(_pos, _quat, _scale);
+      bodyInst.setMatrixAt(i, _mat4);
+      cabinInst.setMatrixAt(i, _mat4);
+      lightInst.setMatrixAt(i, _mat4);
+    }
+    stoppedAtRedCount = redStops;
+    bodyInst.instanceMatrix.needsUpdate = true;
+    cabinInst.instanceMatrix.needsUpdate = true;
+    lightInst.instanceMatrix.needsUpdate = true;
+
+    // 2. Update 2 Cruising Grand Canal Cargo Barges along GRAND_CANAL_POLYLINE
+    for (let bi = 0; bi < barges.length; bi++) {
+      const b = barges[bi];
+      b.u += b.dir * safeDt * 0.00125;
+      if (b.u > 0.92) b.u = 0.08;
+      else if (b.u < 0.08) b.u = 0.92;
+      const sp = samplePolyline(GRAND_CANAL_POLYLINE, b.u);
+      const yaw = b.dir > 0 ? sp.yaw : sp.yaw + Math.PI;
+      const nx = Math.cos(sp.yaw), nz = -Math.sin(sp.yaw);
+      b.x = sp.x + nx * b.laneOff;
+      b.z = sp.z + nz * b.laneOff;
+      const bobY = WATER_Y + Math.sin(timeSec * 1.4 + bi * 2.2) * 0.08;
+      const roll = Math.sin(timeSec * 1.1 + bi * 1.9) * 0.025;
+      _pos.set(b.x, bobY, b.z);
+      _euler.set(0, yaw, roll, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      bargeInst.setMatrixAt(bi, _mat4);
+    }
+    bargeInst.instanceMatrix.needsUpdate = true;
+
+    // 3. Update Track-2 Express CRH380A High-Speed Rail Schedule (36s loop, 8s dwell at Danyang Station Platform 2!)
+    const cyc = ((timeSec % 36) + 36) % 36;
+    const stationX = 1076.26;
+    let tx = stationX;
+    if (cyc < 13.0) {
+      const u = cyc / 13.0;
+      const easeOut = 1 - Math.pow(1 - u, 3);
+      tx = -520.0 + (stationX - (-520.0)) * easeOut;
+      trainAtStation = false;
+    } else if (cyc < 21.0) {
+      tx = stationX;
+      trainAtStation = true;
+    } else {
+      const u = (cyc - 21.0) / 15.0;
+      const easeIn = u * u * u;
+      tx = stationX + (2680.0 - stationX) * easeIn;
+      trainAtStation = false;
+    }
+    trainMesh.position.x = tx;
+  };
+
+  // Prime initial poses at t=0
+  update(0.016, 0, null, 0.28);
+
+  return {
+    root,
+    vehicles,
+    barges,
+    trainMesh,
+    update,
+    isTrainAtStation: () => trainAtStation,
+    getStats: () => ({
+      vehicleCount: vehicles.length,
+      stoppedAtRedCount,
+      trainX: +trainMesh.position.x.toFixed(1),
+      trainAtStation,
+      bargePositions: barges.map((b) => [+b.x.toFixed(1), +b.z.toFixed(1)]),
+    }),
+  };
+}

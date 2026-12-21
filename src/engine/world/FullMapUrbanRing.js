@@ -334,7 +334,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     }
   }
   const containersInst = new THREE.InstancedMesh(containerGeo, containerMat, containerSpecs.length);
-  containersInst.castShadow = true;
+  containersInst.castShadow = false;
   containersInst.receiveShadow = true;
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -368,7 +368,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     new THREE.MeshStandardMaterial({ color: 0x7b8085, roughness: 0.78, metalness: 0.12 })
   );
   padDeck.position.set(365, 2.58, -20);
-  padDeck.castShadow = true;
+  padDeck.castShadow = false;
   padDeck.receiveShadow = true;
   root.add(padDeck);
   addBoxCollider(365, -20, 44, 44, -0.7, 5.4, 'building');
