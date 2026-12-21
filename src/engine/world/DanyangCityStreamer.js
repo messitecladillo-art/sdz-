@@ -149,9 +149,9 @@ function makeEmbankmentRibbonGeo(pts, halfWidth, wallThick, yBot, yTop) {
  * - 集成 DanyangBuildingArchitect（5 套地域建筑语法 + 苏南小区院落 + 24 处真双层可登楼临街商铺 + 2F 狙击挑台）
  * - 集成 DanyangLiveTraffic（36 辆遵守红绿灯的丹阳实景车流 + 2 艘巡航运河货船 + 丹阳站 2 号线进出站动车组）
  */
-export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
+export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetnessUniform = { value: 0 }) {
   const root = new THREE.Group();
-  root.name = 'SDZ_DanyangCity_V86_GranularStreamer';
+  root.name = 'SDZ_DanyangCity_V88_GranularStreamer';
 
   const collidableBoxes = [];
   const floorRects = [];
@@ -329,7 +329,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
   }
 
   // 2. Complete 4-Tier Municipal Streetscape (Zero-Z-Fight Intersections, Curbs, Sidewalks, Traffic Lights, Road Signs, Bus Shelters!)
-  const streetscape = buildDanyangStreetscape(sharedAsphaltTex);
+  const streetscape = buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform);
   root.add(streetscape.root);
   for (const b of streetscape.collidableBoxes) collidableBoxes.push(b);
   for (const f of streetscape.floorRects) floorRects.push(f);
@@ -482,13 +482,16 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
     [LIAN_HERON_ISLAND.cx, LIAN_HERON_ISLAND.cz, 115], // 练湖观鹭洲
   ];
 
-  // Quick exclusion near all 24 two-story walk-in shop placements & bus shelters
+  // Quick exclusion near all 24 two-story walk-in shop placements & 12 3-story+rooftop Sunan apartments
   const shopAnchors = [
     [642, -43], [742, -90], [985, -43], [1320, -90], [1560, -43], [2140, -43],
     [401.5, -220], [354.5, -520], [401.5, 320], [1161.5, -920], [1118.5, -1160],
-    [1161.5, -520], [920, -998.5], [860, -1290], [586, 112], [2823.5, 460],
+    [1161.5, -520], [920, -998.5], [860, -1290], [646, 112], [2823.5, 460],
     [2876.5, -180], [1988.5, 140],
-    [1682, 36], [354.5, -310], [960, -1290], [2640, 718], [2580, -298], [-1222, -520],
+    [1682, 36], [354.5, -310], [960, -1290], [2640, 718], [2580, -298], [-520, -1636.5],
+    // V8.8 12 walkable 3F+rooftop Sunan residential apartments
+    [590, -42], [1060, -91], [2240, -42], [402.5, -430], [353.5, 410], [1640.5, 96],
+    [1117.5, -740], [670, -1288.5], [1940.5, -180], [1989.5, 430], [2340, -299.5], [-680, -1637.5],
   ];
 
   const isClearForDistrictBlock = (wx, wz) => {
@@ -506,7 +509,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
       if (Math.hypot(wx - hx, wz - hz) < hr) return false;
     }
     for (let i = 0; i < shopAnchors.length; i++) {
-      if (Math.hypot(wx - shopAnchors[i][0], wz - shopAnchors[i][1]) < 32) return false;
+      if (Math.hypot(wx - shopAnchors[i][0], wz - shopAnchors[i][1]) < 38) return false;
     }
     return true;
   };
@@ -678,6 +681,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
     architect,
     liveTraffic,
     walkInShops: architect.walkInShops,
+    walkInApartments: architect.walkInApartments,
     collidableBoxes,
     floorRects,
     slopedTris,
@@ -719,6 +723,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex) {
       streetscape.root.visible = !insideCampus;
       streetscape.furnitureGroup.visible = !insideCampus;
       architect.shopGroup.visible = !insideCampus;
+      if (architect.aptGroup) architect.aptGroup.visible = !insideCampus;
       liveTraffic.root.visible = !insideCampus && alt < 1350;
       if (!insideCampus) {
         streetscape.updateSignals?.(timeSec);

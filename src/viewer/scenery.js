@@ -300,10 +300,10 @@ function planting(root,material,rand) {
 }
 export function makeScenery() {
   const root=new THREE.Group();root.name='街景补景';
-  const atlas=facadeAtlas();
-  const walls=new THREE.MeshStandardMaterial({map:atlas,vertexColors:true,roughness:.91});
   const solid=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93,side:THREE.DoubleSide});
   const rand=generator(19960413);
-  streets(root,walls,solid,rand);roadDetails(root,solid,rand);planting(root,solid,rand);
+  // V8.8: Keep authentic inside-campus roadDetails (curb grates/fallen leaves) & planting (pond trail leaves/tufts);
+  // legacy ghost-hologram backdrop `streets()` removed because FullMapUrbanRing + DanyangCityStreamer provide real collidable 23.07 km² city architecture!
+  roadDetails(root,solid,rand);planting(root,solid,rand);
   return root;
 }

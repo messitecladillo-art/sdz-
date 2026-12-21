@@ -67,7 +67,7 @@ const pipTarget = new THREE.WebGLRenderTarget(pipRes, pipRes, {
   type: THREE.UnsignedByteType,
   depthBuffer: true,
 });
-const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 285);
+const pipCam = new THREE.PerspectiveCamera(18, 1.0, 0.25, 580);
 const _pipFrustum = new THREE.Frustum();
 const _pipProjMat = new THREE.Matrix4();
 const _pipSphere = new THREE.Sphere();
@@ -3006,6 +3006,7 @@ function boardPublicTransit(transit = null) {
   player.transitRide = {
     kind: target.kind,
     busIdx: target.busIdx ?? -1,
+    wupengIdx: target.wupengIdx ?? -1,
     carOffsetX: target.carOffsetX ?? 0,
     label: target.label,
   };
@@ -6126,6 +6127,18 @@ function updateHUD(stats) {
     setCachedText('interactPrompt', `按 E ${nearTransit.label}`);
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
+  } else if (!player.vehicle && !player.transitRide && !uiPaused && Math.abs(player.pos.x - 1076.26) < 95 && player.pos.z < -1340 && player.pos.z > -1445) {
+    const trSt = world.danyangCity?.liveTraffic?.getStats?.();
+    if (trSt) {
+      const trMsg = trSt.trainAtStation
+        ? `${trSt.trainNumber} 沪宁城际已停靠二站台（余 ${trSt.trainDwellRemainingSec.toFixed(1)}s）· 沿过轨天桥下二站台按 E 登车`
+        : `${trSt.trainNumber} 沪宁城际（丹阳→上海虹桥）预计 ${trSt.trainEtaSec.toFixed(0)}s 后驶入二站台`;
+      setCachedText('interactPrompt', trMsg);
+      promptEl.hidden = false;
+      promptEl.style.opacity = (adsFade * 0.88).toFixed(2);
+    } else {
+      promptEl.hidden = true;
+    }
   } else if (!player.vehicle && !uiPaused && !player.vaultState && player.canVaultAhead) {
     setCachedText(
       'interactPrompt',
@@ -6218,17 +6231,31 @@ function updateHUD(stats) {
         drawW(JIUQU_CANAL_POLYLINE, 34);
         drawW(JIANDU_RIVER_POLYLINE, 22);
         drawW(XIANGCAO_RIVER_POLYLINE, 26);
-        // Danyang arterial roads + Hospital Emergency Driveway
+        // Campus core outline & 1.4km outer ring + Danyang arterial roads + Hospital Emergency Driveway
+        const [cp0x, cp0y] = toR(-180, -200);
+        const [cp1x, cp1y] = toR(180, 190);
+        rctx.fillStyle = 'rgba(54, 76, 86, 0.42)';
+        rctx.fillRect(cp0x, cp0y, cp1x - cp0x, cp1y - cp0y);
+        rctx.strokeStyle = 'rgba(138, 174, 192, 0.55)';
+        rctx.lineWidth = 1.2;
+        rctx.strokeRect(cp0x, cp0y, cp1x - cp0x, cp1y - cp0y);
+
         rctx.strokeStyle = '#627382';
         rctx.lineCap = 'butt';
         const miniRoads = [
-          [-660, 214, 1740, 214, 16], [248, -66.53, 3120, -66.53, 24],
+          // 1.4km Outer Ring roads (ensuring North Freight Yard, Xinmin West, East Helipad & Lian Lake Bridge render crisply!)
+          [-660, 214, 1740, 214, 20], [-640, 440, 640, 440, 20],
+          [-660, -256, 660, -256, 22], [-630, -480, 630, -480, 20],
+          [248, -630, 248, 630, 22], [485, -610, 485, 94, 18], [485, 206, 485, 610, 18],
+          [-228, -630, -228, 630, 20], [-655, 82, -235, 82, 16], [-6.5, -256, -6.5, -152, 16],
+          // 23.07km² Danyang City arterial roads + Hospital Emergency Driveway
+          [248, -66.53, 3120, -66.53, 24],
           [378, -1580, 378, 1020, 20], [1140, -1315, 1140, 940, 20],
           [-340, -1315, 1460, -1315, 18], [378, -1020, 1560, -1020, 18],
           [1662, -70, 1662, 214, 16], [1965, -1460, 1965, 1040, 22],
           [2850, -1580, 2850, 1080, 32], [1965, 742, 3140, 742, 22],
           [1965, -322.0, 3120, -322.0, 18], [-1245, -1615, -1245, 360, 16],
-          [878, -142, 878, -66.53, 22],
+          [-2260, -1615, -240, -1615, 16], [878, -142, 878, -66.53, 22],
         ];
         for (let i = 0; i < miniRoads.length; i++) {
           const [ax, az, bx, bz, wm] = miniRoads[i];
@@ -6237,13 +6264,42 @@ function updateHUD(stats) {
           rctx.lineWidth = Math.max(2, (wm / spanM) * rw);
           rctx.beginPath(); rctx.moveTo(x0, y0); rctx.lineTo(x1, y1); rctx.stroke();
         }
-        // Nearby 2-story CQB shops & landmark anchors
+        // Nearby 1.4km outer-ring buildings, North Freight containers & East Helipad footprints
+        const ringBldgs = world.urbanRing?.bldgList;
+        if (ringBldgs) {
+          rctx.fillStyle = 'rgba(196, 208, 218, 0.34)';
+          for (let i = 0; i < ringBldgs.length; i++) {
+            const b = ringBldgs[i];
+            if (Math.abs(b.x - px) > spanM * 0.62 || Math.abs(b.z - pz) > spanM * 0.62) continue;
+            const [bx0, by0] = toR(b.x - b.w * 0.5, b.z - b.d * 0.5);
+            const [bx1, by1] = toR(b.x + b.w * 0.5, b.z + b.d * 0.5);
+            rctx.fillRect(bx0, by0, Math.max(2, bx1 - bx0), Math.max(2, by1 - by0));
+          }
+        }
+        const containers = world.urbanRing?.containerSpecs;
+        if (containers && Math.abs(px) < 340 && Math.abs(pz + 380) < 280) {
+          rctx.fillStyle = 'rgba(214, 140, 62, 0.72)';
+          for (let i = 0; i < containers.length; i++) {
+            const c = containers[i];
+            const [cxR, cyR] = toR(c.x, c.z);
+            if (cxR > -6 && cxR < rw + 6 && cyR > -6 && cyR < rh + 6) rctx.fillRect(cxR - 2.5, cyR - 1.5, 5, 3);
+          }
+        }
+        // Nearby 2-story CQB shops, 3F+rooftop Sunan apartments & landmark anchors
         const shops = world.danyangCity?.walkInShops;
         if (shops) {
           rctx.fillStyle = '#e5b968';
           for (let i = 0; i < shops.length; i++) {
             const [sxR, syR] = toR(shops[i].x, shops[i].z);
             if (sxR > -4 && sxR < rw + 4 && syR > -4 && syR < rh + 4) rctx.fillRect(sxR - 2, syR - 2, 4, 4);
+          }
+        }
+        const apts = world.danyangCity?.walkInApartments;
+        if (apts) {
+          rctx.fillStyle = '#5ad8e6';
+          for (let i = 0; i < apts.length; i++) {
+            const [axR, ayR] = toR(apts[i].x, apts[i].z);
+            if (axR > -4 && axR < rw + 4 && ayR > -4 && ayR < rh + 4) rctx.fillRect(axR - 2.5, ayR - 2.5, 5, 5);
           }
         }
         rctx.fillStyle = '#73d2a2';
@@ -6636,7 +6692,7 @@ function animate(now) {
   if (pipActiveThisFrame && weapons?.viewMesh?.userData?.pipSpec) {
     const pSpec = weapons.viewMesh.userData.pipSpec;
     const targetPipFov = weapons.activeId === 'awm' && player.awpZoomStage === 2 ? pSpec.fov2 : pSpec.fov1;
-    const targetPipFar = weapons.activeId === 'awm' ? 280 : 195;
+    const targetPipFar = weapons.activeId === 'awm' ? 920 : 580;
     if (Math.abs(pipCam.fov - targetPipFov) > 0.05 || Math.abs(pipCam.far - targetPipFar) > 0.5) {
       pipCam.fov = targetPipFov;
       pipCam.far = targetPipFar;
@@ -6748,20 +6804,15 @@ function animate(now) {
     }
     const prevVis = weapons.viewModelPivot.visible;
     const prevShellsVis = vfx.shells ? vfx.shells.visible : false;
-    const prevSceneryVis = world.scenery ? world.scenery.visible : false;
-    const prevPlinthVis = world.plinth ? world.plinth.visible : false;
     const savedShadowNeed = renderer.shadowMap.needsUpdate;
     weapons.viewModelPivot.visible = false;
     if (vfx.shells) vfx.shells.visible = false;
-    if (world.scenery) world.scenery.visible = false;
-    if (world.plinth) world.plinth.visible = false;
+    // V8.8: Keep world.scenery & world.plinth visible in PiP so 3.2x/8x optical scopes match main camera 100% WYSIWYG (zero disappearing buildings/ground!)
     renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(pipTarget);
     renderer.render(scene, pipCam);
     renderer.setRenderTarget(null);
     renderer.shadowMap.needsUpdate = savedShadowNeed;
-    if (world.scenery) world.scenery.visible = prevSceneryVis;
-    if (world.plinth) world.plinth.visible = prevPlinthVis;
     for (let i = 0; i < _pipHiddenBots.length; i++) _pipHiddenBots[i].visible = true;
     for (let i = 0; i < _pipHiddenPeers.length; i++) _pipHiddenPeers[i].visible = true;
     for (let i = 0; i < _pipHiddenVehs.length; i++) _pipHiddenVehs[i].visible = true;
@@ -7078,9 +7129,9 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V8.7)
+  // Expose deterministic QA & visual inspection API (SDZGTA V8.8)
   window.__SDZGTA__ = {
-    version: '8.7.0',
+    version: '8.8.0',
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
     useDanyangElevator: () => useDanyangElevator(),
     boardNearestTransit: () => boardPublicTransit(),
@@ -7091,11 +7142,24 @@ async function boot() {
       activeLod0Chunks: world.danyangCity?.getActiveLod0ChunkCount?.() || 0,
       districtBuildings: world.danyangCity?.buildingCount || 0,
       walkInShops: world.danyangCity?.walkInShops?.length || 0,
+      walkInApartments: world.danyangCity?.walkInApartments?.length || 0,
       shopInteractive: {
         glassTotal: world.destructibles?.shopGlassPanes?.length || 0,
         glassShattered: world.destructibles?.shopGlassShattered || 0,
         breakersTotal: world.destructibles?.shopBreakers?.length || 0,
         breakersTripped: world.destructibles?.shopBreakersTripped || 0,
+      },
+      streetInteractive: {
+        hydrantsTotal: world.destructibles?.fireHydrants?.length || 0,
+        hydrantsSheared: world.destructibles?.hydrantsSheared || 0,
+        activeGeysers: world.destructibles?.activeGeysers?.length || 0,
+        streetlampsTotal: world.destructibles?.streetlamps?.length || 0,
+        streetlampsShotOut: world.destructibles?.streetlampsShotOut || 0,
+        sampleHydrant: (() => {
+          const hs = world.danyangCity?.streetscape?.hydrantSpots || [];
+          const pick = hs.find((h) => h.x > 520 && h.x < 1200 && Math.abs(h.z + 66.53) < 26) || hs[0];
+          return pick ? { x: +pick.x.toFixed(2), z: +pick.z.toFixed(2) } : null;
+        })(),
       },
       streetStats: world.danyangCity?.streetscape?.stats || null,
       liveTraffic: world.danyangCity?.liveTraffic?.getStats?.() || null,
@@ -7507,7 +7571,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '8.7.0',
+      version: '8.8.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7800,7 +7864,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '8.7.0',
+      version: '8.8.0',
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

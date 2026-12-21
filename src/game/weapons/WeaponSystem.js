@@ -1193,7 +1193,7 @@ export class WeaponSystem {
         this._rfAcc = 0;
         this.camera.getWorldDirection(_dir);
         this._rfLastDir.copy(_dir);
-        const maxRange = usePip ? 240 : 52;
+        const maxRange = usePip ? (this.activeId === 'awm' ? 880 : 560) : 52;
         const rfHit = this.collider.raycastWorld(this.camera.position, _dir, maxRange, _hit);
         let bestDist = rfHit ? rfHit.distance : maxRange;
         let hitEntity = false;
@@ -2272,7 +2272,7 @@ export class WeaponSystem {
       } else if (destHit) {
         emitBallisticTracer(destHit.point, true);
         destructibles.applyDamage(destHit.prop, p.damage, destHit.point, destHit.normal, p.ownerId, onDestructibleExplosion);
-        if (destHit.prop.kind === 'shop_glass') {
+        if (destHit.prop.kind === 'shop_glass' || destHit.prop.kind === 'street_lamp') {
           const distHit = this.camera ? destHit.point.distanceTo(this.camera.position) : 6;
           this.audio?.playGlassShatter?.(distHit);
         }

@@ -708,20 +708,20 @@ export class CampusWorld {
     this.scene.add(this.urbanRing.root);
     this.collider.ingestUrbanRing(this.urbanRing);
 
-    onProgress(94, '正在流式展开 23.07km² 丹阳全城精细街区、四级路网与 12 座核心地标…');
-    this.danyangCity = buildDanyangCityStreamer(this.breezeUniform, this.urbanRing.asphaltTex);
+    onProgress(94, '正在流式展开 23.07km² 丹阳全城精细街区、居民单元楼、四级路网与 12 座核心地标…');
+    this.danyangCity = buildDanyangCityStreamer(this.breezeUniform, this.urbanRing.asphaltTex, this.atmosphere.wetnessUniform);
     this.scene.add(this.danyangCity.root);
     this.collider.ingestUrbanRing(this.danyangCity);
     this.collider.setDynamicPlatformSampler?.(this.danyangCity.liveTraffic);
     this.stats.outerBuildings = this.urbanRing.buildingCount + this.danyangCity.buildingCount;
     this.stats.danyangChunks = this.danyangCity.chunks.length;
 
-    // Load V8.7 Granular All-12 Danyang Hero Landmarks GLB (multi-floor optical atrium, ER pharmacy, museum murals & night lights)
+    // Load V8.8 Granular All-12 Danyang Hero Landmarks GLB (walk-in Old East Street 2F pavilions, Station P2 ramp, optical atrium & ER pharmacy)
     this.danyangHeroes = null;
     this._heroEntries = [];
     this._nightHeroMats = [];
     try {
-      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.7.0');
+      const heroBuf = await this._fetchWithProgress('/assets/danyang_phase1_heroes.glb?v=8.8.0');
       const heroGltf = await this.loader.parseAsync(heroBuf, '');
       const heroRoot = heroGltf.scene;
       heroRoot.name = 'SDZ_DanyangAll12_Heroes';
@@ -767,15 +767,16 @@ export class CampusWorld {
       console.warn('[SDZGTA V8.6] danyang_phase1_heroes.glb load warning:', err);
     }
 
-    // V7.6+V8.7 Underwater Dragon King Sanctuaries + Destructibles (incl. 48 shatterable shop storefronts & 24 power breakers!)
+    // V7.6+V8.8 Underwater Dragon King Sanctuaries + Destructibles (48 shop storefronts, 24 breakers, 44 geyser hydrants & 401 shootable streetlamps!)
     this.dragonShrine = new UnderwaterDragonShrine(this.scene);
     this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
     this.destructibles.registerDanyangShops?.(this.danyangCity);
+    this.destructibles.registerDanyangStreetProps?.(this.danyangCity);
 
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V8.7 · 省丹中×丹阳精细全城交互商铺、可乘轨交水运与深层室内演训场就绪！');
+    onProgress(100, 'SDZGTA V8.8 · 省丹中×丹阳全城可登楼居民单元、高压消火栓、可步入老东街与二站台高铁枢纽就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {

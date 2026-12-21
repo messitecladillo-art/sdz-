@@ -298,7 +298,7 @@ export const HIDDEN_LOOT_SPOTS = [
   { id: 'hide_city_qiliang_museum', world: [2888.90, 0.72, -415.20], label: '丹阳市博物馆展厅 · 南朝齐梁青花玉盒', isVault: true, propType: 'porcelain_armor' },
   { id: 'hide_city_canal_barge', world: [1848.0, 0.72, 108.0], label: '京杭大运河千吨货船 · 驾驶舱暗格', isVault: false, propType: 'grenade_case' },
   { id: 'hide_city_lianhu_heron', world: [-1480.0, 4.66, -880.0], label: '练湖观鹭阁2F · 湿地观测终端', isVault: false, propType: 'retro_crt' },
-  { id: 'hide_city_old_east_shop', world: [586.0, -0.50, 112.0], label: '老东街临河茶社柜台 · 丹阳密卷', isVault: false, propType: 'secret_exam' },
+  { id: 'hide_city_old_east_shop', world: [646.0, -0.50, 112.0], label: '老东街临河茶社柜台 · 丹阳密卷', isVault: false, propType: 'secret_exam' },
   // --- V8.7 丹阳精细室内战区 & 双层商铺 6 处新增隐秘 1:1 真实物资藏匿点（全图共 46 处！）---
   { id: 'hide_v87_shop_optical_2f', world: [1161.5, 3.30, -920.0], label: '丹阳精工眼镜旗舰店2F · 验光暗柜磁芯', isVault: true, propType: 'mandel_core' },
   { id: 'hide_v87_shop_noodle_2f', world: [742.0, 3.30, -90.0], label: '延陵肴肉面馆2F雅座 · 屏风后金墨密卷', isVault: false, propType: 'secret_exam' },
@@ -306,6 +306,13 @@ export const HIDDEN_LOOT_SPOTS = [
   { id: 'hide_v87_hospital_pharmacy', world: [884.2, -0.40, -171.5], label: '人民医院急诊药房 · 冷链纳米急救箱', isVault: false, propType: 'ifak_medkit' },
   { id: 'hide_v87_museum_mural', world: [2888.9, 0.72, -425.5], label: '丹阳市博物馆 · 竹林七贤壁画暗龛重甲', isVault: true, propType: 'porcelain_armor' },
   { id: 'hide_v87_station_platform2', world: [1076.26, 1.42, -1425.0], label: '丹阳站二站台 · 城际战术投掷补给箱', isVault: false, propType: 'grenade_case' },
+  // --- V8.8 苏南3F+天台居民楼、老东街2F听雨茶楼、丹阳站二站台与北环龙门吊 6 处新增隐秘 1:1 物资（全图共 52 处！）---
+  { id: 'hide_v88_apt_xinmin_roof', world: [592.2, 9.22, -46.8], label: '云阳新村1幢天台太阳能旁 · 高点狙击磁芯', isVault: true, propType: 'mandel_core' },
+  { id: 'hide_v88_apt_wanshan_3f', world: [1647.0, 5.98, 99.2], label: '运河佳苑1幢3F南阳台 · 青花防弹甲', isVault: true, propType: 'porcelain_armor' },
+  { id: 'hide_v88_old_east_teahouse_2f', world: [495.5, 3.41, 118.2], label: '老东街听雨茶楼2F凭栏 · 封缸酒坛密卷', isVault: false, propType: 'secret_exam' },
+  { id: 'hide_v88_station_overpass', world: [1055.3, 6.66, -1418.0], label: '丹阳站过轨天桥二站台口 · 沪宁急救包', isVault: false, propType: 'ifak_medkit' },
+  { id: 'hide_v88_north_freight_crane', world: [-46.0, -0.58, -349.0], label: '北环货运堆场龙门吊下 · 重型金钟战甲', isVault: true, propType: 'gold_armor' },
+  { id: 'hide_v88_apt_kaifa_2f', world: [1945.0, 2.74, -176.8], label: '东岸花园9幢2F客厅 · 战术雷箱', isVault: false, propType: 'grenade_case' },
 ];
 
 export function resolveSpotWorldPos(spot) {

@@ -1,46 +1,46 @@
 {
-  "version": "8.7.0",
+  "version": "8.8.0",
   "gpuRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
   "dpr": 1,
   "postQuality": 0.85,
-  "drawCalls": 407,
-  "triangles": 7202926,
+  "drawCalls": 428,
+  "triangles": 7210870,
   "fboResizes": 0,
   "hipfirePan": {
     "frames": 60,
-    "avgMs": 9.03,
-    "avgFps": 110.8,
-    "p50Ms": 8.4,
-    "p95Ms": 12.6,
-    "p99Ms": 12.7,
-    "maxMs": 12.7
+    "avgMs": 11.11,
+    "avgFps": 90,
+    "p50Ms": 12.1,
+    "p95Ms": 16.4,
+    "p99Ms": 16.9,
+    "maxMs": 16.9
   },
   "walkAcrossTrees": {
     "frames": 60,
-    "avgMs": 10.21,
-    "avgFps": 97.9,
-    "p50Ms": 8.5,
-    "p95Ms": 12.7,
-    "p99Ms": 16.8,
-    "maxMs": 16.8
+    "avgMs": 11.47,
+    "avgFps": 87.2,
+    "p50Ms": 12.4,
+    "p95Ms": 15.4,
+    "p99Ms": 20.7,
+    "maxMs": 20.7
   },
   "pipAdsFiring": {
     "frames": 60,
-    "avgMs": 12.43,
-    "avgFps": 80.5,
+    "avgMs": 13.96,
+    "avgFps": 71.7,
     "p50Ms": 12.5,
-    "p95Ms": 16.7,
-    "p99Ms": 16.7,
-    "maxMs": 16.7
+    "p95Ms": 17,
+    "p99Ms": 17.2,
+    "maxMs": 17.2
   },
   "overall180": {
     "frames": 180,
-    "avgMs": 10.56,
-    "avgFps": 94.7,
-    "p50Ms": 12.3,
-    "p95Ms": 12.8,
-    "p99Ms": 16.7,
-    "maxMs": 16.8
+    "avgMs": 12.18,
+    "avgFps": 82.1,
+    "p50Ms": 12.5,
+    "p95Ms": 16.8,
+    "p99Ms": 20.5,
+    "maxMs": 20.7
   },
   "adsFireMatrix": [
     {

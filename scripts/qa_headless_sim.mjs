@@ -20,6 +20,7 @@ import { buildRealisticLootProp, HIDDEN_LOOT_SPOTS } from '../src/game/world/Rea
 import { CampusCollider, openTacticalPortals } from '../src/engine/physics/CampusCollider.js';
 import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
 import { buildDanyangCityStreamer } from '../src/engine/world/DanyangCityStreamer.js';
+import { makeScenery } from '../src/viewer/scenery.js';
 import { WEAPON_DEFS, THROWABLE_DEFS } from '../src/game/weapons/WeaponDefs.js';
 import { WeaponSystem } from '../src/game/weapons/WeaponSystem.js';
 import { VehicleSystem, VEHICLE_SPECS, TURRET_SPECS } from '../src/game/vehicles/VehicleSystem.js';
@@ -233,10 +234,10 @@ async function run() {
   // 7. All 5 Modes Logic (Delta Hazard + Delta Havoc + Sandbox + PUBG + Dreamcore PVE)
   const director = new BotAndHordeDirector(scene, collider, weapons, mockVfx, null);
 
-  check('Delta Force Hazard (烽火地带搜打撤): 46 concealed 1:1 loot props (28 campus/ring + 18 Danyang City), safe-box value & 5 green-smoke extraction zones', () => {
+  check('Delta Force Hazard (烽火地带搜打撤): 52 concealed 1:1 loot props (28 campus/ring + 24 Danyang City), safe-box value & 5 green-smoke extraction zones', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
     director.configureMode('hazard', 10, 'standard', mockPlayer.pos);
-    assert.equal(director.lootBoxes.length, 46, 'Expected 46 concealed 1:1 Dreamcore loot props (28 + 18 Danyang City)');
+    assert.equal(director.lootBoxes.length, 52, 'Expected 52 concealed 1:1 Dreamcore loot props (28 + 24 Danyang City)');
     assert.equal(director.extractionZones.length, 5, 'Expected 5 green-smoke extraction zones (3 campus/ring + 2 Danyang City)');
     const res = director.takeAllFromBox(director.lootBoxes[0]);
     assert.ok(res.count >= 3 && director.bagValue > 0, `Expected loot gained > 0, got ${director.bagValue}`);
@@ -1000,7 +1001,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '8.7.0', `Expected server version 8.7.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '8.8.0', `Expected server version 8.8.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1419,7 +1420,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '8.7.0', `Server /api/health must report version 8.7.0 (got ${health52.version})`);
+      assert.equal(health52.version, '8.8.0', `Server /api/health must report version 8.8.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1864,7 +1865,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '8.7.0', `/api/rooms must report version 8.7.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '8.8.0', `/api/rooms must report version 8.8.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1889,7 +1890,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.7'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.8'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2090,7 +2091,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V8.7'), 'index.html must declare SDZGTA V8.7');
+      assert.ok(html57.includes('SDZGTA V8.8'), 'index.html must declare SDZGTA V8.8');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2222,7 +2223,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '8.7.0'"), 'main.js must report version 8.7.0');
+      assert.ok(mainSrc58.includes("version: '8.8.0'"), 'main.js must report version 8.8.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -3109,7 +3110,7 @@ async function run() {
     const ss = danyangCity.streetscape?.stats;
     assert.ok(ss && ss.fireHydrants >= 20, `Expected >=20 municipal fire hydrants (got ${ss?.fireHydrants})`);
     assert.ok(ss.stormDrains >= 80, `Expected >=80 curbside storm drains & manholes (got ${ss?.stormDrains})`);
-    assert.equal(HIDDEN_LOOT_SPOTS.length, 46, `Expected 46 concealed 1:1 realistic loot spots (got ${HIDDEN_LOOT_SPOTS.length})`);
+    assert.equal(HIDDEN_LOOT_SPOTS.length, 52, `Expected 52 concealed 1:1 realistic loot spots (got ${HIDDEN_LOOT_SPOTS.length})`);
 
     // Verify 5 Hazard extraction zones (Campus + Outer Ring + 2 Danyang City extractions) & 780m distance culling at South Gate
     const dir87 = new BotAndHordeDirector(new THREE.Scene(), collider, weapons, null, null);
@@ -3138,8 +3139,144 @@ async function run() {
     assert.ok(musRear !== null && musRear > 0.3, `Museum Seven Sages mural exhibition floor must be walkable (got ${musRear})`);
   });
 
+  // 42. Check 56: V8.8 PiP Scope Parity, Zero Ghost Scenery Blocks, North Freight Gantry Crane & Solid Outer-Ring Colliders!
+  check('V8.8 PiP scope WYSIWYG parity, zero ghost scenery.js streets, North Freight gantry cranes & solid outer-ring rangefinder hits', () => {
+    const scen = makeScenery();
+    let ghostStreetMeshes = 0;
+    scen.traverse((o) => { if (o.isMesh && /街楼/.test(o.name)) ghostStreetMeshes++; });
+    assert.equal(ghostStreetMeshes, 0, `scenery.js must emit 0 legacy ghost backdrop 街楼 meshes (got ${ghostStreetMeshes})`);
+    assert.ok(scen.children.length >= 4, 'scenery.js must preserve inside-campus roadDetails & planting meshes');
+    // Verify main.js keeps world.scenery & world.plinth visible during PiP optical scope pass (zero disappearing buildings!)
+    const mainSrc88 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(!mainSrc88.includes('if (world.scenery) world.scenery.visible = false;'), 'main.js must NEVER hide world.scenery during PiP render pass');
+    assert.ok(!mainSrc88.includes('if (world.plinth) world.plinth.visible = false;'), 'main.js must NEVER hide world.plinth during PiP render pass');
+    // Verify North Freight Yard perimeter streetfront building at (-28, -518) & Crane leg (-67, -344.4) have real raycastable colliders!
+    const rfBldg = collider.raycastWorld(new THREE.Vector3(-28, 8.0, -340), new THREE.Vector3(0, 0, -1), 240);
+    assert.ok(rfBldg && rfBldg.distance > 150 && rfBldg.distance < 185, `North Freight perimeter building must return exact laser rangefinder hit (got ${rfBldg?.distance})`);
+    const rfCrane = collider.raycastWorld(new THREE.Vector3(-67, 4.0, -330), new THREE.Vector3(0, 0, -1), 40);
+    assert.ok(rfCrane && rfCrane.distance > 10 && rfCrane.distance < 19, `North Freight Gantry Crane portal leg must collide & raycast cleanly (got ${rfCrane?.distance})`);
+    // Verify Lian Lake open water at (-280, 20) has NO floating slab above WATER_Y!
+    const lakeFloor = collider.floorAt(-280, 20, 0.5, WATER_Y + 0.05);
+    assert.equal(lakeFloor, null, `Lian Lake (-280, 20) must have zero floating ground slab above WATER_Y (got ${lakeFloor})`);
+  });
+
+  // 43. Check 57: V8.8 12 Walk-In 3-Story + Rooftop Sunan Residential Apartment Units (1F -> Switchback Stairs -> 2F -> 3F -> +9.16m Rooftop Parapet Cover Brace!)
+  check('V8.8 12 walkable 3-story+rooftop Sunan residential units (4 orientations: 1F -> switchback stairs -> +9.16m solar rooftop parapet cover-brace)', () => {
+    const apts = danyangCity.walkInApartments || [];
+    assert.equal(apts.length, 12, `Expected 12 walkable 3-story+rooftop Sunan residential units (got ${apts.length})`);
+    const walkTo = (p, tx, tz, maxSteps = 72, stepLen = 0.24) => {
+      for (let k = 0; k < maxSteps; k++) {
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.22) break;
+        const s = Math.min(stepLen, d);
+        collider.moveCharacter(p, (dx / d) * s, (dz / d) * s, { crouch: false, airborne: false });
+      }
+    };
+    const sampleApts = ['apt_xinmin_1', 'apt_xinmin_2', 'apt_yunyang_1', 'apt_yunyang_2'];
+    for (const aid of sampleApts) {
+      const apt = apts.find((a) => a.id === aid);
+      assert.ok(apt, `Missing apartment ${aid}`);
+      const p = new THREE.Vector3(apt.entryX, apt.floorY + 0.05, apt.entryZ);
+      // Enter 1F Unit Foyer -> Stairwell Front Landing
+      walkTo(p, apt.f1FoyerX, apt.f1FoyerZ, 44);
+      walkTo(p, apt.f1LandX, apt.f1LandZ, 44);
+      // Climb 3 full U-turn switchback stories (1F -> 2F -> 3F -> +9.16m Rooftop!)
+      for (let fl = 0; fl < 3; fl++) {
+        walkTo(p, apt.midA_X, apt.midA_Z, 68, 0.20);
+        walkTo(p, apt.midB_X, apt.midB_Z, 44, 0.20);
+        walkTo(p, apt.upLandX, apt.upLandZ, 68, 0.20);
+        if (fl < 2) walkTo(p, apt.f1LandX, apt.f1LandZ, 44, 0.20);
+      }
+      assert.ok(
+        Math.abs(p.y - apt.roofY) < 0.45,
+        `${apt.name} 3-story switchback climb must reach +9.16m rooftop (got y=${p.y.toFixed(2)} at (${p.x.toFixed(1)},${p.z.toFixed(1)}))`
+      );
+      // Step out through Rooftop Penthouse doorway onto Open Solar Rooftop Sniper Terrace & verify 1.14m parapet cover-brace!
+      walkTo(p, apt.f1FoyerX, apt.f1FoyerZ, 44, 0.22);
+      walkTo(p, apt.roofTerraceX, apt.roofTerraceZ, 56, 0.22);
+      assert.ok(
+        Math.abs(p.y - apt.roofY) < 0.35 && Math.hypot(p.x - apt.roofTerraceX, p.z - apt.roofTerraceZ) < 1.0,
+        `${apt.name} must step out cleanly onto open solar rooftop terrace (pos=(${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}), target=(${apt.roofTerraceX},${apt.roofY},${apt.roofTerraceZ}))`
+      );
+      const brace = collider.probeCoverBrace(p, apt.parapetFaceYaw, 0, false);
+      assert.equal(brace.braced, true, `${apt.name} +9.16m rooftop 1.14m parapet wall must trigger tactical cover-brace (got ${JSON.stringify(brace)})`);
+    }
+  });
+
+  // 44. Check 58: V8.8 Hydrant Water Geysers + Streetlamp Blackout + Walk-In Old East Street 2F Pavilion + Wupeng Boat + Danyang Station Platform-2 Ramp!
+  check('V8.8 hydrant geysers, shootable streetlamp blackout, Old East Street 2F pavilion, cruising Wupeng boat & Station Platform-2 ramp', () => {
+    const destV88 = new DestructibleSceneSystem(new THREE.Scene(), collider, null, mockVfx);
+    const streetCnt = destV88.registerDanyangStreetProps(danyangCity);
+    assert.ok(streetCnt >= 400 && destV88.fireHydrants.length >= 20 && destV88.streetlamps.length >= 300,
+      `Expected >=20 hydrants & >=300 shootable streetlamps registered (got total=${streetCnt})`);
+
+    // 58a. Shoot a red municipal fire hydrant -> shears hydrant & spawns animated 5.6m water geyser!
+    const hyd0 = destV88.fireHydrants[0];
+    const hOrig = new THREE.Vector3(hyd0.pos.x + 2.5, hyd0.pos.y + 0.42, hyd0.pos.z);
+    const hHit = destV88.raycastDestructibles(hOrig, new THREE.Vector3(-1, 0, 0), 6.0);
+    assert.ok(hHit && hHit.prop.id === hyd0.id, `Bullet must hit red municipal fire hydrant ${hyd0.id}`);
+    const hRes = destV88.applyDamage(hHit.prop, 60, hHit.point, hHit.normal, 'local');
+    assert.equal(hRes.destroyed, true, 'Shot must shear fire hydrant');
+    destV88.update(0.05);
+    assert.ok(destV88.hydrantsSheared >= 1 && destV88.activeGeysers.length >= 1 && destV88.hydrantGeyserInst.visible === true,
+      'Sheared fire hydrant must activate visible pressurized water geyser');
+
+    // 58b. Shoot a municipal streetlamp luminaire head -> blacks out that individual streetlamp!
+    const lamp0 = destV88.streetlamps[0];
+    assert.equal(danyangCity.streetscape.lampPowered[lamp0.instIdx], true, 'Streetlamp must start lit');
+    const lOrig = new THREE.Vector3(lamp0.pos.x, lamp0.pos.y + 0.14, lamp0.pos.z + 3.0);
+    const lHit = destV88.raycastDestructibles(lOrig, new THREE.Vector3(0, 0, -1), 6.0);
+    assert.ok(lHit && lHit.prop.id === lamp0.id, `Bullet must hit streetlamp luminaire ${lamp0.id}`);
+    destV88.applyDamage(lHit.prop, 30, lHit.point, lHit.normal, 'local');
+    assert.equal(danyangCity.streetscape.lampPowered[lamp0.instIdx], false, 'Shot streetlamp must extinguish');
+
+    // 58c. Old East Street 听雨临水茶楼 (498, 112) continuous walk 1F -> interior wooden stairs -> +3.35m 2F Waterfront Gallery + cover-brace!
+    const walkTo = (p, tx, tz, maxSteps = 72, stepLen = 0.24) => {
+      for (let k = 0; k < maxSteps; k++) {
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.22) break;
+        const s = Math.min(stepLen, d);
+        collider.moveCharacter(p, (dx / d) * s, (dz / d) * s, { crouch: false, airborne: false });
+      }
+    };
+    const teaP = collider.spawn(498.0, 120.2, -0.45);
+    walkTo(teaP, 498.0, 115.6, 40);          // Walk straight through 5.2m 1F doorway into interior
+    walkTo(teaP, 505.8, 115.6, 52);          // Walk east to foot of wooden staircase
+    walkTo(teaP, 505.8, 108.0, 68, 0.20);    // Climb wooden stairs to +3.35m 2F Rear Landing!
+    assert.ok(Math.abs(teaP.y - 3.35) < 0.45, `Old East Street pavilion stair must reach 2F y≈3.35m (got y=${teaP.y.toFixed(2)})`);
+    walkTo(teaP, 500.0, 108.0, 44);          // Cross into 2F west gallery
+    walkTo(teaP, 500.0, 120.65, 68);          // Walk out onto 2F riverfront loggia right up to the z=121.01 carved balustrade (+Z)!
+    assert.ok(Math.abs(teaP.y - 3.35) < 0.35 && teaP.z > 120.0, `Must reach Old East Street 2F riverfront gallery (pos=(${teaP.x.toFixed(1)},${teaP.y.toFixed(2)},${teaP.z.toFixed(1)}))`);
+    const teaBrace = collider.probeCoverBrace(teaP, Math.PI, 0, false);
+    assert.equal(teaBrace.braced, true, `Old East Street 2F carved balustrade must trigger cover-brace (got ${JSON.stringify(teaBrace)})`);
+
+    // 58d. Cruising Jiandu River Wupeng Boat dry deck & [E] boarding detection!
+    const lt = danyangCity.liveTraffic;
+    lt.update(0.1, 14.0, null, 0.28);
+    const wb0 = lt.wupengBoats[0];
+    const wDeck = collider.floorAt(wb0.x, wb0.z, wb0.deckY + 0.6, WATER_Y + 0.1, wb0.deckY, false);
+    assert.ok(wDeck !== null && wDeck > WATER_Y + 0.25, `Cruising Jiandu River Wupeng boat must provide dry wooden deck > WATER_Y (got ${wDeck})`);
+    const wBoard = lt.findNearestBoardableTransit(new THREE.Vector3(wb0.x + 2.5, -0.5, wb0.z));
+    assert.ok(wBoard && wBoard.kind === 'wupeng', `Nearby Wupeng boat must be boardable via [E] (got ${JSON.stringify(wBoard)})`);
+
+    // 58e. Continuous walk across Danyang Station +6.6m Overpass down the new Platform-2 Ramp onto Platform 2 (+1.35m)!
+    const stP = collider.spawn(1055.26, -1376.0, -0.15);
+    walkTo(stP, 1055.26, -1394.5, 110, 0.22); // Walk up concourse ramp onto +6.6m overpass
+    assert.ok(Math.abs(stP.y - 6.60) < 0.45, `Danyang Station overpass ramp must reach +6.60m (got y=${stP.y.toFixed(2)})`);
+    walkTo(stP, 1055.26, -1425.04, 160, 0.24); // Walk north across overpass to Platform 2 ramp mouth
+    walkTo(stP, 1076.26, -1425.04, 130, 0.22); // Walk east down new Platform-2 ramp onto Platform 2 (+1.35m)!
+    assert.ok(
+      Math.abs(stP.y - 1.35) < 0.40 && stP.x > 1072.0 && stP.z < -1421.0,
+      `Must walk continuously from Danyang Station Concourse -> Overpass -> Platform 2 (+1.35m) (ended at (${stP.x.toFixed(1)},${stP.y.toFixed(2)},${stP.z.toFixed(1)}))`
+    );
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V8.7 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V8.8 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

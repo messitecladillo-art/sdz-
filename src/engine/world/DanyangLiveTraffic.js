@@ -96,6 +96,34 @@ function buildCruisingBargeGeo() {
   return merged;
 }
 
+function buildWupengBoatGeo() {
+  const parts = [];
+  // 7.4m traditional Jiangnan wooden Wupeng sampan boat (乌篷船) gliding along Jiandu River!
+  const hull = paintGeo(new THREE.BoxGeometry(1.92, 0.46, 7.2), 0x5d3d24);
+  hull.translate(0, 0.22, 0);
+  parts.push(hull);
+  const deck = paintGeo(new THREE.BoxGeometry(1.68, 0.08, 6.6), 0x7b5536);
+  deck.translate(0, 0.46, 0);
+  parts.push(deck);
+  // Black woven-bamboo arched canopy (乌篷) over mid-boat
+  const canopy = paintGeo(new THREE.CylinderGeometry(0.92, 0.96, 3.2, 8, 1, false, 0, Math.PI), 0x26292d);
+  canopy.rotateZ(Math.PI * 0.5);
+  canopy.rotateY(Math.PI * 0.5);
+  canopy.translate(0, 0.46, -0.2);
+  parts.push(canopy);
+  // Aft wooden sculling oar (摇橹) + warm red bow lantern
+  const oar = paintGeo(new THREE.BoxGeometry(0.10, 0.10, 3.2), 0x8f663f);
+  oar.rotateX(0.18);
+  oar.translate(0.55, 0.52, -3.9);
+  parts.push(oar);
+  const lantern = paintGeo(new THREE.BoxGeometry(0.24, 0.34, 0.24), 0xd83b28);
+  lantern.translate(0, 0.88, 3.2);
+  parts.push(lantern);
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
 function buildExpressCrh380aGeo() {
   const parts = [];
   // 6-car streamlined Huning Intercity CRH380A along X axis (146m total length!)
@@ -312,6 +340,22 @@ export function buildDanyangLiveTraffic(streetscape) {
   ];
   root.add(bargeInst);
 
+  // 2b. V8.8 2 Live Cruising & [E]-Boardable Jiangnan Wupeng Sampan Boats (老东街摇橹乌篷船) along Jiandu River under Kaitai Arch Bridge!
+  const WUPENG_ROUTE = [
+    [412.0, 143.6],
+    [528.69, 152.0],
+    [668.0, 191.5],
+  ];
+  const wupengMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0.08 });
+  const wupengInst = new THREE.InstancedMesh(buildWupengBoatGeo(), wupengMat, 2);
+  wupengInst.name = 'danyang_live_wupeng_boats';
+  wupengInst.frustumCulled = false;
+  const wupengBoats = [
+    { u: 0.36, dir: 1, laneOff: 2.4, x: 520, y: WATER_Y, z: 150, yaw: 0, prevX: 520, prevY: WATER_Y, prevZ: 150, prevYaw: 0, dx: 0, dy: 0, dz: 0, dyaw: 0, deckY: WATER_Y + 0.52, primed: false },
+    { u: 0.68, dir: -1, laneOff: -2.4, x: 560, y: WATER_Y, z: 162, yaw: 0, prevX: 560, prevY: WATER_Y, prevZ: 162, prevYaw: 0, dx: 0, dy: 0, dz: 0, dyaw: 0, deckY: WATER_Y + 0.52, primed: false },
+  ];
+  root.add(wupengInst);
+
   // 1 Live Track-2 Huning Intercity Express CRH380A EMU Train (north track z = -1415.6, clear of static Track 1 train!)
   const trainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -330,6 +374,8 @@ export function buildDanyangLiveTraffic(streetscape) {
   let busStopsCompleted = 0;
   let trainAtStation = false;
   let trainSpeed = 0;
+  let trainEtaSec = 13.0;
+  let trainDwellRemainingSec = 0;
   let prevTrainX = 1076.26;
 
   const update = (dt, timeSec = 0, playerPos = null, nightFactor = 0.28) => {
@@ -500,6 +546,43 @@ export function buildDanyangLiveTraffic(streetscape) {
     }
     bargeInst.instanceMatrix.needsUpdate = true;
 
+    // 2b. Update 2 Cruising Jiangnan Wupeng Boats gliding underneath Kaitai Stone Arch Bridge on Jiandu River!
+    for (let wi = 0; wi < wupengBoats.length; wi++) {
+      const wb = wupengBoats[wi];
+      wb.u += wb.dir * safeDt * 0.0082;
+      let reversed = false;
+      if (wb.u >= 0.94) { wb.u = 0.94; wb.dir = -1; reversed = true; }
+      else if (wb.u <= 0.06) { wb.u = 0.06; wb.dir = 1; reversed = true; }
+      const sp = samplePolyline(WUPENG_ROUTE, wb.u);
+      const yaw = wb.dir > 0 ? sp.yaw : sp.yaw + Math.PI;
+      const nx = Math.cos(sp.yaw), nz = -Math.sin(sp.yaw);
+      const nextX = sp.x + nx * wb.laneOff;
+      const nextZ = sp.z + nz * wb.laneOff;
+      const bobY = WATER_Y + Math.sin(timeSec * 2.1 + wi * 2.6) * 0.05;
+      const roll = Math.sin(timeSec * 1.8 + wi * 2.1) * 0.04;
+      if (wb.primed && !reversed) {
+        wb.prevX = wb.x; wb.prevY = wb.y; wb.prevZ = wb.z; wb.prevYaw = wb.yaw;
+        wb.dx = nextX - wb.x; wb.dy = bobY - wb.y; wb.dz = nextZ - wb.z;
+        let dyaw = yaw - wb.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        wb.dyaw = dyaw;
+      } else {
+        wb.prevX = nextX; wb.prevY = bobY; wb.prevZ = nextZ; wb.prevYaw = yaw;
+        wb.dx = 0; wb.dy = 0; wb.dz = 0; wb.dyaw = 0;
+        wb.primed = true;
+      }
+      wb.x = nextX; wb.y = bobY; wb.z = nextZ; wb.yaw = yaw;
+      wb.deckY = bobY + 0.52;
+      _pos.set(wb.x, bobY, wb.z);
+      _euler.set(0, yaw, roll, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      wupengInst.setMatrixAt(wi, _mat4);
+    }
+    wupengInst.instanceMatrix.needsUpdate = true;
+
     // 3. Update Track-2 Express CRH380A High-Speed Rail Schedule (36s loop, 8s dwell at Danyang Station Platform 2!)
     const cyc = ((timeSec % 36) + 36) % 36;
     const stationX = 1076.26;
@@ -509,14 +592,20 @@ export function buildDanyangLiveTraffic(streetscape) {
       const easeOut = 1 - Math.pow(1 - u, 3);
       tx = -520.0 + (stationX - (-520.0)) * easeOut;
       trainAtStation = false;
+      trainEtaSec = +(13.0 - cyc).toFixed(1);
+      trainDwellRemainingSec = 0;
     } else if (cyc < 21.0) {
       tx = stationX;
       trainAtStation = true;
+      trainEtaSec = 0;
+      trainDwellRemainingSec = +(21.0 - cyc).toFixed(1);
     } else {
       const u = (cyc - 21.0) / 15.0;
       const easeIn = u * u * u;
       tx = stationX + (2680.0 - stationX) * easeIn;
       trainAtStation = false;
+      trainEtaSec = +(36.0 - cyc + 13.0).toFixed(1);
+      trainDwellRemainingSec = 0;
     }
     const rawTrainDx = tx - prevTrainX;
     trainSpeed = Math.abs(rawTrainDx) < 250 ? Math.abs(rawTrainDx) / safeDt : 0;
@@ -551,11 +640,30 @@ export function buildDanyangLiveTraffic(streetscape) {
     return null;
   };
 
+  const sampleWupengAt = (wx, wz) => {
+    if (wx < 390 || wx > 700 || wz < 120 || wz > 215) return null;
+    for (let wi = 0; wi < wupengBoats.length; wi++) {
+      const wb = wupengBoats[wi];
+      const dx = wx - wb.x;
+      const dz = wz - wb.z;
+      if (dx * dx + dz * dz > 22) continue;
+      const c = Math.cos(wb.yaw), s = Math.sin(wb.yaw);
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      if (Math.abs(lx) > 1.02 || Math.abs(lz) > 3.55) continue;
+      return { boat: wb, wupengIdx: wi, surfaceY: wb.deckY };
+    }
+    return null;
+  };
+
   const sampleFloorAt = (wx, wz, limit = Infinity, min = -Infinity) => {
     const hit = sampleBargeAt(wx, wz);
-    if (!hit) return null;
-    if (hit.surfaceY <= limit + 1e-4 && hit.surfaceY >= min - 1e-4) {
+    if (hit && hit.surfaceY <= limit + 1e-4 && hit.surfaceY >= min - 1e-4) {
       return hit.surfaceY;
+    }
+    const wh = sampleWupengAt(wx, wz);
+    if (wh && wh.surfaceY <= limit + 1e-4 && wh.surfaceY >= min - 1e-4) {
+      return wh.surfaceY;
     }
     return null;
   };
@@ -563,28 +671,42 @@ export function buildDanyangLiveTraffic(streetscape) {
   const getPlatformCarryAt = (pos) => {
     if (!pos) return null;
     const hit = sampleBargeAt(pos.x, pos.z);
-    if (!hit) return null;
-    if (Math.abs(pos.y - hit.surfaceY) > 0.65) return null;
-    const b = hit.barge;
-    // Rotate local offset around barge pivot if heading turned slightly along canal bend
-    const rx = pos.x - b.prevX;
-    const rz = pos.z - b.prevZ;
-    const cd = Math.cos(b.dyaw), sd = Math.sin(b.dyaw);
-    const rotDx = (rx * cd + rz * sd) - rx;
-    const rotDz = (-rx * sd + rz * cd) - rz;
-    return {
-      kind: 'canal_barge',
-      bargeIdx: hit.bargeIdx,
-      dx: b.dx + rotDx,
-      dy: b.dy,
-      dz: b.dz + rotDz,
-      dyaw: b.dyaw,
-      surfaceY: hit.surfaceY,
-    };
+    if (hit && Math.abs(pos.y - hit.surfaceY) <= 0.65) {
+      const b = hit.barge;
+      const rx = pos.x - b.prevX;
+      const rz = pos.z - b.prevZ;
+      const cd = Math.cos(b.dyaw), sd = Math.sin(b.dyaw);
+      return {
+        kind: 'canal_barge',
+        bargeIdx: hit.bargeIdx,
+        dx: b.dx + ((rx * cd + rz * sd) - rx),
+        dy: b.dy,
+        dz: b.dz + ((-rx * sd + rz * cd) - rz),
+        dyaw: b.dyaw,
+        surfaceY: hit.surfaceY,
+      };
+    }
+    const wh = sampleWupengAt(pos.x, pos.z);
+    if (wh && Math.abs(pos.y - wh.surfaceY) <= 0.65) {
+      const wb = wh.boat;
+      const rx = pos.x - wb.prevX;
+      const rz = pos.z - wb.prevZ;
+      const cd = Math.cos(wb.dyaw), sd = Math.sin(wb.dyaw);
+      return {
+        kind: 'wupeng_boat',
+        wupengIdx: wh.wupengIdx,
+        dx: wb.dx + ((rx * cd + rz * sd) - rx),
+        dy: wb.dy,
+        dz: wb.dz + ((-rx * sd + rz * cd) - rz),
+        dyaw: wb.dyaw,
+        surfaceY: wh.surfaceY,
+      };
+    }
+    return null;
   };
 
   /**
-   * V8.7 Boardable Public Transit Detector (Scheduled Danyang Municipal Buses + Dwelling Track-2 CRH380A Train!)
+   * V8.7+V8.8 Boardable Public Transit Detector (Scheduled Buses + Track-2 CRH380A Train + Old East Street Wupeng Boats!)
    */
   const findNearestBoardableTransit = (pos) => {
     if (!pos) return null;
@@ -592,7 +714,7 @@ export function buildDanyangLiveTraffic(streetscape) {
     const trainX = trainMesh.position.x;
     const trainZ = trainMesh.position.z;
     if (
-      Math.abs(pos.z - trainZ) <= 12.0 &&
+      Math.abs(pos.z - trainZ) <= 13.5 &&
       Math.abs(pos.x - trainX) <= 74.0 &&
       pos.y >= -0.8 &&
       pos.y <= 4.6 &&
@@ -600,11 +722,29 @@ export function buildDanyangLiveTraffic(streetscape) {
     ) {
       return {
         kind: 'crh380a',
-        label: '登乘 沪宁城际 CRH380A 动车组观景车厢',
+        label: `登乘 G7068 沪宁城际 CRH380A 动车组${trainAtStation ? `（余 ${trainDwellRemainingSec.toFixed(1)}s）` : ''}`,
         carOffsetX: THREE.MathUtils.clamp(pos.x - trainX, -58, 58),
       };
     }
-    // 2. Check nearby slow/dwelling Danyang Municipal Transit Buses
+    // 2. Check nearby cruising Old East Street Jiangnan Wupeng Boat on Jiandu River (from steps/bridge/water)
+    if (pos.x > 395 && pos.x < 690 && pos.z > 120 && pos.z < 210 && pos.y < 3.6) {
+      let bestW = null;
+      let bestWD = 9.5;
+      for (let wi = 0; wi < wupengBoats.length; wi++) {
+        const wb = wupengBoats[wi];
+        const d = Math.hypot(pos.x - wb.x, pos.z - wb.z);
+        if (d < bestWD) {
+          bestWD = d;
+          bestW = {
+            kind: 'wupeng',
+            wupengIdx: wi,
+            label: '搭乘 老东街摇橹乌篷船（简渎河⇄开泰古桥水巷线）',
+          };
+        }
+      }
+      if (bestW) return bestW;
+    }
+    // 3. Check nearby slow/dwelling Danyang Municipal Transit Buses
     let bestBus = null;
     let bestD = 7.8;
     for (let i = 0; i < vehicles.length; i++) {
@@ -641,6 +781,21 @@ export function buildDanyangLiveTraffic(streetscape) {
         nearTurnaround: false,
       };
     }
+    if (ride.kind === 'wupeng') {
+      const wb = wupengBoats[ride.wupengIdx];
+      if (!wb) return null;
+      const fx = Math.sin(wb.yaw), fz = Math.cos(wb.yaw);
+      return {
+        x: wb.x + fx * 1.9,
+        y: wb.deckY + 0.05,
+        z: wb.z + fz * 1.9,
+        yaw: wb.yaw,
+        speed: 2.2,
+        atStop: '简渎河 · 老东街水巷巡游',
+        label: '老东街摇橹乌篷船',
+        nearTurnaround: false,
+      };
+    }
     if (ride.kind === 'crh380a') {
       const tx = trainMesh.position.x + (ride.carOffsetX || 0);
       return {
@@ -649,8 +804,8 @@ export function buildDanyangLiveTraffic(streetscape) {
         z: trainMesh.position.z,
         yaw: -Math.PI * 0.5,
         speed: trainSpeed,
-        atStop: trainAtStation ? '丹阳站 · 二站台停靠' : '沪宁城际运行中',
-        label: '沪宁城际 CRH380A 动车组',
+        atStop: trainAtStation ? `丹阳站二站台停靠 · 余 ${trainDwellRemainingSec.toFixed(1)}s` : 'G7068 沪宁城际运行中',
+        label: 'G7068 沪宁城际 CRH380A 动车组',
         nearTurnaround: trainMesh.position.x > 2580 || trainMesh.position.x < -480,
       };
     }
@@ -664,6 +819,7 @@ export function buildDanyangLiveTraffic(streetscape) {
     root,
     vehicles,
     barges,
+    wupengBoats,
     trainMesh,
     update,
     sampleFloorAt,
@@ -676,9 +832,13 @@ export function buildDanyangLiveTraffic(streetscape) {
       busCount: vehicles.filter((v) => v.isBus).length,
       busStopsCompleted,
       stoppedAtRedCount,
+      trainNumber: 'G7068',
       trainX: +trainMesh.position.x.toFixed(1),
       trainAtStation,
+      trainEtaSec,
+      trainDwellRemainingSec,
       bargePositions: barges.map((b) => [+b.x.toFixed(1), +b.z.toFixed(1)]),
+      wupengPositions: wupengBoats.map((w) => [+w.x.toFixed(1), +w.z.toFixed(1)]),
     }),
   };
 }

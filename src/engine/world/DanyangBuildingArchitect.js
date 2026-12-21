@@ -570,14 +570,14 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     // 站前大道 & 老东街 & 万善路 & 东方路 CBD & 练湖西线
     { id: 'shop_station_1', name: '丹阳五金机电行', x: 860, z: -1290.0, faceDir: -1, signIdx: 8 },
     { id: 'shop_station_2', name: '高铁站前延陵面馆', x: 960, z: -1290.0, faceDir: -1, signIdx: 3 },
-    { id: 'shop_laodong_1', name: '老东街临河茶社', x: 586, z: 112.0, faceDir: 1, signIdx: 7 },
+    { id: 'shop_laodong_1', name: '老东街临河茶社', x: 646, z: 112.0, faceDir: 1, signIdx: 7 },
     { id: 'shop_wanshan_1', name: '万善茶韵古玩阁', x: 1682, z: 36.0, faceDir: -2, signIdx: 7 },
     { id: 'shop_dongfang_1', name: '金鹰奢尚便利店', x: 2823.5, z: 460, faceDir: 2, signIdx: 6 },
     { id: 'shop_dongfang_2', name: '齐梁工艺石艺馆', x: 2876.5, z: -180, faceDir: -2, signIdx: 15 },
     { id: 'shop_goldeneagle_2', name: '金鹰南岸精品眼镜', x: 2640, z: 718.0, faceDir: 1, signIdx: 0 },
     { id: 'shop_qiliang_2', name: '齐梁文化古籍书店', x: 2580, z: -298.0, faceDir: -1, signIdx: 4 },
     { id: 'shop_kaifa_1', name: '运河东岸便民超市', x: 1988.5, z: 140, faceDir: -2, signIdx: 14 },
-    { id: 'shop_lianhu_1', name: '练湖湿地观景咖啡', x: -1222, z: -520, faceDir: -2, signIdx: 13 },
+    { id: 'shop_lianhu_1', name: '练湖湿地观景咖啡', x: -520, z: -1636.5, faceDir: 1, signIdx: 13 },
   ];
 
   const walkInShops = [];
@@ -969,11 +969,271 @@ export function buildDanyangGranularBuildings(specs, helpers) {
 
   root.add(shopGroup);
 
+  // =========================================================================
+  // V8.8: 12 Walk-In 3-Story + Rooftop Sunan Residential Apartment Units
+  // (1F 单元防盗门厅 + 信报箱 -> 双跑折返步梯 -> 2F/3F 南向生活阳台 -> +9.16m 太阳能女儿墙天台制高点!)
+  // Merged into aptGroup (auto-culled inside campus -> 0 DC at South Gate!)
+  // =========================================================================
+  const WALKIN_APARTMENT_CANDIDATES = [
+    { id: 'apt_xinmin_1', name: '新民中路 · 云阳新村1幢', x: 590, z: -42.0, faceDir: -1 },
+    { id: 'apt_xinmin_2', name: '新民中路 · 丹凤花园3幢', x: 1060, z: -91.0, faceDir: 1 },
+    { id: 'apt_xinmin_3', name: '新民东路 · 东门雅苑2幢', x: 2240, z: -42.0, faceDir: -1 },
+    { id: 'apt_yunyang_1', name: '云阳路 · 丹凤新村5幢', x: 402.5, z: -430, faceDir: -2 },
+    { id: 'apt_yunyang_2', name: '云阳路 · 城南花苑6幢', x: 353.5, z: 410, faceDir: 2 },
+    { id: 'apt_wanshan_1', name: '万善路 · 运河佳苑1幢', x: 1640.5, z: 96.0, faceDir: 2 },
+    { id: 'apt_chezhan_1', name: '车站路 · 眼镜城佳苑8幢', x: 1117.5, z: -740, faceDir: 2 },
+    { id: 'apt_zhanqian_1', name: '站前大道 · 锦绣花园2幢', x: 670, z: -1288.5, faceDir: -1 },
+    { id: 'apt_kaifa_1', name: '开发大道 · 东岸花园9幢', x: 1940.5, z: -180, faceDir: 2 },
+    { id: 'apt_kaifa_2', name: '开发大道 · 运河明珠4幢', x: 1989.5, z: 430, faceDir: -2 },
+    { id: 'apt_qiliang_1', name: '齐梁大道 · 兰陵雅居1幢', x: 2340, z: -299.5, faceDir: -1 },
+    { id: 'apt_lianhu_n1', name: '练湖环湖北路 · 观湖雅苑3幢', x: -680, z: -1637.5, faceDir: 1 },
+  ];
+
+  const walkInApartments = [];
+  const aptOpenZones = [];
+  const aptGroup = new THREE.Group();
+  aptGroup.name = 'danyang_walkin_sunan_apartments';
+  const aptWallGeos = [];
+  const aptFloorGeos = [];
+  const aptDecorGeos = [];
+
+  const pushAptDecor = (cx, cy, cz, w, h, d, lx, ly, lz, yaw, hex, rxTilt = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    if (g.attributes.uv) g.deleteAttribute('uv');
+    if (rxTilt !== 0) g.rotateX(rxTilt);
+    g.translate(lx, ly, lz);
+    _pos.set(cx, cy, cz);
+    _euler.set(0, yaw, 0);
+    _quat.setFromEuler(_euler);
+    _scale.set(1, 1, 1);
+    _mat4.compose(_pos, _quat, _scale);
+    g.applyMatrix4(_mat4);
+    const cnt = g.attributes.position.count;
+    const cols = new Float32Array(cnt * 3);
+    _color.setHex(hex);
+    for (let i = 0; i < cnt; i++) {
+      cols[i * 3] = _color.r;
+      cols[i * 3 + 1] = _color.g;
+      cols[i * 3 + 2] = _color.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    aptDecorGeos.push(g);
+  };
+
+  for (let ai = 0; ai < WALKIN_APARTMENT_CANDIDATES.length; ai++) {
+    const a = WALKIN_APARTMENT_CANDIDATES[ai];
+    const yaw = a.faceDir === 1 ? 0 : a.faceDir === -1 ? Math.PI : a.faceDir === 2 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const rot90 = Math.abs(rx) < 0.5;
+    const aw = 15.6, ad = 11.6, sh = 3.24;
+    const y0 = -0.56;
+    const y2 = y0 + sh;          // +2.68m (2F)
+    const y3 = y0 + sh * 2;      // +5.92m (3F)
+    const yRoof = y0 + sh * 3;   // +9.16m (Rooftop Sniper Terrace!)
+    const yPent = yRoof + 2.85;  // +12.01m (Stairwell Penthouse Roof)
+
+    const toWorldXZ = (lx, lz) => [a.x + lx * rx + lz * fx, a.z + lx * rz + lz * fz];
+    const addAptFloor = (lx, lz, bw, bd, y, role = 'tile') => {
+      const [wx, wz] = toWorldXZ(lx, lz);
+      addFloor(wx, wz, rot90 ? bd : bw, rot90 ? bw : bd, y, role);
+    };
+    const addAptObb = (lx, lz, bw, bd, lo, hi, kind = 'apt_wall') => {
+      const [wx, wz] = toWorldXZ(lx, lz);
+      addBox(wx, wz, rot90 ? bd : bw, rot90 ? bw : bd, lo, hi, kind);
+    };
+
+    // 1. 1F Ground Floor + Entry Apron out to Sidewalk
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, aw, 0.24, ad + 2.6, 0, -0.12, 0.9, yaw);
+    addAptFloor(0, 0.9, aw, ad + 2.6, y0, 'tile');
+
+    // 2. 2F, 3F & Rooftop Floor Slabs + Cantilevered 2F/3F Street-Facing Balconies (1.14m balustrade!)
+    for (const [lvIdx, yLv] of [[1, y2], [2, y3], [3, yRoof]]) {
+      // Left Living Bay / Rooftop Open Terrace (lx: -7.8..+1.55, lz: -5.8..+5.8)
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 9.35, 0.20, ad, -3.125, -0.10, 0, yaw);
+      addAptFloor(-3.125, 0, 9.35, ad, yLv, lvIdx === 3 ? 'stone' : 'tile');
+      // Right Stairwell Front Landing (lx: +1.5..+7.6, lz: +2.4..+5.8 — 3.4m deep, zero overlap with stair ramps!)
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 6.1, 0.20, 3.4, 4.55, -0.10, 4.10, yaw);
+      addAptFloor(4.55, 4.10, 6.1, 3.4, yLv, 'stone');
+      // Cantilevered 2F & 3F Street-Facing Residential Balconies (lx: -7.2..+0.8, lz: +5.8..+7.3)
+      if (lvIdx <= 2) {
+        pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 8.0, 0.20, 1.55, -3.2, -0.10, 6.55, yaw);
+        addAptFloor(-3.2, 6.55, 8.0, 1.55, yLv, 'stone');
+        pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 8.0, 1.14, 0.24, -3.2, 0.57, 7.20, yaw);
+        pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 0.24, 1.14, 1.55, -7.08, 0.57, 6.55, yaw);
+        pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 0.24, 1.14, 1.55, 0.68, 0.57, 6.55, yaw);
+        addAptObb(-3.2, 7.20, 8.0, 0.30, yLv, yLv + 1.14, 'balcony_rail');
+        addAptObb(-7.08, 6.55, 0.30, 1.55, yLv, yLv + 1.14, 'balcony_rail');
+        addAptObb(0.68, 6.55, 0.30, 1.55, yLv, yLv + 1.14, 'balcony_rail');
+        // Authentic Sunan balcony details: outdoor AC compressor + overhead stainless drying pole
+        pushAptDecor(a.x, yLv, a.z, 0.88, 0.64, 0.38, -6.4, 0.34, 6.35, yaw, 0xe8e8e2);
+        pushAptDecor(a.x, yLv, a.z, 3.8, 0.05, 0.05, -2.6, 2.38, 6.72, yaw, 0xc4ccd2);
+      }
+    }
+
+    // 3. Three-Story Wide U-Turn Switchback Stairwell Core (Flight A: lx +4.65..+7.45, Rear Mid-Landing, Flight B: lx +1.65..+4.45!)
+    for (let fl = 0; fl < 3; fl++) {
+      const yBase = y0 + fl * sh;
+      const yMid = yBase + sh * 0.5;
+      const yTop = yBase + sh;
+      // Rear Mid-Landing slab (lx: +1.60..+7.55, lz: -5.65..-2.60)
+      pushLocalBox(aptFloorGeos, a.x, yMid, a.z, 5.95, 0.18, 3.05, 4.575, -0.09, -4.125, yaw);
+      addAptFloor(4.575, -4.125, 5.95, 3.05, yMid, 'stone');
+      // Visual stepped treads for Flight A (going rearward lz +2.4 -> -2.6) & Flight B (going forward lz -2.6 -> +2.4)
+      const stepsPerFlight = 8;
+      for (let st = 0; st < stepsPerFlight; st++) {
+        const t = (st + 0.5) / stepsPerFlight;
+        const hStep = (st + 1) * (sh * 0.5 / stepsPerFlight);
+        pushLocalBox(aptFloorGeos, a.x, yBase, a.z, 2.72, 0.22, 0.64, 6.05, hStep - 0.11, 2.4 - t * 5.0, yaw);
+        pushLocalBox(aptFloorGeos, a.x, yMid, a.z, 2.72, 0.22, 0.64, 3.05, hStep - 0.11, -2.6 + t * 5.0, yaw);
+      }
+      if (addStairRamp) {
+        addStairRamp(a.x, a.z, 4.65, 7.45, 2.45, yBase, -2.65, yMid, yaw);
+        addStairRamp(a.x, a.z, 1.65, 4.45, -2.65, yMid, 2.45, yTop, yaw);
+      }
+    }
+    // Center stairwell divider banister between Flight A & Flight B (lx=+4.55, lz∈[-2.50..+2.35]) + Rooftop Flight-A shaft guardrail!
+    pushAptDecor(a.x, y0, a.z, 0.16, sh * 3 + 1.08, 4.85, 4.55, (sh * 3 + 1.08) * 0.5, -0.08, yaw, 0xb8b5aa);
+    addAptObb(4.55, -0.08, 0.20, 4.85, y0, yRoof + 1.08, 'balcony_rail');
+    pushAptDecor(a.x, yRoof, a.z, 2.95, 1.10, 0.16, 6.05, 0.55, 2.45, yaw, 0x7a838c);
+    addAptObb(6.05, 2.45, 2.95, 0.24, yRoof, yRoof + 1.10, 'balcony_rail');
+
+    // 4. Exterior Perimeter Walls, Smooth Interior Liners, 1F Unit Security Portal + Rooftop Penthouse & 1.14m Parapets!
+    const totalWallH = sh * 3; // 9.72m
+    // Outer Left Wall (stops at yRoof + 1.14m parapet!)
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 0.44, totalWallH + 1.14, ad, -aw * 0.5 + 0.22, (totalWallH + 1.14) * 0.5, 0, yaw);
+    addAptObb(-aw * 0.5 + 0.22, 0, 0.52, ad, y0 - 0.2, yRoof + 1.14, 'balcony_rail');
+    // Outer Right Wall (full stairwell core up to yPent!)
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 0.44, yPent - y0, ad, aw * 0.5 - 0.22, (yPent - y0) * 0.5, 0, yaw);
+    addAptObb(aw * 0.5 - 0.22, 0, 0.52, ad, y0 - 0.2, yPent);
+    // Back Wall: Left Bay stops at yRoof + 1.14m parapet; Right Stairwell Bay rises to yPent!
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 9.3, totalWallH + 1.14, 0.44, -3.15, (totalWallH + 1.14) * 0.5, -ad * 0.5 + 0.22, yaw);
+    addAptObb(-3.15, -ad * 0.5 + 0.22, 9.3, 0.52, y0 - 0.2, yRoof + 1.14, 'balcony_rail');
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 6.3, yPent - y0, 0.44, 4.65, (yPent - y0) * 0.5, -ad * 0.5 + 0.22, yaw);
+    addAptObb(4.65, -ad * 0.5 + 0.22, 6.3, 0.52, y0 - 0.2, yPent);
+    // Smooth plaster interior liners on left/back/right
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 0.06, totalWallH - 0.2, ad - 0.96, -aw * 0.5 + 0.48, totalWallH * 0.5, 0, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, aw - 0.96, totalWallH - 0.2, 0.06, 0, totalWallH * 0.5, -ad * 0.5 + 0.48, yaw);
+
+    // Front Street Wall (lz = +5.58):
+    const fLz = ad * 0.5 - 0.22;
+    // 1F: Open 3.6m Unit Security Entrance Portal at lx ∈ [0.0..+3.6], ly ∈ [0..2.65]!
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 7.8, sh, 0.44, -3.9, sh * 0.5, fLz, yaw);
+    addAptObb(-3.9, fLz, 7.8, 0.52, y0 - 0.2, y2);
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 4.2, sh, 0.44, 5.7, sh * 0.5, fLz, yaw);
+    addAptObb(5.7, fLz, 4.2, 0.52, y0 - 0.2, y2);
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 3.6, 0.59, 0.44, 1.8, sh - 0.295, fLz, yaw);
+    // Entrance concrete canopy + authentic Sunan green unit plaque (1单元) + stainless mailbox bank!
+    pushAptDecor(a.x, y0, a.z, 4.4, 0.26, 1.45, 1.8, 2.86, fLz + 0.72, yaw, 0xd8d5cb);
+    pushAptDecor(a.x, y0, a.z, 0.85, 0.42, 0.08, 0.65, 2.38, fLz + 0.26, yaw, 0x1e6b48);
+    pushAptDecor(a.x, y0, a.z, 1.85, 1.38, 0.28, -1.25, 1.25, fLz - 0.36, yaw, 0xbec5cc);
+    // 2F & 3F Front Wall with 4.0m wide balcony doorway at lx ∈ [-5.2..-1.2] opening straight onto cantilevered balcony!
+    for (const yLv of [y2, y3]) {
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 2.6, sh, 0.44, -6.5, sh * 0.5, fLz, yaw);
+      addAptObb(-6.5, fLz, 2.6, 0.52, yLv, yLv + sh);
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 9.0, sh, 0.44, 3.3, sh * 0.5, fLz, yaw);
+      addAptObb(3.3, fLz, 9.0, 0.52, yLv, yLv + sh);
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 4.0, 0.58, 0.44, -3.2, sh - 0.29, fLz, yaw);
+    }
+    // Rooftop Front 1.14m Sniper Parapet Wall (Left Bay lx ∈ [-7.8..+1.5]) + Penthouse Front Wall (Right Bay lx ∈ [+1.5..+7.8])!
+    pushLocalBox(aptFloorGeos, a.x, yRoof, a.z, 9.3, 1.14, 0.32, -3.15, 0.57, fLz, yaw);
+    addAptObb(-3.15, fLz, 9.3, 0.40, yRoof, yRoof + 1.14, 'balcony_rail');
+    pushLocalBox(aptWallGeos, a.x, yRoof, a.z, 6.3, yPent - yRoof, 0.44, 4.65, (yPent - yRoof) * 0.5, fLz, yaw);
+    addAptObb(4.65, fLz, 6.3, 0.52, yRoof, yPent);
+
+    // Internal Stairwell Core Wall at lx = +1.52 (covers lz ∈ [-5.6..+2.4], leaving 3.0m open doorway lz ∈ [+2.4..+5.4] on EVERY floor + rooftop!)
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 0.24, yPent - y0, 8.0, 1.52, (yPent - y0) * 0.5, -1.6, yaw);
+    addAptObb(1.52, -1.6, 0.30, 8.0, y0 - 0.2, yPent);
+    // Penthouse roof slab covering Right Stairwell Core (lx ∈ [+1.4..+7.8], lz ∈ [-5.8..+5.8])
+    pushLocalBox(aptFloorGeos, a.x, yPent, a.z, 6.5, 0.24, ad + 0.3, 4.6, -0.12, 0, yaw);
+    addAptFloor(4.6, 0, 6.5, ad, yPent, 'stone');
+
+    // 5. Interior Living Suite Furnishings (1F/2F/3F sofa + table) & Authentic Sunan Rooftop Vacuum-Tube Solar Water Heaters + Water Tank!
+    for (const yLv of [y0, y2, y3]) {
+      pushAptDecor(a.x, yLv, a.z, 2.2, 0.72, 0.82, -5.6, 0.36, -4.4, yaw, 0x5c6f7a);
+      pushAptDecor(a.x, yLv, a.z, 1.35, 0.46, 0.72, -5.6, 0.23, -2.9, yaw, 0x8a6142);
+    }
+    // Twin tilted blue vacuum-tube solar water heaters (真空管太阳能热水器) + stainless insulated tank on Rooftop Terrace!
+    for (const sxSol of [-5.8, -3.2]) {
+      pushAptDecor(a.x, yRoof, a.z, 1.75, 0.14, 1.65, sxSol, 0.86, -2.5, yaw, 0x1b3f66, 0.42);
+      pushAptDecor(a.x, yRoof, a.z, 1.82, 0.44, 0.44, sxSol, 1.48, -3.2, yaw, 0xdbe2e8);
+      pushAptDecor(a.x, yRoof, a.z, 0.10, 1.32, 0.10, sxSol - 0.75, 0.66, -3.2, yaw, 0x626b73);
+      pushAptDecor(a.x, yRoof, a.z, 0.10, 1.32, 0.10, sxSol + 0.75, 0.66, -3.2, yaw, 0x626b73);
+    }
+    addAptObb(-4.5, -2.6, 4.6, 1.9, yRoof, yRoof + 1.65, 'solar_cover');
+    pushAptDecor(a.x, yRoof, a.z, 1.35, 1.65, 1.35, -0.6, 0.82, -3.8, yaw, 0xbec7ce);
+    addAptObb(-0.6, -3.8, 1.45, 1.45, yRoof, yRoof + 1.70, 'solar_cover');
+
+    const [entryX, entryZ] = toWorldXZ(1.8, 7.6);
+    const [f1FoyerX, f1FoyerZ] = toWorldXZ(1.8, 4.0);
+    const [f1LandX, f1LandZ] = toWorldXZ(6.05, 4.0);
+    const [midA_X, midA_Z] = toWorldXZ(6.05, -4.0);
+    const [midB_X, midB_Z] = toWorldXZ(3.05, -4.0);
+    const [upLandX, upLandZ] = toWorldXZ(3.05, 4.0);
+    const [roofTerraceX, roofTerraceZ] = toWorldXZ(-2.2, 4.82);
+    const [balcony2X, balcony2Z] = toWorldXZ(-3.2, 6.45);
+    const parapetFaceYaw = Math.atan2(-fx, -fz);
+
+    aptOpenZones.push({
+      id: `open_${a.id}`,
+      name: a.name,
+      minX: a.x - 10.5,
+      maxX: a.x + 10.5,
+      minZ: a.z - 10.5,
+      maxZ: a.z + 10.5,
+      minY: -1.0,
+      maxY: yPent + 2.0,
+    });
+
+    walkInApartments.push({
+      aptIdx: ai,
+      id: a.id,
+      name: a.name,
+      x: a.x,
+      z: a.z,
+      yaw,
+      entryX: +entryX.toFixed(2),
+      entryZ: +entryZ.toFixed(2),
+      f1FoyerX: +f1FoyerX.toFixed(2),
+      f1FoyerZ: +f1FoyerZ.toFixed(2),
+      f1LandX: +f1LandX.toFixed(2),
+      f1LandZ: +f1LandZ.toFixed(2),
+      midA_X: +midA_X.toFixed(2),
+      midA_Z: +midA_Z.toFixed(2),
+      midB_X: +midB_X.toFixed(2),
+      midB_Z: +midB_Z.toFixed(2),
+      upLandX: +upLandX.toFixed(2),
+      upLandZ: +upLandZ.toFixed(2),
+      roofTerraceX: +roofTerraceX.toFixed(2),
+      roofTerraceZ: +roofTerraceZ.toFixed(2),
+      balcony2X: +balcony2X.toFixed(2),
+      balcony2Z: +balcony2Z.toFixed(2),
+      floorY: y0,
+      floor2Y: y2,
+      floor3Y: y3,
+      roofY: yRoof,
+      parapetFaceYaw,
+    });
+  }
+
+  registerDynamicOpenZones(aptOpenZones);
+  if (aptWallGeos.length) {
+    const mAW = mergeGeometries(aptWallGeos, false); aptWallGeos.forEach((g) => g.dispose());
+    const mAF = mergeGeometries(aptFloorGeos, false); aptFloorGeos.forEach((g) => g.dispose());
+    const mAD = aptDecorGeos.length ? mergeGeometries(aptDecorGeos, false) : null; aptDecorGeos.forEach((g) => g.dispose());
+    if (mAW) { const o = new THREE.Mesh(mAW, facadeMats[1]); o.name = 'danyang_sunan_apt_walls'; o.receiveShadow = true; aptGroup.add(o); }
+    if (mAF) { const o = new THREE.Mesh(mAF, interiorTileMat); o.name = 'danyang_sunan_apt_floors'; o.receiveShadow = true; aptGroup.add(o); }
+    if (mAD) { const o = new THREE.Mesh(mAD, shopDecorMat); o.name = 'danyang_sunan_apt_decor'; o.receiveShadow = true; aptGroup.add(o); }
+  }
+  root.add(aptGroup);
+
   return {
     root,
     chunks,
     shopGroup,
+    aptGroup,
     walkInShops,
+    walkInApartments,
     shopSignMat,
     shopPowered,
     setShopPower,
@@ -982,6 +1242,6 @@ export function buildDanyangGranularBuildings(specs, helpers) {
       shopSignMat.emissiveIntensity = 0.16 + _shopNightFactor * 1.15;
       syncShopLamps();
     },
-    buildingCount: specs.length + walkInShops.length,
+    buildingCount: specs.length + walkInShops.length + walkInApartments.length,
   };
 }

@@ -284,9 +284,54 @@ function makeBusShelterTimetableTex() {
  *   - 0.14m 抬升花岗岩道牙 + 黄色盲道人行道、中央绿化花坛隔离带、28 块丹阳市政蓝底白字双语路名牌（1 DC 合批）
  *   - 22 处 L 型悬臂红绿灯龙门架、10 座丹阳公交候车亭、~420 盏双臂市政路灯、京式护栏、配电箱与路侧划线停车车辆
  */
-export function buildDanyangStreetscape(sharedAsphaltTex) {
+export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { value: 0 }) {
   const root = new THREE.Group();
-  root.name = 'SDZ_Danyang_GranularStreetscape_V85';
+  root.name = 'SDZ_Danyang_GranularStreetscape_V88';
+  const roadNightUniform = { value: 0.28 };
+  const applyWetAsphaltShader = (mat) => {
+    mat.customProgramCacheKey = () => 'sdzgta-danyang-wet-road-v88';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoadWetness = wetnessUniform;
+      shader.uniforms.uRoadNight = roadNightUniform;
+      shader.vertexShader = 'varying vec3 vRoadWPos;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvRoadWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+      shader.fragmentShader = 'varying vec3 vRoadWPos;\nuniform float uRoadWetness;\nuniform float uRoadNight;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+            {
+              float wEff = clamp(uRoadWetness + uRoadNight * 0.22, 0.0, 1.0);
+              if (wEff > 0.02) {
+                float p1 = sin(vRoadWPos.x * 0.17 + cos(vRoadWPos.z * 0.13) * 1.8) * cos(vRoadWPos.z * 0.19 - vRoadWPos.x * 0.07);
+                float p2 = sin(vRoadWPos.x * 0.52 - vRoadWPos.z * 0.41) * 0.5;
+                float pud = smoothstep(0.18, 0.68, (p1 * 0.7 + p2 * 0.3) * 0.5 + 0.5);
+                roughnessFactor = mix(roughnessFactor, mix(0.28, 0.08, pud), wEff);
+              }
+            }`
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `{
+              float wEff2 = clamp(uRoadWetness + uRoadNight * 0.22, 0.0, 1.0);
+              if (wEff2 > 0.02) {
+                float p1b = sin(vRoadWPos.x * 0.17 + cos(vRoadWPos.z * 0.13) * 1.8) * cos(vRoadWPos.z * 0.19 - vRoadWPos.x * 0.07);
+                float p2b = sin(vRoadWPos.x * 0.52 - vRoadWPos.z * 0.41) * 0.5;
+                float pud2 = smoothstep(0.18, 0.68, (p1b * 0.7 + p2b * 0.3) * 0.5 + 0.5);
+                vec3 viewR = normalize(cameraPosition - vRoadWPos);
+                float frR = pow(1.0 - clamp(viewR.y, 0.0, 1.0), 3.0);
+                vec3 reflCol = mix(vec3(0.46, 0.54, 0.60), vec3(0.44, 0.30, 0.15), uRoadNight);
+                outgoingLight *= (1.0 - wEff2 * 0.26 * (0.4 + 0.6 * pud2));
+                outgoingLight = mix(outgoingLight, reflCol, wEff2 * pud2 * (0.15 + frR * 0.48));
+              }
+            }
+            #include <opaque_fragment>`
+          );
+    };
+    return mat;
+  };
 
   // Surface group stays visible from distance; fine street furniture group auto-culls inside campus for <= 450 DC!
   const surfaceGroup = new THREE.Group();
@@ -375,19 +420,19 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     }
   }
 
-  // Materials
-  const trunkMatNS = new THREE.MeshStandardMaterial({ map: makeTrunk6LaneAsphaltTex(), roughness: 0.72, metalness: 0.06 });
-  const trunkMatEW = new THREE.MeshStandardMaterial({ map: makeTrunk6LaneAsphaltTex(), roughness: 0.72, metalness: 0.06 });
+  // Materials (with zero-extra-DC dynamic wet-asphalt micro-puddle & night specular reflection shader!)
+  const trunkMatNS = applyWetAsphaltShader(new THREE.MeshStandardMaterial({ map: makeTrunk6LaneAsphaltTex(), roughness: 0.72, metalness: 0.06 }));
+  const trunkMatEW = applyWetAsphaltShader(new THREE.MeshStandardMaterial({ map: makeTrunk6LaneAsphaltTex(), roughness: 0.72, metalness: 0.06 }));
   trunkMatEW.map.rotation = Math.PI / 2;
   trunkMatEW.map.needsUpdate = true;
 
-  const primaryMatNS = new THREE.MeshStandardMaterial({ map: sharedAsphaltTex.clone(), roughness: 0.74, metalness: 0.05 });
-  const primaryMatEW = new THREE.MeshStandardMaterial({ map: sharedAsphaltTex.clone(), roughness: 0.74, metalness: 0.05 });
+  const primaryMatNS = applyWetAsphaltShader(new THREE.MeshStandardMaterial({ map: sharedAsphaltTex.clone(), roughness: 0.74, metalness: 0.05 }));
+  const primaryMatEW = applyWetAsphaltShader(new THREE.MeshStandardMaterial({ map: sharedAsphaltTex.clone(), roughness: 0.74, metalness: 0.05 }));
   primaryMatEW.map.rotation = Math.PI / 2;
   primaryMatEW.map.needsUpdate = true;
 
   const bluestoneMat = new THREE.MeshStandardMaterial({ map: makeBluestoneAlleyTex(), roughness: 0.86, metalness: 0.04 });
-  const intersectionMat = new THREE.MeshStandardMaterial({ map: makeIntersectionCrosswalkTex(), roughness: 0.74, metalness: 0.05 });
+  const intersectionMat = applyWetAsphaltShader(new THREE.MeshStandardMaterial({ map: makeIntersectionCrosswalkTex(), roughness: 0.74, metalness: 0.05 }));
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: makeSidewalkTactileTex(), roughness: 0.86, metalness: 0.04 });
   const medianCurbMat = new THREE.MeshStandardMaterial({ color: 0x999890, roughness: 0.86, metalness: 0.05 });
   const medianPlantMat = new THREE.MeshStandardMaterial({ color: 0x4b6a3f, roughness: 0.90, metalness: 0.0 });
@@ -962,8 +1007,23 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     if (m3) furnitureGroup.add(new THREE.Mesh(m3, busLightMat));
   }
 
-  // 5. ~420 Double/Single-Arm Swan-Neck Municipal Streetlamps (2 InstancedMeshes = 2 DC!)
-  const warmLedMat = new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb84d, emissiveIntensity: 0.85, roughness: 0.25 });
+  // 5. ~401 Double/Single-Arm Swan-Neck Municipal Streetlamps (2 InstancedMeshes = 2 DC; individually shootable per-bulb blackout!)
+  const warmLedMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  warmLedMat.emissiveIntensity = 0.85;
+  const lampPowered = new Array(lampSpots.length).fill(true);
+  let headInst = null;
+  const _cLampLit = new THREE.Color(0xffe0a3);
+  const _cLampDark = new THREE.Color(0x1a1e24);
+  const syncStreetlamps = () => {
+    if (!headInst) return;
+    const scaleGlow = 0.58 + roadNightUniform.value * 1.45;
+    for (let i = 0; i < lampSpots.length; i++) {
+      if (lampPowered[i]) _color.copy(_cLampLit).multiplyScalar(scaleGlow);
+      else _color.copy(_cLampDark);
+      headInst.setColorAt(i, _color);
+    }
+    if (headInst.instanceColor) headInst.instanceColor.needsUpdate = true;
+  };
   if (lampSpots.length) {
     const mast = new THREE.CylinderGeometry(0.08, 0.13, 8.2, 6).toNonIndexed();
     mast.translate(0, 3.5, 0);
@@ -975,8 +1035,9 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     const lampHeadGeo = new THREE.BoxGeometry(0.38, 0.14, 0.78);
 
     const poleInst = new THREE.InstancedMesh(singleLampGeo, steelPoleMat, lampSpots.length);
-    const headInst = new THREE.InstancedMesh(lampHeadGeo, warmLedMat, lampSpots.length);
+    headInst = new THREE.InstancedMesh(lampHeadGeo, warmLedMat, lampSpots.length);
     poleInst.name = 'danyang_municipal_streetlamps';
+    headInst.name = 'danyang_municipal_streetlamp_bulbs';
     lampSpots.forEach((ls, idx) => {
       _pos.set(ls.x, 0, ls.z);
       _euler.set(0, ls.yaw, 0);
@@ -986,15 +1047,27 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
       poleInst.setMatrixAt(idx, _mat4);
 
       const cY = Math.cos(ls.yaw), sY = Math.sin(ls.yaw);
-      _pos.set(ls.x + 1.55 * sY, 7.42, ls.z - 1.55 * cY);
+      const hx = ls.x + 1.55 * sY;
+      const hz = ls.z - 1.55 * cY;
+      ls.headX = +hx.toFixed(2);
+      ls.headY = 7.42;
+      ls.headZ = +hz.toFixed(2);
+      _pos.set(hx, 7.42, hz);
       _scale.set(1, 1, 1);
       _mat4.compose(_pos, _quat, _scale);
       headInst.setMatrixAt(idx, _mat4);
     });
     poleInst.instanceMatrix.needsUpdate = true; poleInst.computeBoundingSphere();
     headInst.instanceMatrix.needsUpdate = true; headInst.computeBoundingSphere();
+    syncStreetlamps();
     furnitureGroup.add(poleInst, headInst);
   }
+  const setStreetlampPower = (lampIdx, powered) => {
+    if (lampIdx < 0 || lampIdx >= lampPowered.length) return false;
+    lampPowered[lampIdx] = Boolean(powered);
+    syncStreetlamps();
+    return true;
+  };
 
   // 6. White Steel Municipal Median Guardrails (京式隔离护栏 = 1 InstancedMesh!)
   if (guardrailSpots.length) {
@@ -1180,7 +1253,8 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     furnitureGroup.add(binInst);
   }
 
-  // 12. V8.7 Red Municipal Pillar Fire Hydrants (地上消火栓 = 1 compound InstancedMesh!) & Curbside Cast-Iron Storm Drains / Manholes (1 InstancedMesh!)
+  // 12. V8.7+V8.8 Red Municipal Pillar Fire Hydrants (地上消火栓 — shearable into pressurized water geyser!) & Storm Drains
+  let hydrantInst = null;
   if (hydrantSpots.length) {
     const hBase = new THREE.CylinderGeometry(0.13, 0.16, 0.72, 8).toNonIndexed();
     hBase.translate(0, 0.36, 0);
@@ -1190,7 +1264,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     hNoz.translate(0, 0.56, 0);
     const hydrantGeo = mergeGeometries([hBase, hCap, hNoz], false);
     hBase.dispose(); hCap.dispose(); hNoz.dispose();
-    const hydrantInst = new THREE.InstancedMesh(
+    hydrantInst = new THREE.InstancedMesh(
       hydrantGeo,
       new THREE.MeshStandardMaterial({ color: 0xb82921, roughness: 0.44, metalness: 0.38 }),
       hydrantSpots.length
@@ -1208,6 +1282,18 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     hydrantInst.computeBoundingSphere();
     furnitureGroup.add(hydrantInst);
   }
+  const setHydrantSheared = (hydIdx) => {
+    if (!hydrantInst || hydIdx < 0 || hydIdx >= hydrantSpots.length) return false;
+    const hs = hydrantSpots[hydIdx];
+    _pos.set(hs.x, -0.44, hs.z);
+    _euler.set(0.38, hs.yaw + 0.4, 0.25);
+    _quat.setFromEuler(_euler);
+    _scale.set(0.95, 0.34, 0.95);
+    _mat4.compose(_pos, _quat, _scale);
+    hydrantInst.setMatrixAt(hydIdx, _mat4);
+    hydrantInst.instanceMatrix.needsUpdate = true;
+    return true;
+  };
   if (drainSpots.length) {
     const drainGeo = new THREE.BoxGeometry(0.82, 0.024, 0.44);
     const drainInst = new THREE.InstancedMesh(
@@ -1243,8 +1329,10 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
   };
 
   const setNightFactor = (nf = 0) => {
-    warmLedMat.emissiveIntensity = 0.25 + nf * 2.35;
-    busLightMat.emissiveIntensity = 0.35 + nf * 1.25;
+    roadNightUniform.value = Math.max(0, Math.min(1, Number(nf) || 0));
+    warmLedMat.emissiveIntensity = 0.25 + roadNightUniform.value * 2.35;
+    busLightMat.emissiveIntensity = 0.35 + roadNightUniform.value * 1.25;
+    syncStreetlamps();
   };
 
   return {
@@ -1254,6 +1342,11 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     roads: ROADS,
     intersections,
     busShelters: BUS_SHELTERS,
+    lampSpots,
+    hydrantSpots,
+    lampPowered,
+    setStreetlampPower,
+    setHydrantSheared,
     sidewalkSegments,
     collidableBoxes,
     floorRects,
@@ -1263,6 +1356,8 @@ export function buildDanyangStreetscape(sharedAsphaltTex) {
     setNightFactor,
     warmLedMat,
     busLightMat,
+    wetnessUniform,
+    roadNightUniform,
     stats: {
       roadSegments: ROADS.length,
       intersections: intersections.length,

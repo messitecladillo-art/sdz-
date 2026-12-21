@@ -202,7 +202,7 @@ export function buildFullMapUrbanRing(clockUniform) {
   }
 
   // Smooth ground apron outside the campus plinth so players/vehicles can traverse anywhere in [-680, 680],
-  // V8.0: automatically carving out Jiandu River (简渎河) & Lian Lake so canals stay deeply navigable!
+  // V8.0+V8.8: automatically carving out Jiandu River (简渎河) & Lian Lake AND generating paved concrete visual meshes (0 extra DC)!
   const aprons = [
     [0, 440, 1400, 470, -0.78],     // South apron (wz: 205..675)
     [0, -445, 1400, 460, -0.78],    // North apron (wz: -675..-215)
@@ -216,6 +216,7 @@ export function buildFullMapUrbanRing(clockUniform) {
     const touchesCanal = (x1 > 240 && z1 > 110 && z0 < 400) || (x0 < -250 && z1 > -820 && z0 < 370);
     if (!touchesCanal) {
       addFloorRect(cx, cz, w, d, y, 'stone');
+      pushStaticPart(new THREE.BoxGeometry(w, 0.16, d), concreteMat, cx, y - 0.10, cz, 0, { receiveShadow: true, name: 'urban_roads' });
     } else {
       const sub = 16;
       for (let sx = x0; sx < x1; sx += sub) {
@@ -226,6 +227,7 @@ export function buildFullMapUrbanRing(clockUniform) {
           const scz = (sz + sz1) * 0.5;
           if (!isInDanyangCanalXZ(scx, scz) && !isInLianLakeXZ(scx, scz)) {
             addFloorRect(scx, scz, sx1 - sx, sz1 - sz, y, 'stone');
+            pushStaticPart(new THREE.BoxGeometry(sx1 - sx, 0.16, sz1 - sz), concreteMat, scx, y - 0.10, scz, 0, { receiveShadow: true, name: 'urban_roads' });
           }
         }
       }
@@ -355,7 +357,42 @@ export function buildFullMapUrbanRing(clockUniform) {
   containersInst.computeBoundingSphere();
   root.add(containersInst);
 
-  // North Freight Yard Communications & Extraction Tower (wx = -10, wz = -390)
+  // North Freight Yard Communications & Extraction Tower (wx = -10, wz = -390) + V8.8 Concrete Pad, Perimeter Gate Walls & Twin Rail-Mounted Gantry Cranes!
+  pushStaticPart(new THREE.BoxGeometry(392, 0.24, 194), concreteMat, 0, -0.76, -369, 0, { receiveShadow: true, name: 'urban_roads' });
+  addFloorRect(0, -369, 392, 194, -0.64, 'stone');
+  for (let lz = -455; lz <= -323; lz += 28) {
+    pushStaticPart(new THREE.BoxGeometry(320, 0.04, 0.42), warmGlow, 0, -0.62, lz, 0, { name: 'urban_warm_glow' });
+  }
+  // Industrial yard perimeter walls along south (z=-272) & north (z=-465) leaving 28m open truck gates at x=-6.5
+  for (const wallZ of [-272, -465]) {
+    pushStaticPart(new THREE.BoxGeometry(174, 2.2, 0.48), concreteMat, -108, 0.46, wallZ, 0, { receiveShadow: true, name: 'urban_roads' });
+    addBoxCollider(-108, wallZ, 174, 0.6, -0.7, 1.56, 'wall');
+    pushStaticPart(new THREE.BoxGeometry(188, 2.2, 0.48), concreteMat, 102, 0.46, wallZ, 0, { receiveShadow: true, name: 'urban_roads' });
+    addBoxCollider(102, wallZ, 188, 0.6, -0.7, 1.56, 'wall');
+  }
+  // 2 Rail-Mounted Steel Container Gantry Cranes (集装箱龙门吊) spanning container bays with exact leg colliders!
+  const craneOrangeMat = new THREE.MeshStandardMaterial({ color: 0xc85528, roughness: 0.48, metalness: 0.46 });
+  for (const [gx, gz] of [[-46, -349], [58, -405]]) {
+    // 4 Portal Legs
+    for (const sx of [-21, 21]) {
+      for (const sz of [-4.6, 4.6]) {
+        pushStaticPart(new THREE.BoxGeometry(1.15, 11.8, 1.15), craneOrangeMat, gx + sx, -0.64 + 5.9, gz + sz, 0, { name: 'urban_crane' });
+        addBoxCollider(gx + sx, gz + sz, 1.35, 1.35, -0.7, 11.2, 'tower');
+      }
+      // Side cross-brace sills & rail bogies
+      pushStaticPart(new THREE.BoxGeometry(1.4, 0.85, 11.2), darkSteel, gx + sx, -0.18, gz, 0, { name: 'urban_steel' });
+      pushStaticPart(new THREE.BoxGeometry(0.9, 0.9, 10.2), craneOrangeMat, gx + sx, 11.0, gz, 0, { name: 'urban_crane' });
+    }
+    // Overhead twin steel box-girder bridge beams (clear height 11.4m above ground!) + trolley cabin + spreader
+    for (const bz of [-2.4, 2.4]) {
+      pushStaticPart(new THREE.BoxGeometry(46.0, 1.45, 0.92), craneOrangeMat, gx, 11.85, gz + bz, 0, { name: 'urban_crane' });
+    }
+    pushStaticPart(new THREE.BoxGeometry(4.4, 1.65, 5.4), darkSteel, gx + 4.0, 10.6, gz, 0, { name: 'urban_steel' });
+    pushStaticPart(new THREE.BoxGeometry(8.5, 0.48, 2.4), craneOrangeMat, gx + 4.0, 6.8, gz, 0, { name: 'urban_crane' });
+    for (const cxC of [-3.4, 3.4]) {
+      pushStaticPart(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 5), darkSteel, gx + 4.0 + cxC, 8.6, gz, 0, { name: 'urban_steel' });
+    }
+  }
   pushStaticPart(new THREE.CylinderGeometry(1.1, 3.2, 42, 6), darkSteel, -10, -0.62 + 21, -390, 0, { name: 'urban_steel' });
   const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
   towerBeacon.position.set(-10, -0.62 + 43, -390);
@@ -463,6 +500,25 @@ export function buildFullMapUrbanRing(clockUniform) {
         addFloorRect(ox, oz, w, d, h - 0.78, 'stone');
       }
     }
+  }
+
+  // V8.8 Deterministic Real Collidable Perimeter Streetfront Blocks (replacing removed legacy ghost scenery.js streets!):
+  // 100% solid OBB colliders, exact PiP optical scope parity & valid laser rangefinder distance!
+  const perimeterFrontage = [
+    // South side of Xinmin West Rd (cleanly behind bus shelter z=229, clear of South Gate axis x=-26)
+    [-175, 258, 34, 16, 17.5, 0xe8e2d6], [-102, 258, 32, 16, 20.8, 0xd8ddd9],
+    [48, 258, 34, 16, 18.0, 0xe4d7cc], [124, 258, 36, 16, 21.2, 0xcfd6dc], [202, 258, 32, 16, 17.8, 0xddd9ce],
+    // North of North Freight Terminal (z=-518, clear of north outer road z=-480 — solid backdrop for PiP scope aiming!)
+    [-186, -518, 36, 18, 21.0, 0xe8e2d6], [-108, -518, 38, 18, 24.4, 0xd8ddd9],
+    [-28, -518, 36, 18, 20.6, 0xe4d7cc], [52, -518, 38, 18, 24.0, 0xcfd6dc], [134, -518, 34, 18, 18.2, 0xddd9ce],
+    // North Ring Rd west & east wings (clear of Freight Yard x∈[-196..196] & East Ring x=248 & Yunyang Rd x=378)
+    [-312, -304, 34, 16, 20.4, 0xd8ddd9], [-392, -304, 36, 16, 17.6, 0xe8e2d6], [-472, -304, 34, 16, 23.8, 0xddd9ce],
+    [292, -304, 32, 16, 20.6, 0xcfd6dc], [432, -304, 32, 16, 18.4, 0xe4d7cc],
+  ];
+  for (const [px, pz, pw, pd, ph, pcol] of perimeterFrontage) {
+    bldgList.push({ x: px, z: pz, w: pw, d: pd, h: ph, color: pcol });
+    addBoxCollider(px, pz, pw, pd, -0.8, ph - 0.8, 'building');
+    addFloorRect(px, pz, pw, pd, ph - 0.78, 'stone');
   }
 
   // SDZGTA V3.8+V8.5: Split outer urban skyline into 4 frustum-cullable quadrants + single merged roof parapet/penthouse InstancedMesh (1 DC!)
@@ -593,6 +649,8 @@ export function buildFullMapUrbanRing(clockUniform) {
     asphaltTex,
     collidableBoxes,
     floorRects,
+    bldgList,
+    containerSpecs,
     buildingCount: bldgList.length,
     update(nowMs) {
       const blink = Math.sin(nowMs * 0.004) > 0;

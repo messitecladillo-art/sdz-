@@ -718,3 +718,30 @@
   - 省丹中南门 1080p 满画质：**`drawCalls = 407`（`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 94.7 FPS`**（`hipfirePan 110.8 FPS` / `walkAcrossTrees 97.9 FPS` / **`pipAdsFiring 80.5 FPS`** / `p50 12.3ms` / `p95 12.8ms` / **`p99 16.7ms`** / `max 16.8ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
   - V8.7 四张 1080p 实景图逐张目检通过：`v87_shop_shattered_window_and_optical_interior.png`（`122 FPS / 280 DC`）、`v87_glasses_city_2f_atrium_and_kiosks.png`（`168 FPS / 321 DC`）、`v87_hospital_er_pharmacy_and_bus_stop.png`（`157 FPS / 333 DC`）与 `v87_cruising_barge_deck_ride_grand_canal.png`（`163 FPS / 328 DC`，`swimming: false`）。
   - 实机持久化浏览器纯键鼠复测 `http://localhost:3000/?room=sdz-main`：验证 `物资箱 46`、`M` 键部署 36 号人民医院急诊广场→步行穿过 `4.8m` 自动玻璃门直入 1F 急诊药房/抢救位抵达直梯门前（`106 FPS / 328 DC`，零空气墙，`站立`）与 38 号国际眼镜城弧幕中庭（`106 FPS / 229 DC`，八角展亭/双扶梯/2F 玻璃护栏清晰无穿模，`final_step_809.png`），全程 **`0` 控制台/页面/网络报错**。
+
+---
+
+## V8.8 PiP 实镜零穿帮根治 × 1.4km 外环龙门吊重铸 × 12 栋真 3F+天台居民楼 × 高压消火栓/射灭路灯/湿滑柏油 × 老东街 2F 茶楼/乌篷船与丹阳站二站台贯通（58/58 QA / 南门 428 DC 82.1 FPS / 71.7 PiP FPS）
+
+### 1. 根治实机截图暴露的 PiP 3.2× 开镜建筑消失穿帮与 1.4km 外环重构（`src/viewer/scenery.js`, `FullMapUrbanRing.js`, `WeaponSystem.js`, `main.js`）
+- **根因定位**：玩家在 `北环运河 · 货运集装箱堆场` 实机开 PiP 3.2× 截图中，镜外可见 7 层住宅而镜内建筑完全消失且测距为 `RNG ---.-M`、左下小雷达空白——追查定位为旧版 `scenery.js` `streets()` 生成 7 排无碰撞幽灵背景楼与浮于练湖水面之上 `15cm` 的 `#a6a69a` 悬空板，且 `main.js` PiP 通道执行了 `world.scenery.visible = false` 与 `world.plinth.visible = false`（`targetPipFar = 195m`）。
+- **彻底根治与 1.4km 外环精修**：移除 `scenery.js` `streets()`（完整保留校内雨箅/麦冬/砚池落叶，南门立省 `-14 DC`）；PiP 渲染通道保持 `world.scenery` 与 `world.plinth` 可见并将远裁面扩至 `580m / 920m (AWM)`、`WeaponSystem.js` 激光测距扩至 `560m / 880m`；为 `FullMapUrbanRing.js` 补全混凝土铺装外环地坪、北环堆场硬化台面/28m 敞开门禁围墙、**2 座橙黑钢构集装箱龙门吊**（含立柱碰撞）与 15 栋真碰撞外环临街楼群；`#radarCityCanvas` 补齐省丹中校界、全部 `1.4km` 外环路网、集装箱阵、周边楼宇与 12 栋可登楼居民楼蓝标。
+
+### 2. 12 栋真 3F+太阳能天台苏南多层步梯居民单元楼（`DanyangBuildingArchitect.js`, `DanyangCityStreamer.js`）
+- 在丹阳全城 4 朝向沿街社区新增 **`12` 栋可步入真三层+天台苏南多层单元楼**（合批进 `aptGroup`，校内 `0 DC`）：敞开 `3.6m` 单元防盗门厅（不锈钢信报箱列 + 绿色门牌）→ 右侧 `3.06m` 净高宽幅双跑折返步梯（`Flight A → 休息平台 → Flight B`，中心护栏防跌落）→ 2F/3F 悬挑南向生活阳台（`1.14m` 架枪护栏 + 空调外机/晾衣杆）→ 出屋面楼梯间直达 **`+9.16m` 屋顶太阳能天台**（双座倾角蓝玻真空管太阳能热水器、不锈钢水箱与 360° `1.14m` 女儿墙精准触发 `probeCoverBrace`）；同步迁移 `shop_laodong_1`（`646, 112`）与 `shop_lianhu_1`（`-520, -1636.5`）消除老东街重叠与练湖浸水。
+
+### 3. 高压消火栓水柱 × 单发熄灭市政路灯 × 零 DC 动态雨夜湿滑柏油（`DanyangStreetDesigner.js`, `DestructibleSceneSystem.js`, `WeaponSystem.js`, `CampusWorld.js`）
+- 全城 **`44` 座地上红色消火栓** 支持枪击/爆炸/载具撞断，断桩后实时喷涌 **14s `5.6m` 高压水柱与水雾冠**（预分配 `InstancedMesh` 零 GC，校内及非激活 `0 DC`）；**`401` 盏市政路灯灯头** 升级为单灯独立着色并注册可破坏目标，单发击碎爆出火花并熄灭该盏路灯；
+- 在一至三级丹阳柏油干道与十字路口材质注入零额外 DC `onBeforeCompile` **湿滑柏油微积水反射着色器**，随 `atmosphere.wetnessUniform` 与 `nightFactor` 动态呈现雨夜反光。
+
+### 4. 老东街 4 座真双层临水江南茶楼 × 摇橹乌篷船 × 丹阳站二站台全程徒步贯通与 52 处物资（`build_danyang_phase1_glb.py`, `DanyangLiveTraffic.js`, `RealisticLootProps.js`, `main.js`）
+- 重铸导出 **`public/assets/danyang_phase1_heroes.glb`（`2.73 MB` / `35` 网格 / `26,316` 三角面，`sha256=7cf25dfed0b0...`）**：老东街 4 座临河骑楼镂空为真双层可步入江南茶楼/老酒坊/古玩斋/面馆（1F 八仙桌/酒坛 → 木梯 → `+3.35m` 2F 临水美人靠凭栏俯瞰开泰石拱桥），补齐南北两岸亲水石阶；丹阳站开凿北幕墙 `+6.6m` 天桥门洞、将 1/2 站台雨棚抬高至 `9.6m` 并新增 **二站台下客坡道**、8 台 12306 售票机、双通道 X 光安检仪与站台黄线，实现候车厅→天桥→二站台全程徒步直达；
+- `DanyangLiveTraffic.js` 新增 **2 艘简渎河摇橹乌篷船** 穿行开泰石拱桥桥洞（干甲板随行 + `[E]` 登船游览），新增 **`G7068` 实时到站/停靠倒计时提示**；全图隐秘 1:1 物资扩编至 **`52` 处**；全端/SW 升级 `8.8.0` / `sdzgta-v88-final`。
+
+### 5. V8.8 全链路验收结果
+- **资产、体量与合规门禁**：`python scripts/restore_assets.py --verify-only` 全绿（6 个上游 `v7.5` 扇区 `167.14 MB` / `12,299,412` 三角面 100% 无损 + V8.8 地标 GLB `2.73 MB`）；`npm run check:git-size` 613 文件全 `< 45 MB`；`C:` 剩余 `16.11 GB`；合规扫描 `0` 命中。
+- **无头 CLI QA (`npm run test:sim`)**：**58/58 PASS（`6.12s`）**（Check 56–58 完整覆盖 PiP 零幽灵楼与龙门吊/外环建筑测距、12 栋 3F+天台四朝向登顶与女儿墙架枪、高压消火栓水柱、单发熄灭路灯、老东街听雨茶楼 1F→2F 凭栏架枪、乌篷船甲板/登船及丹阳站天桥直下二站台）。
+- **RTX 4060 实机 1080p 回归 + V8.8 四视角实景图 (`docs/qa_v35_perf_report.json` & `scripts/qa_v88_granular_city_visual.mjs`)**：
+  - 省丹中南门 1080p 满画质：**`drawCalls = 428`（`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 82.1 FPS`**（`hipfirePan 90.0 FPS` / `walkAcrossTrees 87.2 FPS` / **`pipAdsFiring 71.7 FPS`** / `p50 12.5ms` / `p95 16.8ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
+  - V8.8 四张 1080p 实景图逐张目检通过：`v88_north_freight_pip_scope_fixed_and_crane.png`（`105 FPS / 265 DC`，PiP 3.2× 实镜无穿帮 + `RNG 179.1M` + 满载小雷达）、`v88_sunan_apartment_rooftop_solar_sniper.png`（`113 FPS / 321 DC`）、`v88_hydrant_water_geyser_and_wet_asphalt.png`（`97 FPS / 494 DC`）与 `v88_old_east_teahouse_2f_and_wupeng_boat.png`（`132 FPS / 264 DC`）。
+  - 实机持久化浏览器纯键鼠复测 `http://localhost:3000/?room=sdz-main`：验证 `物资箱 52`、北环货运堆场开 PiP 3.2× 镜内建筑与龙门吊 100% 清晰可见且测距 **`RNG 183.3M`**、左下小雷达完整显示集装箱/道路/楼宇，并实步走入丹阳站 1F 候车厅（`57 FPS / 144 DC`，`final_step_823.png`），全程 **`0` 控制台/页面/网络报错**。

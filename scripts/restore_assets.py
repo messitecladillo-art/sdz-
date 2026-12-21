@@ -243,9 +243,9 @@ def main():
     print(f"[OK] {dy_glb.relative_to(ROOT)} ({dy_mb:.2f} MB, {dy_m.get('totalTris', dy_m.get('triangles', 0)):,} tris) sha256={dy_sha[:12]}...")
 
     print(
-        f"[SDZGTA V8.7] Verified {len(manifest['sectors'])} V7.5 campus sectors ({total_v75_mb:.2f} MB, "
+        f"[SDZGTA V8.8] Verified {len(manifest['sectors'])} V7.5 campus sectors ({total_v75_mb:.2f} MB, "
         f"{manifest.get('totalArchTris', 0):,} arch tris, {manifest.get('plantPlacements', 0)} trees), "
-        f"V8.7 Granular Danyang 12-landmark heroes ({dy_mb:.2f} MB), 44-bone characters, 21 voice clips, 1:1 weapons, Claude fonts & 9 freeform UI plates!"
+        f"V8.8 Granular Danyang 12-landmark heroes ({dy_mb:.2f} MB), 44-bone characters, 21 voice clips, 1:1 weapons, Claude fonts & 9 freeform UI plates!"
     )
 
 

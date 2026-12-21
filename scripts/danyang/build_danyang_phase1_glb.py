@@ -503,7 +503,13 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
     g_roof.add_eave_skirt(cx, base_y + 6.4, base_y + 4.9, pz_t, 3.6, 6.4, 4, 0x3e454b, upturn=0.45, phase=math.pi / 4.0)
     g_roof.add_prism(cx, base_y + 6.3, base_y + 8.6, pz_t, 4.4, 0.45, 4, 0x3b4248, phase=math.pi / 4.0)
 
-    # 老东街江南粉墙黛瓦可步入骑楼长廊 (10 Granular Waterfront Arcades with Walkable Covered Timber Colonnade + Red Lanterns!)
+    # 老东街江南粉墙黛瓦可步入骑楼长廊 (10 Waterfront Arcades — 4 Signature 2-Story Hollow Walkable Jiangnan Pavilions + 6 Covered Colonnades!)
+    walkable_pavilions = {
+        (498.0, 112.0),  # 老东街听雨临水茶楼 (北岸西)
+        (556.0, 112.0),  # 曲阿封缸老酒非遗坊 (北岸东)
+        (500.0, 190.0),  # 延陵古玩字画斋 (南岸西)
+        (558.0, 190.0),  # 开泰锅盖面百年老铺 (南岸东)
+    }
     arcades = [
         # (ax, az, aw, ad, ah, face_south)
         (472.0, 112.0, 22.0, 13.0, 9.4, True),
@@ -519,13 +525,70 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
     ]
     for ax, az, aw, ad, ah, face_south in arcades:
         col_dir = 1.0 if face_south else -1.0
-        # Walkable bluestone covered colonnade floor (2.8m deep front arcade!)
         col_z = az + col_dir * (ad * 0.5 + 1.4)
+        # Walkable bluestone covered colonnade floor (2.8m deep front arcade!)
         g_walk.add_box(ax, base_y + 0.08, col_z, aw, 0.16, 3.0, 0x8e918a)
-        # Main white plaster 2-3F body recessed behind colonnade
-        g_wall.add_box(ax, base_y + ah * 0.5, az, aw, ah, ad, 0xede7db)
-        # Upper 2F cantilevered overhang covering the walkable colonnade (starts at y = +3.6m so players walk right underneath!)
-        g_wall.add_box(ax, base_y + 3.6 + (ah - 3.6) * 0.5, col_z, aw, ah - 3.6, 2.8, 0xefe9de)
+        is_walkable_pav = (ax, az) in walkable_pavilions
+        if is_walkable_pav:
+            # V8.8 True 2-Story Hollow Walkable Jiangnan Waterfront Pavilion (1F Teahouse/Curio Hall -> Interior Wood Stair -> 2F River-View Gallery!)
+            y1_top = base_y + 0.16  # -0.46m flush with colonnade
+            y2_top = base_y + 3.97  # +3.35m 2F Waterfront River-View Gallery (美人靠凭栏!)
+            front_z = az + col_dir * (ad * 0.5)
+            rear_z = az - col_dir * (ad * 0.5)
+            outer_z = az + col_dir * (ad * 0.5 + 2.8)
+            # 1F Bluestone interior floor
+            g_walk.add_box(ax, base_y + 0.08, az, aw, 0.16, ad, 0x9b968a)
+            # 2F Timber floor slabs leaving right-side stair slot (x ∈ [ax+6.3..ax+9.6], z ∈ [az-3.0..az+3.4] or mirrored)
+            # 2F Main West Hall + Cantilevered Waterfront Gallery (x: ax-11.0..ax+6.3, full depth rear_z..outer_z!)
+            west_cx = ax - 2.35
+            west_w = 17.3
+            full_cz = (rear_z + outer_z) * 0.5
+            full_d = abs(outer_z - rear_z)
+            g_walk.add_box(west_cx, y2_top - 0.11, full_cz, west_w, 0.22, full_d, 0x7d5838)
+            # 2F East Rear Landing + East Front Riverfront Balcony (flanking stair slot!)
+            st_bot_z = az + col_dir * 3.2
+            st_top_z = az - col_dir * 3.0
+            rear_land_cz = (rear_z + st_top_z) * 0.5
+            rear_land_d = abs(st_top_z - rear_z)
+            front_bal_cz = (st_bot_z + outer_z) * 0.5
+            front_bal_d = abs(outer_z - st_bot_z)
+            g_walk.add_box(ax + 8.65, y2_top - 0.11, rear_land_cz, 4.7, 0.22, rear_land_d, 0x7d5838)
+            g_walk.add_box(ax + 8.65, y2_top - 0.11, front_bal_cz, 4.7, 0.22, front_bal_d, 0x7d5838)
+            # Interior Walkable Wooden Staircase (3.0m wide, +Y upward normal guaranteed!)
+            if face_south:
+                g_walk.add_ramp(ax + 6.4, y2_top, ax + 9.4, y1_top, st_top_z, st_bot_z, 0.26, 0x6e472b, along_z=True)
+            else:
+                g_walk.add_ramp(ax + 6.4, y1_top, ax + 9.4, y2_top, st_bot_z, st_top_z, 0.26, 0x6e472b, along_z=True)
+            # 2F Stairwell safety guardrail + 1.10m Carved Mahogany Waterfront Gallery Balustrade (probeCoverBrace!)
+            g_wall.add_box(ax + 6.22, y2_top + 0.54, (st_top_z + st_bot_z) * 0.5, 0.18, 1.08, 6.2, 0x5c3622)
+            g_wall.add_box(ax, y2_top + 0.55, outer_z - col_dir * 0.16, aw, 1.10, 0.26, 0x58311e)
+            # Hollow 1F+2F Perimeter Walls (Back, Left, Right) + Open 5.2m 1F Central Timber Doorway!
+            g_wall.add_box(ax, base_y + ah * 0.5, rear_z + col_dir * 0.25, aw, ah, 0.50, 0xede7db)
+            g_wall.add_box(ax - aw * 0.5 + 0.25, base_y + ah * 0.5, full_cz, 0.50, ah, full_d, 0xede7db)
+            g_wall.add_box(ax + aw * 0.5 - 0.25, base_y + ah * 0.5, full_cz, 0.50, ah, full_d, 0xede7db)
+            # 1F Front wall flanking 5.2m wide open timber doorway (x ∈ [ax-2.6..ax+2.6])
+            g_wall.add_box(ax - 6.8, base_y + 1.98, front_z - col_dir * 0.22, 8.4, 3.96, 0.44, 0x563928)
+            g_wall.add_box(ax + 6.8, base_y + 1.98, front_z - col_dir * 0.22, 8.4, 3.96, 0.44, 0x563928)
+            g_wall.add_box(ax, y1_top + 3.40, front_z - col_dir * 0.22, 5.2, 0.85, 0.44, 0x563928)
+            # Upper attic fascia above open 2F River-View Loggia (starts at y2_top + 3.45m so 2F overlooks Kaitai Bridge unobstructed!)
+            upper_h = max(1.4, (base_y + ah) - (y2_top + 3.45))
+            g_wall.add_box(ax, y2_top + 3.45 + upper_h * 0.5, full_cz, aw, upper_h, full_d, 0xefe9de)
+            # 1F & 2F Interior Jiangnan Teahouse / Wine-Vat Furnishings (mahogany Eight-Immortals tables + terracotta sealed jars!)
+            for tx_t in (-6.8, -3.2):
+                g_wall.add_box(ax + tx_t, y1_top + 0.40, az, 1.35, 0.80, 1.35, 0x5a3420)
+                g_wall.add_box(ax + tx_t, y2_top + 0.40, az, 1.35, 0.80, 1.35, 0x5a3420)
+            for j_i in range(4):
+                g_wall.add_box(ax - 9.4, y1_top + 0.36, az - 2.4 + j_i * 1.4, 0.56, 0.72, 0.56, 0x7c3e26)
+                g_wall.add_box(ax - 9.4, y1_top + 0.78, az - 2.4 + j_i * 1.4, 0.34, 0.14, 0.34, 0xb82e24)
+        else:
+            # Main white plaster 2-3F body recessed behind colonnade
+            g_wall.add_box(ax, base_y + ah * 0.5, az, aw, ah, ad, 0xede7db)
+            # Upper 2F cantilevered overhang covering the walkable colonnade (starts at y = +3.6m so players walk right underneath!)
+            g_wall.add_box(ax, base_y + 3.6 + (ah - 3.6) * 0.5, col_z, aw, ah - 3.6, 2.8, 0xefe9de)
+            # Ground plinth & timber shopfront + upper carved wood window bands
+            g_wall.add_box(ax, base_y + 0.65, az, aw + 0.18, 1.3, ad + 0.18, 0x5c605e)
+            g_wall.add_box(ax, base_y + 2.25, az, aw + 0.22, 2.1, ad + 0.22, 0x563928)
+            g_wall.add_box(ax, base_y + ah * 0.70, col_z, aw + 0.16, 1.55, 2.95, 0x3f4e59)
         # Timber colonnade columns, overhanging dark-tile 1F eave skirt, carved wood shop plaque (匾额) & festive red lanterns!
         for col_i in range(3):
             px_c = ax - aw * 0.42 + col_i * (aw * 0.42)
@@ -537,10 +600,6 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
         g_roof.add_box(ax, base_y + 3.68, eave_z, aw + 0.4, 0.28, 1.18, 0x3b4248)
         g_wall.add_box(ax, base_y + 3.32, eave_z - col_dir * 0.15, 4.4, 0.82, 0.22, 0x382018)
         g_wall.add_box(ax, base_y + 3.32, eave_z - col_dir * 0.04, 3.8, 0.58, 0.08, 0xc9a04e)
-        # Ground plinth & timber shopfront + upper carved wood window bands
-        g_wall.add_box(ax, base_y + 0.65, az, aw + 0.18, 1.3, ad + 0.18, 0x5c605e)
-        g_wall.add_box(ax, base_y + 2.25, az, aw + 0.22, 2.1, ad + 0.22, 0x563928)
-        g_wall.add_box(ax, base_y + ah * 0.70, col_z, aw + 0.16, 1.55, 2.95, 0x3f4e59)
         # Stepped 3-tier Horse-Head Fire Gables (五岳朝天马头墙) + Dual-slope Dark-Tile Roof!
         for ex in (-aw * 0.5, aw * 0.5):
             g_wall.add_box(ax + ex, base_y + ah + 0.9, az + col_dir * 0.6, 0.52, 1.8, ad + 3.2, 0xf2ede3)
@@ -549,10 +608,11 @@ def build_xiaodongmen_and_kaitai(groups: dict[str, MeshGroup]):
             g_roof.add_box(ax + ex, base_y + ah + 3.45, az + col_dir * 0.6, 0.82, 0.22, ad * 0.38, 0x3b4248)
         g_roof.add_pitched_roof(ax, base_y + ah - 0.1, az + col_dir * 0.6, aw + 0.4, 2.4, ad + 3.4, 0x3d444b)
 
-    # River hydrophilic stone steps + 2 Moored Wooden Jiangnan Wupeng Sampan Boats (乌篷船) on Jiandu River!
+    # River hydrophilic stone steps on BOTH north (550, 136) & south (548, 166) banks for boarding Wupeng boats!
     for si in range(6):
         g_walk.add_box(550.0, -0.65 - si * 0.14 - 0.3, 136.0 + si * 1.15, 10.0, 0.6, 1.25, 0x8e928b)
-    for bx, bz_b in ((502.0, 146.5), (566.0, 158.5)):
+        g_walk.add_box(548.0, -0.65 - si * 0.14 - 0.3, 168.0 - si * 1.15, 10.0, 0.6, 1.25, 0x8e928b)
+    for bx, bz_b in ((482.0, 142.5), (586.0, 162.5)):
         g_roof.add_box(bx, -1.05, bz_b, 6.2, 0.42, 1.65, 0x5c3e26)
         g_roof.add_prism(bx, -0.84, 0.18, bz_b, 1.65, 1.05, 6, 0x2b2e31)
 
@@ -755,13 +815,22 @@ def build_danyang_station(groups: dict[str, MeshGroup]):
     g_steel.add_box(cx, 6.2, cz - 13.7, 14.4, 2.4, 0.12, 0xd98a2b)
 
     # Curtain-Wall Low-E Glass with Crisp Silver Aluminum Mullions & Entry Vestibule Portico
+    # South curtain wall continuous; North curtain wall cleanly framed around the +6.60m Overpass Skybridge portal (x ∈ [cx-24.4..cx-17.6], y ∈ [6.6..10.4])!
     g_glass.add_box(cx, 12.4, cz + 21.3, 110.0, 13.5, 0.38, 0x2c4a5e)
-    g_glass.add_box(cx, 12.4, cz - 21.3, 110.0, 13.5, 0.38, 0x2c4a5e)
+    g_glass.add_box(cx - 39.7, 12.4, cz - 21.3, 30.6, 13.5, 0.38, 0x2c4a5e)  # North glass west of overpass
+    g_glass.add_box(cx + 18.7, 12.4, cz - 21.3, 72.6, 13.5, 0.38, 0x2c4a5e)  # North glass east of overpass
+    g_glass.add_box(cx - 21.0, 14.8, cz - 21.3, 6.8, 8.7, 0.38, 0x2c4a5e)    # North glass header above overpass (>10.45m!)
     for fz_side in (21.55, -21.55):
         for mx in range(-54, 56, 6):
+            if fz_side < 0 and -24 <= mx <= -18:
+                continue  # Keep overpass skybridge portal 100% unobstructed!
             g_steel.add_box(cx + mx, 12.4, cz + fz_side, 0.24, 13.8, 0.32, 0xcbd2d8)
         for my in (5.8, 9.2, 12.6, 16.0, 19.1):
-            g_steel.add_box(cx, my, cz + fz_side, 110.4, 0.28, 0.36, 0xc3cbd2)
+            if fz_side < 0 and my < 10.4:
+                g_steel.add_box(cx - 39.7, my, cz + fz_side, 30.6, 0.28, 0.36, 0xc3cbd2)
+                g_steel.add_box(cx + 18.7, my, cz + fz_side, 72.6, 0.28, 0.36, 0xc3cbd2)
+            else:
+                g_steel.add_box(cx, my, cz + fz_side, 110.4, 0.28, 0.36, 0xc3cbd2)
     g_steel.add_box(cx, 5.65, cz + 26.2, 34.0, 0.42, 9.6, 0xd4dae0)
     for vx in (-15.0, -5.0, 5.0, 15.0):
         g_steel.add_box(cx + vx, 2.55, cz + 30.2, 0.48, 6.2, 0.48, 0x7c8791)
@@ -770,33 +839,59 @@ def build_danyang_station(groups: dict[str, MeshGroup]):
     for b_off in (-8.0, 0.0, 8.0):
         g_steel.add_box(cx + b_off, 25.4, cz + 23.45, 4.4, 2.4, 0.25, 0xf7efe0)
 
-    # Walkable Passenger Overpass Bridge (+6.6m) & Twin Stair-Ramps connecting Concourse -> Platform 1 & Platform 2!
+    # V8.8 Granular 1F Concourse: 8 Blue 12306 Ticket Kiosks, 2 X-Ray Security Scanners (5.4m clear central lanes!) & East Convenience Kiosk
+    for kx in (-42.0, -39.5, -37.0, -34.5, 34.5, 37.0, 39.5, 42.0):
+        g_steel.add_box(cx + kx, 0.88, cz + 17.6, 0.92, 1.92, 0.72, 0x1b589c)
+        g_glass.add_box(cx + kx, 1.22, cz + 17.2, 0.68, 0.56, 0.08, 0x8ee2ff)
+    for sx_sec in (-10.5, 10.5):
+        # X-ray luggage conveyor belt & lead-curtain scanner tunnel (flanking wide 5.4m central walk lane!)
+        g_steel.add_box(cx + sx_sec, 0.58, cz + 14.5, 1.45, 0.85, 4.4, 0x3e4954)
+        g_steel.add_box(cx + sx_sec, 1.15, cz + 14.5, 1.55, 1.15, 1.65, 0xd8dee4)
+        # Walk-through metal detector archway beside scanner
+        for ax_p in (-1.65, -0.85):
+            g_steel.add_box(cx + sx_sec + ax_p, 1.12, cz + 14.5, 0.14, 2.35, 0.65, 0xcbd2d8)
+        g_steel.add_box(cx + sx_sec - 1.25, 2.28, cz + 14.5, 0.95, 0.18, 0.65, 0x2278a8)
+    # East Concourse High-Speed Rail Convenience Kiosk (高铁便民驿站)
+    g_steel.add_box(cx + 44.0, 1.55, cz - 2.0, 5.4, 3.2, 8.2, 0xe8e4da)
+    g_steel.add_box(cx + 41.2, 2.85, cz - 2.0, 0.25, 0.65, 7.8, 0x1c669e)
+
+    # Walkable Passenger Overpass Bridge (+6.6m) & Twin Stair-Ramps connecting Concourse -> BOTH Platform 1 & Platform 2!
     plat_z = cz - 36.0
     ov_y = 6.60
-    # Ramp up from Concourse (z = cz-2 -> cz-16)
-    g_walk.add_ramp(cx - 24.0, -0.18, cx - 18.0, ov_y, cz - 2.0, cz - 18.0, 0.36, 0xbab6ac, along_z=True)
-    # Overpass skybridge spanning north over tracks (z = cz-18 -> plat_z - 14)
-    g_walk.add_box(cx - 21.0, ov_y - 0.22, cz - 35.0, 6.4, 0.44, 38.0, 0xc9c6bd)
-    g_glass.add_box(cx - 24.1, ov_y + 1.35, cz - 35.0, 0.22, 2.7, 36.0, 0x628ea6)
-    g_glass.add_box(cx - 17.9, ov_y + 1.35, cz - 35.0, 0.22, 2.7, 36.0, 0x628ea6)
+    # Ramp up from Concourse (z = cz-18 -> cz-2, z0 < z1 for +Y normal!)
+    g_walk.add_ramp(cx - 24.0, ov_y, cx - 18.0, -0.18, cz - 18.0, cz - 2.0, 0.36, 0xbab6ac, along_z=True)
+    # Overpass skybridge spanning north over tracks (z = cz-18 -> plat_z - 16.5 = cz - 52.5!)
+    g_walk.add_box(cx - 21.0, ov_y - 0.22, cz - 35.5, 6.4, 0.44, 37.0, 0xc9c6bd)
+    # West glass wall (continuous) + East glass wall segmented cleanly around Platform 1 & Platform 2 open ramp mouths!
+    g_glass.add_box(cx - 24.1, ov_y + 1.35, cz - 35.5, 0.22, 2.7, 36.5, 0x628ea6)
+    g_glass.add_box(cx - 17.9, ov_y + 1.35, cz - 20.5, 0.22, 2.7, 5.2, 0x628ea6)   # South of P1 ramp
+    g_glass.add_box(cx - 17.9, ov_y + 1.35, cz - 38.0, 0.22, 2.7, 17.4, 0x628ea6)  # Between P1 & P2 ramps
+    g_glass.add_box(cx - 21.0, ov_y + 1.35, cz - 53.8, 6.4, 2.7, 0.22, 0x628ea6)   # North overpass end cap
     # Descent ramp directly down onto Platform 1 (+1.35m) along X!
     g_walk.add_ramp(cx - 18.0, ov_y, cx - 2.0, 1.35, plat_z + 7.5, plat_z + 12.5, 0.36, 0x9ea09b, along_z=False)
+    # V8.8 Descent ramp directly down onto Platform 2 (+1.35m, Track-2 CRH380A boarding platform!) along X!
+    g_walk.add_ramp(cx - 18.0, ov_y, cx - 2.0, 1.35, plat_z - 16.5, plat_z - 11.5, 0.36, 0x9ea09b, along_z=False)
 
-    # Dual High-Speed Rail Platforms + Ballast Trackbed + 4 Steel Rails + 10 Electrified Catenary Portals!
+    # Dual High-Speed Rail Platforms + Yellow Tactile Safety Strips + Ballast Trackbed + 4 Steel Rails + 10 Catenary Portals!
     g_walk.add_box(cx, 0.45, plat_z + 10.0, 260.0, 1.8, 10.0, 0x9c9e9a)  # Platform 1 (top y = +1.35m)
     g_walk.add_box(cx, 0.45, plat_z - 14.0, 260.0, 1.8, 10.0, 0x9c9e9a)  # Platform 2 (top y = +1.35m)
+    g_walk.add_box(cx, 1.36, plat_z + 5.7, 256.0, 0.02, 0.42, 0xe5b82e)  # Platform 1 yellow tactile safety warning line
+    g_walk.add_box(cx, 1.36, plat_z - 9.7, 256.0, 0.02, 0.42, 0xe5b82e)  # Platform 2 yellow tactile safety warning line
     g_walk.add_box(cx, -0.55, plat_z - 2.0, 460.0, 0.45, 16.0, 0x5c5b56)
     for rz_off in (-6.2, -4.6, 0.6, 2.2):
         g_steel.add_box(cx, -0.25, plat_z + rz_off, 460.0, 0.18, 0.18, 0x40464d)
     for pz_c in (plat_z + 10.0, plat_z - 14.0):
-        g_steel.add_box(cx, 6.2, pz_c, 220.0, 0.45, 8.8, 0xd4d9de)
+        # V8.8: Canopy raised to y=9.6m (2.77m clear headroom over +6.60m overpass & P1/P2 descent ramps!)
+        g_steel.add_box(cx, 9.6, pz_c, 220.0, 0.45, 8.8, 0xd4d9de)
         for px_c in range(-96, 104, 24):
-            g_steel.add_box(cx + px_c, 3.2, pz_c, 0.55, 6.0, 0.55, 0x6e7882)
-    # Overhead Electrified Railway Catenary Gantry Portals (接触网门架)
+            if -24 <= px_c <= 0:
+                continue  # Keep overpass corridor & P1/P2 ramp landings 100% column-free!
+            g_steel.add_box(cx + px_c, 5.4, pz_c, 0.55, 8.4, 0.55, 0x6e7882)
+    # Overhead Electrified Railway Catenary Gantry Portals (接触网门架 clearing 9.6m canopies!)
     for gx_c in range(-200, 220, 44):
-        g_steel.add_box(cx + gx_c, 4.2, plat_z + 16.0, 0.42, 9.2, 0.42, 0x7e8891)
-        g_steel.add_box(cx + gx_c, 4.2, plat_z - 20.0, 0.42, 9.2, 0.42, 0x7e8891)
-        g_steel.add_box(cx + gx_c, 8.5, plat_z - 2.0, 0.36, 0.42, 36.4, 0x7e8891)
+        g_steel.add_box(cx + gx_c, 5.1, plat_z + 16.0, 0.42, 11.0, 0.42, 0x7e8891)
+        g_steel.add_box(cx + gx_c, 5.1, plat_z - 20.0, 0.42, 11.0, 0.42, 0x7e8891)
+        g_steel.add_box(cx + gx_c, 10.4, plat_z - 2.0, 0.36, 0.42, 36.4, 0x7e8891)
 
     # 6-Car Streamlined CRH380A High-Speed EMU Train with Pantograph & Multi-Segment Bullet Nose!
     tr_z = plat_z + 1.4
@@ -1240,7 +1335,7 @@ def export_glb(groups: dict[str, MeshGroup]):
     raw = OUT_GLB.read_bytes()
     sha256 = hashlib.sha256(raw).hexdigest()
     manifest = {
-        "version": "8.7.0",
+        "version": "8.8.0",
         "file": OUT_GLB.name,
         "bytes": len(raw),
         "sha256": sha256,
@@ -1249,10 +1344,10 @@ def export_glb(groups: dict[str, MeshGroup]):
         "landmarks": [
             "万善塔(46.7m 7F可登顶 + 望河亭 + 180m运河栏杆 + 夜景飞檐灯)",
             "万善大桥(水陆双层 + 5座市政跨河桥 + 3艘38m可登船大运河货船)",
-            "小东门历史水街 · 明万历开泰真圆弧石拱桥吸水兽 · 老东街骑楼挑檐匾额 & 乌篷船",
+            "小东门历史水街 · 明万历开泰真圆弧石拱桥 · 4座真双层可登楼江南临水茶楼/酒坊/古玩斋 & 乌篷船码头",
             "丹阳市人民医院(15F + 1F自动感应玻璃门/急诊分诊/24H药房/急救推床 + 120救护车 + 58m停机坪)",
             "中国丹阳国际眼镜城(6F弧幕 + 1F八角光学中庭展岛/4验光室 + 2F全围护扶梯回廊 + 采光穹顶钢构)",
-            "丹阳站高铁综合枢纽(波浪钢屋盖夜景灯 + 过轨天桥直达1/2站台 + 接触网 + 双股道CRH380A)",
+            "丹阳站高铁综合枢纽(12306售票机/安检仪 + 过轨天桥直达1/2双站台坡道 + 安全警戒线 + 双股道CRH380A)",
             "丹凤公园九曲水榭 & 九曲河水利船闸控制楼",
             "丹阳金鹰天地商业综合体(96m/80m双塔夜景灯带 + 1F叠水雕塑中庭/2F连廊 + 68m云端连廊 + 96m停机坪)",
             "丹阳市博物馆(竹林七贤砖印壁画展厅/4文物展柜/青铜铭牌柱廊) & 南朝齐梁三叠云翼麒麟/天禄石刻广场",
@@ -1260,7 +1355,7 @@ def export_glb(groups: dict[str, MeshGroup]):
         ],
     }
     OUT_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[SDZGTA V8.7] Built {OUT_GLB.name}: {len(raw)/1024:.1f} KB, {len(meshes)} hero meshes, {total_tris:,} tris, sha256={sha256[:12]}...")
+    print(f"[SDZGTA V8.8] Built {OUT_GLB.name}: {len(raw)/1024:.1f} KB, {len(meshes)} hero meshes, {total_tris:,} tris, sha256={sha256[:12]}...")
 
 
 def main():
