@@ -223,6 +223,102 @@ export function makeGranularFacadeTex(style) {
 }
 
 /**
+ * SDZGTA V8.9 "万家灯火" 5-Grammar Lit-Window Emissive Map (0 extra Draw Calls!)
+ * Pixel-aligned to makeGranularFacadeTex(style) so 21:30 night lights up ~50% of residential/commercial rooms organically!
+ */
+export function makeGranularFacadeEmissiveTex(style) {
+  if (typeof document === 'undefined') return makeHeadlessDummyTex();
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 512, 512);
+
+  if (style === 'jiangnan') {
+    for (const wy of [74, 214]) {
+      for (let col = 0; col < 4; col++) {
+        if ((col * 7 + wy) % 5 < 3) {
+          const wx = 26 + col * 122;
+          ctx.fillStyle = (col + wy) % 2 === 0 ? '#ffd48a' : '#ffb861';
+          ctx.fillRect(wx + 2, wy + 2, 62, 72);
+          ctx.fillStyle = '#22160e';
+          ctx.fillRect(wx + 31, wy, 4, 76);
+          ctx.fillRect(wx, wy + 24, 66, 4);
+          ctx.fillRect(wx, wy + 50, 66, 4);
+        }
+      }
+    }
+    for (let col = 0; col < 4; col++) {
+      if (col !== 2) {
+        const gx = 20 + col * 124;
+        ctx.fillStyle = col % 2 === 0 ? '#ffdda0' : '#ffcb78';
+        ctx.fillRect(gx + 4, 380, 78, 84);
+      }
+    }
+  } else if (style === 'sunan') {
+    for (let row = 0; row < 6; row++) {
+      const y = row * 85;
+      for (let col = 0; col < 4; col++) {
+        const x = 18 + col * 124;
+        if (col === 2) {
+          if (row % 2 === 0) {
+            ctx.fillStyle = '#e8b86b';
+            ctx.fillRect(x + 28, y + 6, 34, 70);
+          }
+        } else {
+          const h = (row * 13 + col * 19 + row * col * 5) % 17;
+          if (h < 9) {
+            ctx.fillStyle = h === 7 ? '#9ed4ff' : h % 3 === 0 ? '#ffb861' : '#ffd48e';
+            ctx.fillRect(x + 4, y + 18, 36, 40);
+            if (h !== 4) ctx.fillRect(x + 46, y + 18, 36, 40);
+          }
+        }
+      }
+    }
+  } else if (style === 'glasses_commercial') {
+    for (let row = 0; row < 5; row++) {
+      const y = row * 102;
+      for (let col = 0; col < 6; col++) {
+        const x = 14 + col * 81;
+        const isLowerShop = row >= 3;
+        const h = (row * 11 + col * 7) % 11;
+        if (isLowerShop ? h < 9 : h < 6) {
+          ctx.fillStyle = h % 4 === 0 ? '#b8e8ff' : isLowerShop ? '#fff0cc' : '#ffd996';
+          ctx.fillRect(x + 5, y + 16, 70, 58);
+        }
+      }
+    }
+  } else if (style === 'cbd_tower') {
+    for (let row = 0; row < 8; row++) {
+      const y = row * 64;
+      for (let col = 0; col < 8; col++) {
+        const x = col * 64;
+        const h = (row * 17 + col * 23 + row * col * 3) % 19;
+        if (h < 9) {
+          ctx.fillStyle = h % 3 === 0 ? '#e6f2ff' : h % 3 === 1 ? '#ffd48a' : '#ffbf70';
+          ctx.fillRect(x + 6, y + 10, 50, 36);
+        }
+      }
+    }
+  } else {
+    // Industrial warehouse clerestory ribbon sodium lights
+    for (let i = 0; i < 8; i++) {
+      if ((i * 5 + 2) % 7 < 4) {
+        ctx.fillStyle = '#ffcf75';
+        ctx.fillRect(29 + i * 58, 96, 48, 48);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
  * Multi-Lobe Organic Layered Botanical Tree Geometries (Camphor / Willow / Plane) —
  * Completely eliminates plastic single-sphere lollipops while keeping 2 InstancedMeshes total!
  */
@@ -325,11 +421,11 @@ export function buildDanyangGranularBuildings(specs, helpers) {
   root.name = 'SDZ_Danyang_CompoundBuildings_V86';
 
   const facadeMats = [
-    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('jiangnan'), roughness: 0.88, metalness: 0.04 }),
-    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('sunan'), roughness: 0.84, metalness: 0.06 }),
-    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('glasses_commercial'), roughness: 0.36, metalness: 0.34 }),
-    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('cbd_tower'), roughness: 0.26, metalness: 0.44 }),
-    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('industrial'), roughness: 0.72, metalness: 0.26 }),
+    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('jiangnan'), emissive: new THREE.Color(0xffffff), emissiveMap: makeGranularFacadeEmissiveTex('jiangnan'), emissiveIntensity: 0.12, roughness: 0.88, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('sunan'), emissive: new THREE.Color(0xffffff), emissiveMap: makeGranularFacadeEmissiveTex('sunan'), emissiveIntensity: 0.12, roughness: 0.84, metalness: 0.06 }),
+    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('glasses_commercial'), emissive: new THREE.Color(0xffffff), emissiveMap: makeGranularFacadeEmissiveTex('glasses_commercial'), emissiveIntensity: 0.12, roughness: 0.36, metalness: 0.34 }),
+    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('cbd_tower'), emissive: new THREE.Color(0xffffff), emissiveMap: makeGranularFacadeEmissiveTex('cbd_tower'), emissiveIntensity: 0.12, roughness: 0.26, metalness: 0.44 }),
+    new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('industrial'), emissive: new THREE.Color(0xffffff), emissiveMap: makeGranularFacadeEmissiveTex('industrial'), emissiveIntensity: 0.12, roughness: 0.72, metalness: 0.26 }),
   ];
   const pitchedRoofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.77, metalness: 0.07 });
   const darkTileRoofMat = new THREE.MeshStandardMaterial({ color: 0x3f464d, roughness: 0.76, metalness: 0.08 });
@@ -996,6 +1092,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
   const aptWallGeos = [];
   const aptFloorGeos = [];
   const aptDecorGeos = [];
+  const aptLampSpots = [];
 
   const pushAptDecor = (cx, cy, cz, w, h, d, lx, ly, lz, yaw, hex, rxTilt = 0) => {
     const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
@@ -1111,15 +1208,50 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     addAptObb(-3.15, -ad * 0.5 + 0.22, 9.3, 0.52, y0 - 0.2, yRoof + 1.14, 'balcony_rail');
     pushLocalBox(aptWallGeos, a.x, y0, a.z, 6.3, yPent - y0, 0.44, 4.65, (yPent - y0) * 0.5, -ad * 0.5 + 0.22, yaw);
     addAptObb(4.65, -ad * 0.5 + 0.22, 6.3, 0.52, y0 - 0.2, yPent);
-    // Smooth plaster interior liners on left/back/right
+    // Smooth plaster interior liners on left/back/right (0 extra DC via aptFloorGeos — prevents exterior night window emissive bleeding indoors!)
     pushLocalBox(aptFloorGeos, a.x, y0, a.z, 0.06, totalWallH - 0.2, ad - 0.96, -aw * 0.5 + 0.48, totalWallH * 0.5, 0, yaw);
     pushLocalBox(aptFloorGeos, a.x, y0, a.z, aw - 0.96, totalWallH - 0.2, 0.06, 0, totalWallH * 0.5, -ad * 0.5 + 0.48, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 0.06, yPent - y0 - 0.2, ad - 0.96, aw * 0.5 - 0.48, (yPent - y0) * 0.5, 0, yaw);
 
-    // Front Street Wall (lz = +5.58):
+    // Front Street Wall (lz = +5.58) — V8.9 Framed 2.40m×1.56m Sniper Windows on 1F Living Room + 2F/3F Stairwell Landings (1.10m Cover-Brace Sills!)
     const fLz = ad * 0.5 - 0.22;
-    // 1F: Open 3.6m Unit Security Entrance Portal at lx ∈ [0.0..+3.6], ly ∈ [0..2.65]!
-    pushLocalBox(aptWallGeos, a.x, y0, a.z, 7.8, sh, 0.44, -3.9, sh * 0.5, fLz, yaw);
-    addAptObb(-3.9, fLz, 7.8, 0.52, y0 - 0.2, y2);
+    const inLz = fLz - 0.25;
+    const sillH = 1.10;
+    const paneH = 1.56;
+    const lintelH = sh - (sillH + paneH); // 0.58m
+    const aptWindows = [];
+
+    // 1F: Left living-room framed window at lx ∈ [-5.60..-3.20] + Open 3.6m Unit Security Entrance Portal at lx ∈ [0.0..+3.6]!
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 2.20, sh, 0.44, -6.70, sh * 0.5, fLz, yaw);
+    addAptObb(-6.70, fLz, 2.20, 0.52, y0 - 0.2, y2);
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 3.20, sh, 0.44, -1.60, sh * 0.5, fLz, yaw);
+    addAptObb(-1.60, fLz, 3.20, 0.52, y0 - 0.2, y2);
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 2.40, sillH, 0.44, -4.40, sillH * 0.5, fLz, yaw);
+    addAptObb(-4.40, fLz, 2.40, 0.48, y0 - 0.2, y0 + sillH, 'window_sill');
+    pushLocalBox(aptWallGeos, a.x, y0, a.z, 2.40, lintelH, 0.44, -4.40, sillH + paneH + lintelH * 0.5, fLz, yaw);
+    addAptObb(-4.40, fLz, 2.40, 0.50, y0 + sillH + paneH, y2);
+    // 1F Front-wall smooth interior plaster liners (leaving window & doorway apertures 100% open!)
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 2.10, sh - 0.16, 0.06, -6.65, sh * 0.5, inLz, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 3.16, sh - 0.16, 0.06, -1.60, sh * 0.5, inLz, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 2.44, sillH, 0.06, -4.40, sillH * 0.5, inLz, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 2.44, lintelH, 0.06, -4.40, sillH + paneH + lintelH * 0.5, inLz, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 4.00, sh - 0.16, 0.06, 5.60, sh * 0.5, inLz, yaw);
+    pushLocalBox(aptFloorGeos, a.x, y0, a.z, 3.60, 0.59, 0.06, 1.80, sh - 0.295, inLz, yaw);
+    pushAptDecor(a.x, y0, a.z, 2.52, 0.08, 0.52, -4.40, sillH + 0.02, fLz, yaw, 0x3b444c);
+    pushAptDecor(a.x, y0, a.z, 2.52, 0.08, 0.50, -4.40, sillH + paneH - 0.02, fLz, yaw, 0x3b444c);
+    const [w1x, w1z] = toWorldXZ(-4.40, fLz);
+    const [b1x, b1z] = toWorldXZ(-4.40, fLz - 0.78);
+    aptWindows.push({
+      floor: 1,
+      x: +w1x.toFixed(2),
+      z: +w1z.toFixed(2),
+      sillY: +(y0 + sillH).toFixed(2),
+      paneW: 2.40,
+      paneH,
+      yaw,
+      bracePos: [+b1x.toFixed(2), +(y0 + 0.05).toFixed(2), +b1z.toFixed(2)],
+    });
+
     pushLocalBox(aptWallGeos, a.x, y0, a.z, 4.2, sh, 0.44, 5.7, sh * 0.5, fLz, yaw);
     addAptObb(5.7, fLz, 4.2, 0.52, y0 - 0.2, y2);
     pushLocalBox(aptWallGeos, a.x, y0, a.z, 3.6, 0.59, 0.44, 1.8, sh - 0.295, fLz, yaw);
@@ -1127,18 +1259,53 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     pushAptDecor(a.x, y0, a.z, 4.4, 0.26, 1.45, 1.8, 2.86, fLz + 0.72, yaw, 0xd8d5cb);
     pushAptDecor(a.x, y0, a.z, 0.85, 0.42, 0.08, 0.65, 2.38, fLz + 0.26, yaw, 0x1e6b48);
     pushAptDecor(a.x, y0, a.z, 1.85, 1.38, 0.28, -1.25, 1.25, fLz - 0.36, yaw, 0xbec5cc);
-    // 2F & 3F Front Wall with 4.0m wide balcony doorway at lx ∈ [-5.2..-1.2] opening straight onto cantilevered balcony!
-    for (const yLv of [y2, y3]) {
+
+    // 2F & 3F Front Wall: 4.0m wide balcony doorway at lx ∈ [-5.2..-1.2] + 2.40m×1.56m framed stairwell sniper window at lx ∈ [+2.60..+5.00]!
+    for (const [flNum, yLv] of [[2, y2], [3, y3]]) {
       pushLocalBox(aptWallGeos, a.x, yLv, a.z, 2.6, sh, 0.44, -6.5, sh * 0.5, fLz, yaw);
       addAptObb(-6.5, fLz, 2.6, 0.52, yLv, yLv + sh);
-      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 9.0, sh, 0.44, 3.3, sh * 0.5, fLz, yaw);
-      addAptObb(3.3, fLz, 9.0, 0.52, yLv, yLv + sh);
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 3.80, sh, 0.44, 0.70, sh * 0.5, fLz, yaw);
+      addAptObb(0.70, fLz, 3.80, 0.52, yLv, yLv + sh);
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 2.80, sh, 0.44, 6.40, sh * 0.5, fLz, yaw);
+      addAptObb(6.40, fLz, 2.80, 0.52, yLv, yLv + sh);
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 2.40, sillH, 0.44, 3.80, sillH * 0.5, fLz, yaw);
+      addAptObb(3.80, fLz, 2.40, 0.48, yLv, yLv + sillH, 'window_sill');
+      pushLocalBox(aptWallGeos, a.x, yLv, a.z, 2.40, lintelH, 0.44, 3.80, sillH + paneH + lintelH * 0.5, fLz, yaw);
+      addAptObb(3.80, fLz, 2.40, 0.50, yLv + sillH + paneH, yLv + sh);
+      // 2F & 3F Front-wall smooth interior plaster liners (zero exterior night window emissive inside stairwells/rooms!)
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 2.45, sh - 0.16, 0.06, -6.45, sh * 0.5, inLz, yaw);
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 3.76, sh - 0.16, 0.06, 0.70, sh * 0.5, inLz, yaw);
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 2.65, sh - 0.16, 0.06, 6.35, sh * 0.5, inLz, yaw);
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 2.44, sillH, 0.06, 3.80, sillH * 0.5, inLz, yaw);
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 2.44, lintelH, 0.06, 3.80, sillH + paneH + lintelH * 0.5, inLz, yaw);
+      pushLocalBox(aptFloorGeos, a.x, yLv, a.z, 4.00, 0.58, 0.06, -3.20, sh - 0.29, inLz, yaw);
+      pushAptDecor(a.x, yLv, a.z, 2.52, 0.08, 0.52, 3.80, sillH + 0.02, fLz, yaw, 0x3b444c);
+      pushAptDecor(a.x, yLv, a.z, 2.52, 0.08, 0.50, 3.80, sillH + paneH - 0.02, fLz, yaw, 0x3b444c);
       pushLocalBox(aptWallGeos, a.x, yLv, a.z, 4.0, 0.58, 0.44, -3.2, sh - 0.29, fLz, yaw);
+      const [wxW, wzW] = toWorldXZ(3.80, fLz);
+      const [bxW, bzW] = toWorldXZ(3.80, fLz - 0.78);
+      aptWindows.push({
+        floor: flNum,
+        x: +wxW.toFixed(2),
+        z: +wzW.toFixed(2),
+        sillY: +(yLv + sillH).toFixed(2),
+        paneW: 2.40,
+        paneH,
+        yaw,
+        bracePos: [+bxW.toFixed(2), +(yLv + 0.05).toFixed(2), +bzW.toFixed(2)],
+      });
+    }
+
+    // 3 Motion & Gunshot-Activated Stairwell Induction Dome Lights (楼道声控感应灯 on 1F/2F/3F landings!)
+    for (const [flNum, yLv] of [[1, y0], [2, y2], [3, y3]]) {
+      const [lxL, lzL] = toWorldXZ(3.80, 3.90);
+      aptLampSpots.push({ aptIdx: ai, floor: flNum, x: +lxL.toFixed(2), y: +(yLv + 3.06).toFixed(2), z: +lzL.toFixed(2) });
     }
     // Rooftop Front 1.14m Sniper Parapet Wall (Left Bay lx ∈ [-7.8..+1.5]) + Penthouse Front Wall (Right Bay lx ∈ [+1.5..+7.8])!
     pushLocalBox(aptFloorGeos, a.x, yRoof, a.z, 9.3, 1.14, 0.32, -3.15, 0.57, fLz, yaw);
     addAptObb(-3.15, fLz, 9.3, 0.40, yRoof, yRoof + 1.14, 'balcony_rail');
     pushLocalBox(aptWallGeos, a.x, yRoof, a.z, 6.3, yPent - yRoof, 0.44, 4.65, (yPent - yRoof) * 0.5, fLz, yaw);
+    pushLocalBox(aptFloorGeos, a.x, yRoof, a.z, 6.1, yPent - yRoof - 0.1, 0.06, 4.60, (yPent - yRoof) * 0.5, inLz, yaw);
     addAptObb(4.65, fLz, 6.3, 0.52, yRoof, yPent);
 
     // Internal Stairwell Core Wall at lx = +1.52 (covers lz ∈ [-5.6..+2.4], leaving 3.0m open doorway lz ∈ [+2.4..+5.4] on EVERY floor + rooftop!)
@@ -1213,6 +1380,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
       floor3Y: y3,
       roofY: yRoof,
       parapetFaceYaw,
+      windows: aptWindows,
     });
   }
 
@@ -1225,6 +1393,90 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     if (mAF) { const o = new THREE.Mesh(mAF, interiorTileMat); o.name = 'danyang_sunan_apt_floors'; o.receiveShadow = true; aptGroup.add(o); }
     if (mAD) { const o = new THREE.Mesh(mAD, shopDecorMat); o.name = 'danyang_sunan_apt_decor'; o.receiveShadow = true; aptGroup.add(o); }
   }
+
+  // V8.9 36 Motion & Gunshot-Activated Stairwell Induction Dome Lights (楼道声控感应灯 = 1 InstancedMesh inside aptGroup -> 0 DC at South Gate!)
+  const aptLampTimers = new Float32Array(walkInApartments.length);
+  const aptLampLitState = new Uint8Array(walkInApartments.length);
+  const aptLampGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.09, 10);
+  const aptLampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const aptInductionLampInst = new THREE.InstancedMesh(aptLampGeo, aptLampMat, Math.max(1, aptLampSpots.length));
+  aptInductionLampInst.name = 'danyang_apt_stairwell_induction_lamps';
+  const _cAptLampDim = new THREE.Color(0x3d3830);
+  const _cAptLampLit = new THREE.Color(0xffe3a1);
+  const syncAptInductionLamps = () => {
+    const glowScale = 0.88 + _shopNightFactor * 0.65;
+    for (let i = 0; i < aptLampSpots.length; i++) {
+      const sp = aptLampSpots[i];
+      if (aptLampTimers[sp.aptIdx] > 0) {
+        _color.copy(_cAptLampLit).multiplyScalar(glowScale);
+      } else {
+        _color.copy(_cAptLampDim);
+      }
+      aptInductionLampInst.setColorAt(i, _color);
+    }
+    if (aptInductionLampInst.instanceColor) aptInductionLampInst.instanceColor.needsUpdate = true;
+  };
+  for (let i = 0; i < aptLampSpots.length; i++) {
+    const sp = aptLampSpots[i];
+    _pos.set(sp.x, sp.y, sp.z);
+    _quat.identity();
+    _scale.set(1, 1, 1);
+    _mat4.compose(_pos, _quat, _scale);
+    aptInductionLampInst.setMatrixAt(i, _mat4);
+  }
+  aptInductionLampInst.instanceMatrix.needsUpdate = true;
+  aptInductionLampInst.computeBoundingSphere();
+  syncAptInductionLamps();
+  aptGroup.add(aptInductionLampInst);
+
+  const triggerStairwellSound = (wx, wz, radius = 22) => {
+    const r2 = radius * radius;
+    let triggered = 0;
+    let dirty = false;
+    for (let i = 0; i < walkInApartments.length; i++) {
+      const ap = walkInApartments[i];
+      const dx = ap.x - wx;
+      const dz = ap.z - wz;
+      if (dx * dx + dz * dz <= r2) {
+        if (aptLampLitState[i] === 0) {
+          aptLampLitState[i] = 1;
+          dirty = true;
+        }
+        aptLampTimers[i] = 12.0;
+        triggered++;
+      }
+    }
+    if (dirty) syncAptInductionLamps();
+    return triggered;
+  };
+
+  const updateApartments = (dt = 0.016, playerPos = null) => {
+    let dirty = false;
+    for (let i = 0; i < walkInApartments.length; i++) {
+      const ap = walkInApartments[i];
+      if (playerPos) {
+        const dx = ap.x - playerPos.x;
+        const dz = ap.z - playerPos.z;
+        if (dx * dx + dz * dz <= 14.0 * 14.0) {
+          aptLampTimers[i] = 10.0;
+          if (aptLampLitState[i] === 0) {
+            aptLampLitState[i] = 1;
+            dirty = true;
+          }
+          continue;
+        }
+      }
+      if (aptLampTimers[i] > 0) {
+        aptLampTimers[i] = Math.max(0, aptLampTimers[i] - dt);
+        if (aptLampTimers[i] === 0 && aptLampLitState[i] === 1) {
+          aptLampLitState[i] = 0;
+          dirty = true;
+        }
+      }
+    }
+    if (dirty) syncAptInductionLamps();
+  };
+
   root.add(aptGroup);
 
   return {
@@ -1232,15 +1484,27 @@ export function buildDanyangGranularBuildings(specs, helpers) {
     chunks,
     shopGroup,
     aptGroup,
+    facadeMats,
     walkInShops,
     walkInApartments,
+    aptLampSpots,
+    aptLampTimers,
+    aptLampLitState,
+    aptInductionLampInst,
+    triggerStairwellSound,
+    updateApartments,
     shopSignMat,
     shopPowered,
     setShopPower,
     setNightFactor(nf = 0) {
       _shopNightFactor = Math.max(0, Math.min(1, Number(nf) || 0));
       shopSignMat.emissiveIntensity = 0.16 + _shopNightFactor * 1.15;
+      const winGlow = _shopNightFactor < 0.05 ? 0.0 : 0.08 + _shopNightFactor * 1.32;
+      for (let si = 0; si < facadeMats.length; si++) {
+        facadeMats[si].emissiveIntensity = winGlow;
+      }
       syncShopLamps();
+      syncAptInductionLamps();
     },
     buildingCount: specs.length + walkInShops.length + walkInApartments.length,
   };

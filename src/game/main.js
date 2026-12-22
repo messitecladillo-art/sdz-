@@ -28,7 +28,7 @@ const isTouchDevice =
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('/sw.js?v=8.6.0').then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=8.9.0').then((r) => r.update()).catch(() => {});
 }
 
 // =========================================================================
@@ -3346,6 +3346,7 @@ function tryFireLocal(opts = {}) {
       player.ads = false;
     }
     net.sendFire(fired.weaponId, fired.origin, fired.dir);
+    world?.danyangCity?.architect?.triggerStairwellSound?.(player.pos.x, player.pos.z, 26);
   }
   return fired;
 }
@@ -6755,6 +6756,31 @@ function animate(now) {
         }
       }
     }
+    // V8.9: Sphere frustum-cull off-cone outer-ring quadrants/sub-groups & Danyang city chunks during 18°/7.2° PiP optical pass (100% WYSIWYG inside lens, -35% off-cone DC!)
+    if (world?.urbanRing?.root?.visible && world.urbanRing.pipCullEntries) {
+      const uEntries = world.urbanRing.pipCullEntries;
+      for (let i = 0; i < uEntries.length; i++) {
+        const ue = uEntries[i];
+        if (!ue?.obj?.visible) continue;
+        _pipSphere.center.copy(ue.center);
+        _pipSphere.radius = ue.radius + 4.0;
+        if (!_pipFrustum.intersectsSphere(_pipSphere)) {
+          ue.obj.visible = false;
+          _pipHiddenWorld.push(ue.obj);
+        }
+      }
+    }
+    if (world?.danyangCity?.root?.visible && world.danyangCity.chunks) {
+      const dChunks = world.danyangCity.chunks;
+      for (let i = 0; i < dChunks.length; i++) {
+        const ch = dChunks[i];
+        if (!ch?.group?.visible) continue;
+        if (!_pipFrustum.intersectsSphere(ch.sphere)) {
+          ch.group.visible = false;
+          _pipHiddenWorld.push(ch.group);
+        }
+      }
+    }
     if (director?.bots) {
       for (let i = 0; i < director.bots.length; i++) {
         const b = director.bots[i];
@@ -7129,9 +7155,9 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V8.8)
+  // Expose deterministic QA & visual inspection API (SDZGTA V8.9)
   window.__SDZGTA__ = {
-    version: '8.8.0',
+    version: '8.9.0',
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
     useDanyangElevator: () => useDanyangElevator(),
     boardNearestTransit: () => boardPublicTransit(),
@@ -7155,12 +7181,37 @@ async function boot() {
         activeGeysers: world.destructibles?.activeGeysers?.length || 0,
         streetlampsTotal: world.destructibles?.streetlamps?.length || 0,
         streetlampsShotOut: world.destructibles?.streetlampsShotOut || 0,
-        sampleHydrant: (() => {
+        danyangCarsTotal: world.destructibles?.danyangCars?.length || 0,
+        danyangCarsDestroyed: world.destructibles?.danyangCarsDestroyed || 0,
+        aptGlassTotal: world.destructibles?.aptGlassPanes?.length || 0,
+        aptGlassShattered: world.destructibles?.aptGlassShattered || 0,
+        ...(() => {
           const hs = world.danyangCity?.streetscape?.hydrantSpots || [];
-          const pick = hs.find((h) => h.x > 520 && h.x < 1200 && Math.abs(h.z + 66.53) < 26) || hs[0];
-          return pick ? { x: +pick.x.toFixed(2), z: +pick.z.toFixed(2) } : null;
+          const cs = world.danyangCity?.streetscape?.parkedCarSpots || [];
+          let bestH = hs[0] || null;
+          let bestC = cs[0] || null;
+          let bestD = Infinity;
+          for (let hi = 0; hi < hs.length; hi++) {
+            const h = hs[hi];
+            for (let ci = 0; ci < cs.length; ci++) {
+              const c = cs[ci];
+              const d = Math.hypot(h.x - c.x, h.z - c.z);
+              if (d < bestD && d > 8) { bestD = d; bestH = h; bestC = c; }
+            }
+          }
+          return {
+            sampleHydrant: bestH ? { x: +bestH.x.toFixed(2), z: +bestH.z.toFixed(2) } : null,
+            sampleParkedCar: bestC ? { x: +bestC.x.toFixed(2), z: +bestC.z.toFixed(2), yaw: +bestC.yaw.toFixed(3) } : null,
+          };
         })(),
+        sampleApartment: world.danyangCity?.walkInApartments?.[0] || null,
       },
+      urbanRingCulling: world.urbanRing ? {
+        northFreightVisible: Boolean(world.urbanRing.northFreightGroup?.visible),
+        eastPadVisible: Boolean(world.urbanRing.eastPadGroup?.visible),
+        lakeVisible: Boolean(world.urbanRing.lakeGroup?.visible),
+        pipCullEntries: world.urbanRing.pipCullEntries?.length || 0,
+      } : null,
       streetStats: world.danyangCity?.streetscape?.stats || null,
       liveTraffic: world.danyangCity?.liveTraffic?.getStats?.() || null,
       transitRide: player.transitRide ? { kind: player.transitRide.kind, label: player.transitRide.label } : null,
@@ -7571,7 +7622,7 @@ async function boot() {
       return true;
     },
     getV34Diagnostics: () => ({
-      version: '8.8.0',
+      version: '8.9.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7864,7 +7915,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '8.8.0',
+      version: '8.9.0',
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

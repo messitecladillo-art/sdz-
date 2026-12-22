@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 58,
+  "passed": 61,
   "checks": [
     {
       "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=508487, floors=182325, outerBldgs=99)",
@@ -35,7 +35,7 @@
       "ok": true
     },
     {
-      "name": "Delta Force Hazard (烽火地带搜打撤): 52 concealed 1:1 loot props (28 campus/ring + 24 Danyang City), safe-box value & 5 green-smoke extraction zones",
+      "name": "Delta Force Hazard (烽火地带搜打撤): 56 concealed 1:1 loot props (28 campus/ring + 28 Danyang City), safe-box value & 5 green-smoke extraction zones",
       "ok": true
     },
     {
@@ -121,7 +121,7 @@
     {
       "name": "V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync",
       "ok": true,
-      "ms": 136.9
+      "ms": 179.4
     },
     {
       "name": "V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur",
@@ -130,7 +130,7 @@
     {
       "name": "V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album",
       "ok": true,
-      "ms": 304.5
+      "ms": 299.5
     },
     {
       "name": "V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish",
@@ -139,27 +139,27 @@
     {
       "name": "V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier",
       "ok": true,
-      "ms": 45.4
+      "ms": 61.9
     },
     {
       "name": "V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8",
       "ok": true,
-      "ms": 46
+      "ms": 57.6
     },
     {
       "name": "V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger",
       "ok": true,
-      "ms": 98
+      "ms": 93
     },
     {
       "name": "V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash)",
       "ok": true,
-      "ms": 25
+      "ms": 37.4
     },
     {
       "name": "V7.5 upstream alignment (danyang-1640-v7, 6 sectors <45MB, 10 reviewPoints + 11 climbViews + 7 multi-floor tours walked 2090 steps)",
       "ok": true,
-      "ms": 77
+      "ms": 109.9
     },
     {
       "name": "V7.6 running jump (60/144/240Hz) + 2-phase anti-clip/anti-flash vault + 0/92 static car clip + 3-sphere vehicle hull",
@@ -240,7 +240,19 @@
     {
       "name": "V8.8 hydrant geysers, shootable streetlamp blackout, Old East Street 2F pavilion, cruising Wupeng boat & Station Platform-2 ramp",
       "ok": true
+    },
+    {
+      "name": "V8.9 outer-ring sub-group culling at South Gate, PiP frustum entries, corrugated containers, 5-part relief & 808-building night emissive",
+      "ok": true
+    },
+    {
+      "name": "V8.9 UV-scrolling foaming hydrant water-jet texture + 78 destructible curbside parked Danyang cars (explosion, charred wreck & OBB proxy cleared)",
+      "ok": true
+    },
+    {
+      "name": "V8.9 36 shatterable Sunan apartment sniper windows (1.10m cover-brace sills), 36 motion/gunshot stairwell induction lights & 56 loot spots",
+      "ok": true
     }
   ],
-  "elapsedSec": 6.12
+  "elapsedSec": 7.7
 }

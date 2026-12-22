@@ -22,6 +22,57 @@ const _cBreakerIntact = new THREE.Color(0x5d6a75);
 const _cLedLive = new THREE.Color(0x32e875);
 const _cLedTripped = new THREE.Color(0xff3828);
 
+/** V8.9 Seamlessly tileable foaming pressurized water-streak & droplet spray texture (0 extra DC!) */
+function makeHydrantGeyserTexture() {
+  if (typeof document === 'undefined') {
+    const dt = new THREE.DataTexture(new Uint8Array([220, 246, 255, 210, 220, 246, 255, 210, 220, 246, 255, 210, 220, 246, 255, 210]), 2, 2);
+    dt.wrapS = dt.wrapT = THREE.RepeatWrapping;
+    dt.needsUpdate = true;
+    return dt;
+  }
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 256);
+
+  // Soft translucent aerated water sheen base
+  const bg = ctx.createLinearGradient(0, 0, 128, 0);
+  bg.addColorStop(0.0, 'rgba(185,232,250,0.16)');
+  bg.addColorStop(0.5, 'rgba(232,249,255,0.44)');
+  bg.addColorStop(1.0, 'rgba(185,232,250,0.16)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 128, 256);
+
+  // Seamless vertical foaming high-velocity water filaments & aerated droplet streaks
+  for (let i = 0; i < 64; i++) {
+    const x = (i * 37 + 11) % 122;
+    const y = (i * 73) % 256;
+    const w = 2 + (i % 5);
+    const h = 24 + (i % 46);
+    const alpha = 0.28 + ((i * 19) % 55) * 0.01;
+    ctx.fillStyle = i % 3 === 0 ? `rgba(255,255,255,${alpha.toFixed(2)})` : `rgba(205,242,255,${(alpha * 0.85).toFixed(2)})`;
+    ctx.fillRect(x, y, w, h);
+    if (y + h > 256) ctx.fillRect(x, 0, w, (y + h) - 256); // Wrap cleanly for seamless RepeatWrapping!
+  }
+  // Fine spray mist droplets
+  for (let i = 0; i < 110; i++) {
+    const x = (i * 53 + 7) % 126;
+    const y = (i * 97 + 13) % 254;
+    const r = 1 + (i % 3);
+    ctx.fillStyle = `rgba(245,252,255,${(0.32 + (i % 5) * 0.12).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 // 18 Explosive Red Fuel Drums placed across campus parking, gates, freight yard, gym & roads
 const FUEL_DRUM_SPECS = [
   { site: [120.5, 368.0, 0.12], label: '南门岗亭油桶' },
@@ -83,7 +134,9 @@ export class DestructibleSceneSystem {
     this.drums = [];
     this.barricades = [];
     this.staticCars = [];
+    this.danyangCars = [];
     this.shopGlassPanes = [];
+    this.aptGlassPanes = [];
     this.shopBreakers = [];
     this.fireHydrants = [];
     this.streetlamps = [];
@@ -91,19 +144,23 @@ export class DestructibleSceneSystem {
     this.burningWrecks = [];
     this.destroyedCount = 0;
     this.staticCarsDestroyed = 0;
+    this.danyangCarsDestroyed = 0;
     this.drumsDestroyed = 0;
     this.barricadesDestroyed = 0;
     this.shopGlassShattered = 0;
+    this.aptGlassShattered = 0;
     this.shopBreakersTripped = 0;
     this.hydrantsSheared = 0;
     this.streetlampsShotOut = 0;
     this._drumDirty = true;
     this._barricadeDirty = true;
     this._shopGlassDirty = false;
+    this._aptGlassDirty = false;
     this._shopBreakerDirty = false;
     this._danyangArchitect = null;
     this._danyangStreetscape = null;
     this.hydrantGeyserInst = null;
+    this._geyserTex = null;
     this._geyserTime = 0;
 
     this.root = new THREE.Group();
@@ -468,23 +525,169 @@ export class DestructibleSceneSystem {
       this.props.push(prop);
     }
 
-    // Pre-allocated 16-slot pressurized hydrant water geyser pool (1 InstancedMesh = 0 DC when inactive / inside campus!)
-    const colGeo = new THREE.CylinderGeometry(0.11, 0.22, 1.0, 8, 1, true);
+    // V8.9: 78 Destructible Curbside Parked Danyang Cars (145 HP -> 6.5m chain explosion + charred wreck + dynamic OBB collider cleared!)
+    const parkedCars = street.parkedCarSpots || [];
+    for (let i = 0; i < parkedCars.length; i++) {
+      const pc = parkedCars[i];
+      const pos = new THREE.Vector3(pc.x, -0.52, pc.z);
+      const proxy = this.collider?.addDynamicProxy?.({
+        x: pc.x,
+        y: -0.52,
+        z: pc.z,
+        yaw: pc.yaw || 0,
+        rx: 0.95,
+        rz: 2.18,
+        lo: -0.60,
+        hi: 0.98,
+        round: false,
+        kind: 'car',
+      }) || null;
+      const prop = {
+        id: `danyang_car_${i + 1}`,
+        kind: 'danyang_car',
+        label: '丹阳路侧停放轿车',
+        instIdx: i,
+        pos,
+        yaw: pc.yaw || 0,
+        hx: 0.96,
+        hy: 0.78,
+        hz: 2.22,
+        cy: 0.72,
+        hp: 145,
+        maxHp: 145,
+        explosive: true,
+        blastRadius: 6.5,
+        blastDmg: 105,
+        destroyed: false,
+        proxy,
+      };
+      this.danyangCars.push(prop);
+      this.props.push(prop);
+    }
+
+    // Pre-allocated 16-slot UV-scrolling foaming pressurized hydrant water geyser pool (1 InstancedMesh = 0 DC when inactive / inside campus!)
+    // 48 slots = 16 × 3 (high-velocity foaming core jet + billowing outer spray plume + ground-level expanding splash ring!)
+    const colGeo = new THREE.CylinderGeometry(0.11, 0.24, 1.0, 10, 1, true);
     colGeo.translate(0, 0.5, 0);
+    this._geyserTex = makeHydrantGeyserTexture();
     const geyserMat = new THREE.MeshBasicMaterial({
-      color: 0xdff6ff,
+      color: 0xffffff,
+      map: this._geyserTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.92,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.hydrantGeyserInst = new THREE.InstancedMesh(colGeo, geyserMat, 32); // 16 columns + 16 top spray crowns
+    this.hydrantGeyserInst = new THREE.InstancedMesh(colGeo, geyserMat, 48);
     this.hydrantGeyserInst.name = 'danyang_hydrant_water_geysers';
     this.hydrantGeyserInst.frustumCulled = false;
     this.hydrantGeyserInst.visible = false;
     fg.add(this.hydrantGeyserInst);
 
-    return this.fireHydrants.length + this.streetlamps.length;
+    return this.fireHydrants.length + this.streetlamps.length + this.danyangCars.length;
+  }
+
+  /**
+   * V8.9 苏南 12 栋可步入居民单元楼 36 扇临街可击碎狙击窗注册 (1F客厅 + 2F/3F楼道平台, 22 HP):
+   * 全部挂于 danyangCity.architect.aptGroup 下，省丹中校内地面层自动剔除（南门 0 额外 DC！）
+   */
+  registerDanyangApartments(danyangCity) {
+    const apts = danyangCity?.walkInApartments;
+    const aptGroup = danyangCity?.architect?.aptGroup;
+    if (!apts?.length || !aptGroup || this.aptGlassPanes.length > 0) return 0;
+
+    const specs = [];
+    for (let ai = 0; ai < apts.length; ai++) {
+      const ap = apts[ai];
+      for (const w of ap.windows || []) {
+        specs.push({ aptIdx: ap.aptIdx ?? ai, aptId: ap.id, aptName: ap.name, ...w });
+      }
+    }
+    if (!specs.length) return 0;
+
+    const paneGeo = new THREE.BoxGeometry(2.40, 1.56, 0.08);
+    const paneMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.14,
+      metalness: 0.26,
+      transparent: true,
+      opacity: 0.44,
+    });
+    this.aptGlassInst = new THREE.InstancedMesh(paneGeo, paneMat, specs.length);
+    this.aptGlassInst.name = 'danyang_apt_shatterable_glass';
+    this.aptGlassInst.castShadow = false;
+    this.aptGlassInst.receiveShadow = false;
+    this.aptGlassInst.frustumCulled = false;
+    aptGroup.add(this.aptGlassInst);
+
+    for (let i = 0; i < specs.length; i++) {
+      const gs = specs[i];
+      const pos = new THREE.Vector3(gs.x, gs.sillY, gs.z);
+      const pw = gs.paneW || 2.40;
+      const ph = gs.paneH || 1.56;
+      const proxy = this.collider?.addDynamicProxy?.({
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        yaw: gs.yaw,
+        rx: pw * 0.5 - 0.02,
+        rz: 0.16,
+        lo: gs.sillY,
+        hi: gs.sillY + ph,
+        round: false,
+        kind: 'apt_glass',
+      }) || null;
+      const prop = {
+        id: `apt_glass_${gs.aptId}_f${gs.floor}`,
+        kind: 'apt_glass',
+        label: `${gs.aptName} ${gs.floor}F临街窗`,
+        aptIdx: gs.aptIdx,
+        aptId: gs.aptId,
+        floor: gs.floor,
+        instIdx: i,
+        pos,
+        yaw: gs.yaw,
+        hx: pw * 0.5,
+        hy: ph * 0.5,
+        hz: 0.14,
+        cy: ph * 0.5,
+        hp: 22,
+        maxHp: 22,
+        explosive: false,
+        blastRadius: 0,
+        blastDmg: 0,
+        destroyed: false,
+        proxy,
+      };
+      this.aptGlassPanes.push(prop);
+      this.props.push(prop);
+    }
+    this._syncAptGlass();
+    return this.aptGlassPanes.length;
+  }
+
+  _syncAptGlass() {
+    if (!this.aptGlassInst) return;
+    for (let i = 0; i < this.aptGlassPanes.length; i++) {
+      const g = this.aptGlassPanes[i];
+      _quat.setFromAxisAngle(_up, g.yaw || 0);
+      if (!g.destroyed) {
+        _pos.set(g.pos.x, g.pos.y + g.cy, g.pos.z);
+        _scale.set(1, 1, 1);
+        _m4.compose(_pos, _quat, _scale);
+        this.aptGlassInst.setMatrixAt(i, _m4);
+        this.aptGlassInst.setColorAt(i, _cGlassIntact);
+      } else {
+        _pos.set(g.pos.x, g.pos.y + 0.05, g.pos.z);
+        _scale.set(0.95, 0.05, 0.72);
+        _m4.compose(_pos, _quat, _scale);
+        this.aptGlassInst.setMatrixAt(i, _m4);
+        this.aptGlassInst.setColorAt(i, _cGlassShard);
+      }
+    }
+    this.aptGlassInst.instanceMatrix.needsUpdate = true;
+    if (this.aptGlassInst.instanceColor) this.aptGlassInst.instanceColor.needsUpdate = true;
+    this._aptGlassDirty = false;
   }
 
   _syncShopGlass() {
@@ -675,8 +878,8 @@ export class DestructibleSceneSystem {
     const nrm = hitNormal || _up;
 
     if (this.vfx) {
-      const matRole = (prop.kind === 'shop_glass' || prop.kind === 'street_lamp') ? 'glass' : prop.kind === 'barricade' ? 'wood' : 'metal';
-      this.vfx.spawnImpact?.(pt, nrm, matRole, prop.kind === 'fuel_drum' ? 1.15 : prop.kind === 'shop_glass' ? 1.35 : 0.92);
+      const matRole = (prop.kind === 'shop_glass' || prop.kind === 'apt_glass' || prop.kind === 'street_lamp') ? 'glass' : prop.kind === 'barricade' ? 'wood' : 'metal';
+      this.vfx.spawnImpact?.(pt, nrm, matRole, prop.kind === 'fuel_drum' ? 1.15 : (prop.kind === 'shop_glass' || prop.kind === 'apt_glass') ? 1.35 : 0.92);
       if ((prop.kind === 'fuel_drum' || prop.kind === 'shop_breaker') && prop.hp > 0) {
         this.vfx.spawnFuseSpark?.(pt, prop.kind === 'shop_breaker' ? 0x56d8ff : 0xff9a2e, 5, 0.85);
       }
@@ -722,6 +925,17 @@ export class DestructibleSceneSystem {
           1.35
         );
       }
+    } else if (prop.kind === 'apt_glass') {
+      this.aptGlassShattered++;
+      this._aptGlassDirty = true;
+      for (let k = 0; k < 3; k++) {
+        this.vfx?.spawnImpact?.(
+          new THREE.Vector3(prop.pos.x + (Math.random() - 0.5) * 1.2, prop.pos.y + 0.35 + Math.random() * 1.1, prop.pos.z + (Math.random() - 0.5) * 1.2),
+          nrm,
+          'glass',
+          1.35
+        );
+      }
     } else if (prop.kind === 'shop_breaker') {
       this.shopBreakersTripped++;
       this._shopBreakerDirty = true;
@@ -737,10 +951,15 @@ export class DestructibleSceneSystem {
       this.streetlampsShotOut++;
       this._danyangStreetscape?.setStreetlampPower?.(prop.instIdx, false);
       this.vfx?.spawnFuseSpark?.(pt, 0xffe082, 10, 1.15);
-    } else if (prop.kind === 'static_car') {
+    } else if (prop.kind === 'static_car' || prop.kind === 'danyang_car') {
       this.staticCarsDestroyed++;
-      this.nature?.setStaticCarDestroyed?.(prop.carIdx);
-      this.collider?.markStaticCarProxyDestroyed?.(prop.pos.x, prop.pos.z, 2.55);
+      if (prop.kind === 'danyang_car') {
+        this.danyangCarsDestroyed++;
+        this._danyangStreetscape?.setParkedCarDestroyed?.(prop.instIdx);
+      } else {
+        this.nature?.setStaticCarDestroyed?.(prop.carIdx);
+        this.collider?.markStaticCarProxyDestroyed?.(prop.pos.x, prop.pos.z, 2.55);
+      }
       const blastCenter = new THREE.Vector3(prop.pos.x, prop.pos.y + 0.85, prop.pos.z);
       this.vfx?.spawnExplosion?.(blastCenter, 1.65);
       this.burningWrecks.push({ x: prop.pos.x, y: prop.pos.y + 0.95, z: prop.pos.z, ttl: 20.0, acc: 0 });
@@ -784,7 +1003,7 @@ export class DestructibleSceneSystem {
     let smashed = 0;
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
-      if (p.destroyed || p.kind === 'static_car') continue;
+      if (p.destroyed || p.kind === 'static_car' || p.kind === 'danyang_car') continue;
       if (Math.abs(p.pos.y - vehicle.pos.y) > 2.2) continue;
       const d = Math.hypot(p.pos.x - vehicle.pos.x, p.pos.z - vehicle.pos.z);
       const ramDist = p.kind === 'barricade' ? 2.55 : 2.15;
@@ -804,9 +1023,10 @@ export class DestructibleSceneSystem {
     if (this._drumDirty) this._syncDrums();
     if (this._barricadeDirty) this._syncBarricades();
     if (this._shopGlassDirty) this._syncShopGlass();
+    if (this._aptGlassDirty) this._syncAptGlass();
     if (this._shopBreakerDirty) this._syncShopBreakers();
 
-    // Animate pressurized sheared fire-hydrant 5.6m water geysers (zero-GC pre-allocated InstancedMesh!)
+    // Animate UV-scrolling foaming sheared fire-hydrant 5.6m water geysers (zero-GC pre-allocated 3-layer InstancedMesh!)
     if (this.hydrantGeyserInst) {
       this._geyserTime += dt;
       for (let i = this.activeGeysers.length - 1; i >= 0; i--) {
@@ -816,24 +1036,34 @@ export class DestructibleSceneSystem {
       const nG = this.activeGeysers.length;
       this.hydrantGeyserInst.visible = nG > 0;
       if (nG > 0) {
-        this.hydrantGeyserInst.count = nG * 2;
+        if (this._geyserTex) {
+          this._geyserTex.offset.y = (this._geyserTex.offset.y - dt * 3.4) % 1.0;
+        }
+        this.hydrantGeyserInst.count = nG * 3;
         for (let i = 0; i < nG; i++) {
           const g = this.activeGeysers[i];
           const fade = Math.min(1, g.ttl / 2.2);
           const pulse = 0.88 + 0.16 * Math.sin(this._geyserTime * 19.0 + g.phase);
           const hJet = 5.6 * fade * pulse;
-          // Primary vertical pressurized water column
+          // [0] High-velocity narrow foaming central jet column
           _pos.set(g.x, g.y, g.z);
-          _quat.setFromAxisAngle(_up, this._geyserTime * 5.2 + g.phase);
-          _scale.set(0.95 + 0.15 * Math.sin(this._geyserTime * 13 + i), hJet, 0.95 + 0.15 * Math.cos(this._geyserTime * 11 + i));
+          _quat.setFromAxisAngle(_up, this._geyserTime * 5.6 + g.phase);
+          _scale.set(0.66 + 0.12 * Math.sin(this._geyserTime * 13 + i), hJet, 0.66 + 0.12 * Math.cos(this._geyserTime * 11 + i));
           _m4.compose(_pos, _quat, _scale);
-          this.hydrantGeyserInst.setMatrixAt(i * 2, _m4);
-          // Flared top mist/spray plume crown
-          _pos.set(g.x, g.y + hJet * 0.78, g.z);
-          _quat.setFromAxisAngle(_up, -this._geyserTime * 3.8 + g.phase);
-          _scale.set(3.2 * fade, 1.35 * fade * pulse, 3.2 * fade);
+          this.hydrantGeyserInst.setMatrixAt(i * 3, _m4);
+          // [1] Outer billowing counter-rotating spray plume skirt
+          _pos.set(g.x, g.y + hJet * 0.28, g.z);
+          _quat.setFromAxisAngle(_up, -this._geyserTime * 3.9 + g.phase);
+          _scale.set(1.65 * fade, hJet * 0.74, 1.65 * fade);
           _m4.compose(_pos, _quat, _scale);
-          this.hydrantGeyserInst.setMatrixAt(i * 2 + 1, _m4);
+          this.hydrantGeyserInst.setMatrixAt(i * 3 + 1, _m4);
+          // [2] Ground-level expanding foaming splash collar
+          _pos.set(g.x, g.y + 0.04, g.z);
+          _quat.setFromAxisAngle(_up, this._geyserTime * 2.4 + g.phase);
+          const splashR = (2.65 + 0.45 * Math.sin(this._geyserTime * 15 + g.phase)) * fade;
+          _scale.set(splashR, 0.08, splashR);
+          _m4.compose(_pos, _quat, _scale);
+          this.hydrantGeyserInst.setMatrixAt(i * 3 + 2, _m4);
         }
         this.hydrantGeyserInst.instanceMatrix.needsUpdate = true;
       }
@@ -874,12 +1104,16 @@ export class DestructibleSceneSystem {
       totalProps: this.props.length,
       staticCarsTotal: this.staticCars.length,
       staticCarsDestroyed: this.staticCarsDestroyed,
+      danyangCarsTotal: this.danyangCars.length,
+      danyangCarsDestroyed: this.danyangCarsDestroyed,
       drumsTotal: this.drums.length,
       drumsDestroyed: this.drumsDestroyed,
       barricadesTotal: this.barricades.length,
       barricadesDestroyed: this.barricadesDestroyed,
       shopGlassTotal: this.shopGlassPanes.length,
       shopGlassShattered: this.shopGlassShattered,
+      aptGlassTotal: this.aptGlassPanes.length,
+      aptGlassShattered: this.aptGlassShattered,
       shopBreakersTotal: this.shopBreakers.length,
       shopBreakersTripped: this.shopBreakersTripped,
       hydrantsTotal: this.fireHydrants.length,

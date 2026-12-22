@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WATER_Y, LIAN_LAKE_BOUNDS, isInDanyangCanalXZ, isInLianLakeXZ } from '../CampusCoords.js';
 import { createOrganicTreeGeos } from './DanyangBuildingArchitect.js';
 
+const _ringFrustum = new THREE.Frustum();
+const _ringProj = new THREE.Matrix4();
+
 function makeUrbanTexture(kind) {
   if (typeof document === 'undefined') {
     const dt = new THREE.DataTexture(new Uint8Array(16), 2, 2);
@@ -11,8 +14,9 @@ function makeUrbanTexture(kind) {
     return dt;
   }
   const c = document.createElement('canvas');
+  const isWide = kind === 'container' || kind === 'container_bump';
   c.width = 512;
-  c.height = 512;
+  c.height = isWide ? 256 : 512;
   const ctx = c.getContext('2d');
 
   if (kind === 'asphalt') {
@@ -37,26 +41,137 @@ function makeUrbanTexture(kind) {
     ctx.fillRect(22, 0, 8, 512);
     ctx.fillRect(482, 0, 8, 512);
   } else if (kind === 'facade') {
+    // V8.9 Articulated outer-ring facade: recessed window casements, AC grilles, masonry belt courses & 1F shopfront transoms
     ctx.fillStyle = '#c8c3b8';
     ctx.fillRect(0, 0, 512, 512);
     for (let row = 0; row < 8; row++) {
       const y = row * 64;
-      ctx.fillStyle = row % 2 === 0 ? '#bcb8ad' : '#c6c2b7';
+      const isGround = row === 7;
+      ctx.fillStyle = isGround ? '#7d7a72' : row % 2 === 0 ? '#bcb8ad' : '#c6c2b7';
       ctx.fillRect(0, y, 512, 62);
-      ctx.fillStyle = '#8b8a82';
-      ctx.fillRect(0, y + 60, 512, 4);
+      // Subtle vertical masonry expansion joints
+      ctx.fillStyle = 'rgba(72,70,64,0.14)';
+      for (let mx = 0; mx < 512; mx += 82) ctx.fillRect(mx + 4, y, 2, 60);
+      // Horizontal concrete floor-slab belt course & shadow lip
+      ctx.fillStyle = '#828078';
+      ctx.fillRect(0, y + 59, 512, 5);
+      ctx.fillStyle = 'rgba(35,38,42,0.18)';
+      ctx.fillRect(0, y + 62, 512, 2);
       for (let col = 0; col < 6; col++) {
         const x = 14 + col * 82;
-        ctx.fillStyle = '#53626c';
-        ctx.fillRect(x, y + 12, 56, 36);
-        const lit = ((row * 7 + col * 13) % 5) === 0;
-        ctx.fillStyle = lit ? '#e9d3a1' : '#7d93a1';
-        ctx.fillRect(x + 4, y + 16, 22, 28);
-        ctx.fillRect(x + 30, y + 16, 22, 28);
-        ctx.fillStyle = '#d2cec2';
-        ctx.fillRect(x - 3, y + 48, 62, 5);
+        if (isGround) {
+          // Ground-floor commercial storefront roller-shutter header + display glass transom
+          ctx.fillStyle = '#38434c';
+          ctx.fillRect(x - 2, y + 6, 62, 52);
+          ctx.fillStyle = col % 2 === 0 ? '#5c7585' : '#8da2ad';
+          ctx.fillRect(x + 2, y + 16, 54, 40);
+          ctx.fillStyle = '#d4cbb8';
+          ctx.fillRect(x - 2, y + 6, 62, 8);
+          ctx.fillStyle = '#2d353c';
+          ctx.fillRect(x + 28, y + 16, 3, 40);
+        } else {
+          // Recessed dark window casing
+          ctx.fillStyle = '#3d4952';
+          ctx.fillRect(x, y + 10, 56, 38);
+          const lit = ((row * 7 + col * 13) % 5) === 0;
+          ctx.fillStyle = lit ? '#e9d3a1' : '#738998';
+          ctx.fillRect(x + 4, y + 14, 22, 30);
+          ctx.fillRect(x + 30, y + 14, 22, 30);
+          // Interior curtain/mullion hint
+          ctx.fillStyle = 'rgba(28,36,44,0.34)';
+          ctx.fillRect(x + 4, y + 27, 48, 2);
+          // Concrete sill & drip lip
+          ctx.fillStyle = '#d8d4c8';
+          ctx.fillRect(x - 3, y + 48, 62, 5);
+          // Alternating Sunan AC outdoor louver box beneath sill
+          if ((row + col) % 2 === 0) {
+            ctx.fillStyle = '#d4d7db';
+            ctx.fillRect(x + 42, y + 52, 16, 8);
+            ctx.fillStyle = '#606870';
+            ctx.fillRect(x + 44, y + 54, 12, 4);
+          }
+        }
       }
     }
+  } else if (kind === 'facade_emissive') {
+    // V8.9 "万家灯火" night lit-window emissive map aligned exact-pixel to 'facade' window panes (0 extra DC!)
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let row = 0; row < 8; row++) {
+      const y = row * 64;
+      const isGround = row === 7;
+      for (let col = 0; col < 6; col++) {
+        const x = 14 + col * 82;
+        if (isGround) {
+          // Warm ground-floor shopfront glow on most storefronts
+          if ((col * 5 + 1) % 4 !== 0) {
+            ctx.fillStyle = col % 2 === 0 ? '#ffd796' : '#ffe4b5';
+            ctx.fillRect(x + 3, y + 17, 24, 38);
+            ctx.fillRect(x + 32, y + 17, 23, 38);
+          }
+        } else {
+          const h = (row * 17 + col * 29 + row * col * 7) % 19;
+          if (h < 10) {
+            // ~53% occupied rooms glowing in warm tungsten / amber / occasional cool TV screen
+            const tone = h === 8 ? '#9cd4ff' : h % 3 === 0 ? '#ffb861' : '#ffd38a';
+            ctx.fillStyle = tone;
+            ctx.fillRect(x + 4, y + 14, 22, 30);
+            if (h !== 5) ctx.fillRect(x + 30, y + 14, 22, 30);
+          }
+        }
+      }
+    }
+  } else if (kind === 'container') {
+    // V8.9 Corrugated ISO 45G1 shipping container steel ribs, cargo-door lock bars & hazard corner castings (0 extra DC!)
+    ctx.fillStyle = '#eef2f6';
+    ctx.fillRect(0, 0, 512, 256);
+    for (let x = 24; x < 488; x += 14) {
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(x, 18, 6, 220);
+      ctx.fillStyle = 'rgba(18,24,30,0.24)';
+      ctx.fillRect(x + 6, 18, 6, 220);
+    }
+    // Top & bottom structural box rails + end corner posts
+    ctx.fillStyle = 'rgba(30,36,42,0.34)';
+    ctx.fillRect(0, 0, 512, 18);
+    ctx.fillRect(0, 238, 512, 18);
+    ctx.fillRect(0, 0, 22, 256);
+    ctx.fillRect(490, 0, 22, 256);
+    // Mid-height retro-reflective safety stripe for crisp 21:30 night readability
+    ctx.fillStyle = 'rgba(255,232,148,0.88)';
+    ctx.fillRect(24, 128, 392, 8);
+    // Double cargo door seam + vertical steel locking bars on right bay
+    ctx.fillStyle = 'rgba(16,20,24,0.52)';
+    ctx.fillRect(442, 18, 3, 220);
+    ctx.fillStyle = '#c4ccd4';
+    ctx.fillRect(422, 22, 5, 212);
+    ctx.fillRect(460, 22, 5, 212);
+    // Yellow ISO corner hazard markings
+    ctx.fillStyle = '#f2c43c';
+    ctx.fillRect(4, 4, 16, 12);
+    ctx.fillRect(492, 4, 16, 12);
+    ctx.fillRect(4, 240, 16, 12);
+    ctx.fillRect(492, 240, 16, 12);
+    // Crisp stencil markings
+    ctx.fillStyle = 'rgba(250,252,255,0.92)';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText('SDZ-PORT · ISO 45G1', 42, 74);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('DANYANG CANAL FREIGHT 013', 42, 102);
+  } else if (kind === 'container_bump') {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 512, 256);
+    for (let x = 24; x < 488; x += 14) {
+      ctx.fillStyle = '#e8e8e8';
+      ctx.fillRect(x, 18, 6, 220);
+      ctx.fillStyle = '#242424';
+      ctx.fillRect(x + 6, 18, 6, 220);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 512, 16);
+    ctx.fillRect(0, 240, 512, 16);
+    ctx.fillRect(422, 22, 5, 212);
+    ctx.fillRect(460, 22, 5, 212);
   } else if (kind === 'bus_sign') {
     ctx.fillStyle = '#0f2847';
     ctx.fillRect(0, 0, 512, 512);
@@ -93,7 +208,7 @@ function makeUrbanTexture(kind) {
   }
 
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  if (kind !== 'container_bump') tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 4;
   return tex;
@@ -126,8 +241,20 @@ export function buildFullMapUrbanRing(clockUniform) {
 
   const asphaltTex = makeUrbanTexture('asphalt');
   const facadeTex = makeUrbanTexture('facade');
+  const facadeEmissiveTex = makeUrbanTexture('facade_emissive');
+  const containerTex = makeUrbanTexture('container');
+  const containerBumpTex = makeUrbanTexture('container_bump');
   const busTex = makeUrbanTexture('bus_sign');
   const heliTex = makeUrbanTexture('helipad');
+
+  // V8.9 Dedicated frustum- & campus-occlusion-cullable sub-groups (-10..16 DC at South Gate with 0 visual loss!)
+  const northFreightGroup = new THREE.Group();
+  northFreightGroup.name = 'urban_north_freight_group';
+  const eastPadGroup = new THREE.Group();
+  eastPadGroup.name = 'urban_east_helipad_group';
+  const lakeGroup = new THREE.Group();
+  lakeGroup.name = 'urban_lian_lake_group';
+  root.add(northFreightGroup, eastPadGroup, lakeGroup);
 
   // 1. Drivable 1.4 km Road Network (Xinmin West Rd + North Ring + East Expressway + West Lakeside Promenade)
   const roadMatNS = new THREE.MeshStandardMaterial({ map: asphaltTex.clone(), roughness: 0.72, metalness: 0.05 });
@@ -145,14 +272,16 @@ export function buildFullMapUrbanRing(clockUniform) {
   const cyanGlow = new THREE.MeshStandardMaterial({ color: 0x5beaff, emissive: 0x26d4ff, emissiveIntensity: 1.5, roughness: 0.2 });
   const warmGlow = new THREE.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb347, emissiveIntensity: 1.8, roughness: 0.25 });
 
-  // SDZGTA V3.8: Merge static outer-ring geometry by material to cut ~25 redundant Draw Calls with 0 visual change!
+  // SDZGTA V3.8+V8.9: Merge static outer-ring geometry by material (separate North Freight & East Pad buckets for zero-loss South Gate occlusion culling!)
   const staticMergeBuckets = new Map();
+  const northStaticMergeBuckets = new Map();
+  const eastPadMergeBuckets = new Map();
   const _mergeMat = new THREE.Matrix4();
   const _mergePos = new THREE.Vector3();
   const _mergeQuat = new THREE.Quaternion();
   const _mergeScale = new THREE.Vector3(1, 1, 1);
   const _mergeEuler = new THREE.Euler();
-  const pushStaticPart = (geo, mat, px, py, pz, rotY = 0, opts = {}) => {
+  const pushToBucket = (bucketMap, geo, mat, px, py, pz, rotY = 0, opts = {}) => {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     geo.dispose();
     _mergePos.set(px, py, pz);
@@ -160,15 +289,18 @@ export function buildFullMapUrbanRing(clockUniform) {
     _mergeQuat.setFromEuler(_mergeEuler);
     _mergeMat.compose(_mergePos, _mergeQuat, _mergeScale);
     g.applyMatrix4(_mergeMat);
-    let bucket = staticMergeBuckets.get(mat);
+    let bucket = bucketMap.get(mat);
     if (!bucket) {
       bucket = { mat, geos: [], receiveShadow: false, castShadow: false, name: opts.name || 'urban_merged' };
-      staticMergeBuckets.set(mat, bucket);
+      bucketMap.set(mat, bucket);
     }
     if (opts.receiveShadow) bucket.receiveShadow = true;
     if (opts.castShadow) bucket.castShadow = true;
     bucket.geos.push(g);
   };
+  const pushStaticPart = (geo, mat, px, py, pz, rotY = 0, opts = {}) => pushToBucket(staticMergeBuckets, geo, mat, px, py, pz, rotY, opts);
+  const pushNorthStaticPart = (geo, mat, px, py, pz, rotY = 0, opts = {}) => pushToBucket(northStaticMergeBuckets, geo, mat, px, py, pz, rotY, opts);
+  const pushEastPadPart = (geo, mat, px, py, pz, rotY = 0, opts = {}) => pushToBucket(eastPadMergeBuckets, geo, mat, px, py, pz, rotY, opts);
 
   // Road segments: [cx, cz, w, d, y, mat]
   const roads = [
@@ -265,7 +397,7 @@ export function buildFullMapUrbanRing(clockUniform) {
   );
   lakeBed.rotation.x = -Math.PI / 2;
   lakeBed.position.set(lcx, -4.75, lcz);
-  root.add(lakeBed);
+  lakeGroup.add(lakeBed);
 
   // Animated Lian Lake water shader (mirrors sky/sunset glow + ripples, 1 Draw Call!)
   const lakeMat = new THREE.MeshStandardMaterial({
@@ -299,7 +431,7 @@ export function buildFullMapUrbanRing(clockUniform) {
   waterMesh.rotation.x = -Math.PI / 2;
   waterMesh.position.set(lcx, WATER_Y, lcz);
   waterMesh.receiveShadow = true;
-  root.add(waterMesh);
+  lakeGroup.add(waterMesh);
 
   // Timber Lakeside Boardwalk & Twin Boat Piers at East shore of Lian Lake (wx = -246..-284)
   pushStaticPart(new THREE.BoxGeometry(10, 0.35, 360), timberMat, -246, -0.58, 20, 0, { receiveShadow: true, name: 'urban_timber' });
@@ -312,9 +444,16 @@ export function buildFullMapUrbanRing(clockUniform) {
     pushStaticPart(new THREE.SphereGeometry(0.28, 10, 8), warmGlow, -281, 3.6, pierZ, 0, { name: 'urban_warm_glow' });
   }
 
-  // 4. North District: 北环运河货运堆场 (Instanced Shipping Containers + Gantry Crane + Radio Tower)
+  // 4. North District: 北环运河货运堆场 (V8.9 Corrugated ISO Shipping Containers + Gantry Cranes + Radio Tower inside cullable northFreightGroup!)
   const containerGeo = new THREE.BoxGeometry(12.2, 2.9, 2.6);
-  const containerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.35 });
+  const containerMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: containerTex,
+    bumpMap: containerBumpTex,
+    bumpScale: 0.045,
+    roughness: 0.54,
+    metalness: 0.38,
+  });
   const containerSpecs = [];
   const paletteHex = [0x26547c, 0xa8383b, 0x3b6e52, 0xc77d2b, 0x4b5563];
   for (let row = 0; row < 5; row++) {
@@ -355,19 +494,19 @@ export function buildFullMapUrbanRing(clockUniform) {
   if (containersInst.instanceColor) containersInst.instanceColor.needsUpdate = true;
   containersInst.computeBoundingBox();
   containersInst.computeBoundingSphere();
-  root.add(containersInst);
+  northFreightGroup.add(containersInst);
 
   // North Freight Yard Communications & Extraction Tower (wx = -10, wz = -390) + V8.8 Concrete Pad, Perimeter Gate Walls & Twin Rail-Mounted Gantry Cranes!
-  pushStaticPart(new THREE.BoxGeometry(392, 0.24, 194), concreteMat, 0, -0.76, -369, 0, { receiveShadow: true, name: 'urban_roads' });
+  pushNorthStaticPart(new THREE.BoxGeometry(392, 0.24, 194), concreteMat, 0, -0.76, -369, 0, { receiveShadow: true, name: 'urban_north_pad' });
   addFloorRect(0, -369, 392, 194, -0.64, 'stone');
   for (let lz = -455; lz <= -323; lz += 28) {
-    pushStaticPart(new THREE.BoxGeometry(320, 0.04, 0.42), warmGlow, 0, -0.62, lz, 0, { name: 'urban_warm_glow' });
+    pushNorthStaticPart(new THREE.BoxGeometry(320, 0.04, 0.42), warmGlow, 0, -0.62, lz, 0, { name: 'urban_north_glow' });
   }
   // Industrial yard perimeter walls along south (z=-272) & north (z=-465) leaving 28m open truck gates at x=-6.5
   for (const wallZ of [-272, -465]) {
-    pushStaticPart(new THREE.BoxGeometry(174, 2.2, 0.48), concreteMat, -108, 0.46, wallZ, 0, { receiveShadow: true, name: 'urban_roads' });
+    pushNorthStaticPart(new THREE.BoxGeometry(174, 2.2, 0.48), concreteMat, -108, 0.46, wallZ, 0, { receiveShadow: true, name: 'urban_north_pad' });
     addBoxCollider(-108, wallZ, 174, 0.6, -0.7, 1.56, 'wall');
-    pushStaticPart(new THREE.BoxGeometry(188, 2.2, 0.48), concreteMat, 102, 0.46, wallZ, 0, { receiveShadow: true, name: 'urban_roads' });
+    pushNorthStaticPart(new THREE.BoxGeometry(188, 2.2, 0.48), concreteMat, 102, 0.46, wallZ, 0, { receiveShadow: true, name: 'urban_north_pad' });
     addBoxCollider(102, wallZ, 188, 0.6, -0.7, 1.56, 'wall');
   }
   // 2 Rail-Mounted Steel Container Gantry Cranes (集装箱龙门吊) spanning container bays with exact leg colliders!
@@ -376,30 +515,31 @@ export function buildFullMapUrbanRing(clockUniform) {
     // 4 Portal Legs
     for (const sx of [-21, 21]) {
       for (const sz of [-4.6, 4.6]) {
-        pushStaticPart(new THREE.BoxGeometry(1.15, 11.8, 1.15), craneOrangeMat, gx + sx, -0.64 + 5.9, gz + sz, 0, { name: 'urban_crane' });
+        pushNorthStaticPart(new THREE.BoxGeometry(1.15, 11.8, 1.15), craneOrangeMat, gx + sx, -0.64 + 5.9, gz + sz, 0, { name: 'urban_crane' });
         addBoxCollider(gx + sx, gz + sz, 1.35, 1.35, -0.7, 11.2, 'tower');
       }
       // Side cross-brace sills & rail bogies
-      pushStaticPart(new THREE.BoxGeometry(1.4, 0.85, 11.2), darkSteel, gx + sx, -0.18, gz, 0, { name: 'urban_steel' });
-      pushStaticPart(new THREE.BoxGeometry(0.9, 0.9, 10.2), craneOrangeMat, gx + sx, 11.0, gz, 0, { name: 'urban_crane' });
+      pushNorthStaticPart(new THREE.BoxGeometry(1.4, 0.85, 11.2), darkSteel, gx + sx, -0.18, gz, 0, { name: 'urban_north_steel' });
+      pushNorthStaticPart(new THREE.BoxGeometry(0.9, 0.9, 10.2), craneOrangeMat, gx + sx, 11.0, gz, 0, { name: 'urban_crane' });
     }
-    // Overhead twin steel box-girder bridge beams (clear height 11.4m above ground!) + trolley cabin + spreader
+    // Overhead twin steel box-girder bridge beams (clear height 11.4m above ground!) + yard floodlight bar + trolley cabin + spreader
     for (const bz of [-2.4, 2.4]) {
-      pushStaticPart(new THREE.BoxGeometry(46.0, 1.45, 0.92), craneOrangeMat, gx, 11.85, gz + bz, 0, { name: 'urban_crane' });
+      pushNorthStaticPart(new THREE.BoxGeometry(46.0, 1.45, 0.92), craneOrangeMat, gx, 11.85, gz + bz, 0, { name: 'urban_crane' });
     }
-    pushStaticPart(new THREE.BoxGeometry(4.4, 1.65, 5.4), darkSteel, gx + 4.0, 10.6, gz, 0, { name: 'urban_steel' });
-    pushStaticPart(new THREE.BoxGeometry(8.5, 0.48, 2.4), craneOrangeMat, gx + 4.0, 6.8, gz, 0, { name: 'urban_crane' });
+    pushNorthStaticPart(new THREE.BoxGeometry(36.0, 0.14, 0.36), warmGlow, gx, 11.12, gz, 0, { name: 'urban_north_glow' });
+    pushNorthStaticPart(new THREE.BoxGeometry(4.4, 1.65, 5.4), darkSteel, gx + 4.0, 10.6, gz, 0, { name: 'urban_north_steel' });
+    pushNorthStaticPart(new THREE.BoxGeometry(8.5, 0.48, 2.4), craneOrangeMat, gx + 4.0, 6.8, gz, 0, { name: 'urban_crane' });
     for (const cxC of [-3.4, 3.4]) {
-      pushStaticPart(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 5), darkSteel, gx + 4.0 + cxC, 8.6, gz, 0, { name: 'urban_steel' });
+      pushNorthStaticPart(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 5), darkSteel, gx + 4.0 + cxC, 8.6, gz, 0, { name: 'urban_north_steel' });
     }
   }
-  pushStaticPart(new THREE.CylinderGeometry(1.1, 3.2, 42, 6), darkSteel, -10, -0.62 + 21, -390, 0, { name: 'urban_steel' });
+  pushNorthStaticPart(new THREE.CylinderGeometry(1.1, 3.2, 42, 6), darkSteel, -10, -0.62 + 21, -390, 0, { name: 'urban_north_steel' });
   const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
   towerBeacon.position.set(-10, -0.62 + 43, -390);
-  root.add(towerBeacon);
+  northFreightGroup.add(towerBeacon);
   addBoxCollider(-10, -390, 6.4, 6.4, -0.7, 42, 'tower');
 
-  // 5. East District: 东环高架桥与丹阳战术补给停机坪 (wx = +365, wz = -20)
+  // 5. East District: 东环高架桥与丹阳战术补给停机坪 (wx = +365, wz = -20) inside cullable eastPadGroup!
   const padDeck = new THREE.Mesh(
     new THREE.BoxGeometry(44, 6.4, 44),
     new THREE.MeshStandardMaterial({ color: 0x7b8085, roughness: 0.78, metalness: 0.12 })
@@ -407,7 +547,7 @@ export function buildFullMapUrbanRing(clockUniform) {
   padDeck.position.set(365, 2.58, -20);
   padDeck.castShadow = false;
   padDeck.receiveShadow = true;
-  root.add(padDeck);
+  eastPadGroup.add(padDeck);
   addBoxCollider(365, -20, 44, 44, -0.7, 5.4, 'building');
   addFloorRect(365, -20, 44, 44, 5.78, 'stone');
 
@@ -417,7 +557,7 @@ export function buildFullMapUrbanRing(clockUniform) {
   );
   padTop.rotation.x = -Math.PI / 2;
   padTop.position.set(365, 5.81, -20);
-  root.add(padTop);
+  eastPadGroup.add(padTop);
 
   // Vehicle drive-up ramp onto East Helipad (west edge wx = 315..343)
   const rampSteps = 10;
@@ -425,36 +565,48 @@ export function buildFullMapUrbanRing(clockUniform) {
     const t = (i + 1) / rampSteps;
     const rh = t * 5.78;
     const rx = 315 + i * 2.9;
-    pushStaticPart(new THREE.BoxGeometry(3.1, rh + 0.6, 10), concreteMat, rx, (rh - 0.6) * 0.5, -20, 0, { receiveShadow: true, name: 'urban_roads' });
+    pushEastPadPart(new THREE.BoxGeometry(3.1, rh + 0.6, 10), concreteMat, rx, (rh - 0.6) * 0.5, -20, 0, { receiveShadow: true, name: 'urban_east_ramp' });
     addFloorRect(rx, -20, 3.1, 10, rh, 'stone');
   }
 
   // Glowing perimeter beacons on Helipad
   for (const sx of [-19, 19]) {
     for (const sz of [-19, 19]) {
-      pushStaticPart(new THREE.BoxGeometry(0.6, 0.5, 0.6), cyanGlow, 365 + sx, 6.05, -20 + sz, 0, { name: 'urban_cyan_glow' });
+      pushEastPadPart(new THREE.BoxGeometry(0.6, 0.5, 0.6), cyanGlow, 365 + sx, 6.05, -20 + sz, 0, { name: 'urban_cyan_glow' });
     }
   }
 
-  // Finalize merged static outer-ring meshes
-  for (const bucket of staticMergeBuckets.values()) {
-    if (!bucket.geos.length) continue;
-    const merged = mergeGeometries(bucket.geos, false);
-    for (const g of bucket.geos) g.dispose();
-    if (!merged) continue;
-    merged.computeBoundingBox();
-    merged.computeBoundingSphere();
-    const mesh = new THREE.Mesh(merged, bucket.mat);
-    mesh.name = bucket.name;
-    mesh.receiveShadow = bucket.receiveShadow;
-    mesh.castShadow = bucket.castShadow;
-    root.add(mesh);
-  }
+  // Finalize merged static outer-ring meshes per spatial group
+  const flushMergeBuckets = (bucketMap, targetGroup) => {
+    for (const bucket of bucketMap.values()) {
+      if (!bucket.geos.length) continue;
+      const merged = mergeGeometries(bucket.geos, false);
+      for (const g of bucket.geos) g.dispose();
+      if (!merged) continue;
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, bucket.mat);
+      mesh.name = bucket.name;
+      mesh.receiveShadow = bucket.receiveShadow;
+      mesh.castShadow = bucket.castShadow;
+      targetGroup.add(mesh);
+    }
+  };
+  flushMergeBuckets(staticMergeBuckets, root);
+  flushMergeBuckets(northStaticMergeBuckets, northFreightGroup);
+  flushMergeBuckets(eastPadMergeBuckets, eastPadGroup);
 
-  // 6. Outer Danyang Urban Skyline Blocks (V8.5 Compound Podium + Rooftop Superstructure + Articulated Massing!)
+  // 6. Outer Danyang Urban Skyline Blocks (V8.9 "万家灯火" Emissive Windows + 5-Part Compound Relief Massing!)
   const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
-  const bldgMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.85, metalness: 0.06 });
-  const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0x4b5258, roughness: 0.78, metalness: 0.08 });
+  const bldgMat = new THREE.MeshStandardMaterial({
+    map: facadeTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: facadeEmissiveTex,
+    emissiveIntensity: 0.12,
+    roughness: 0.84,
+    metalness: 0.06,
+  });
+  const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0x62686e, roughness: 0.78, metalness: 0.08 });
   const bldgList = [];
   let seed = 20261640;
   const rnd = () => {
@@ -521,18 +673,20 @@ export function buildFullMapUrbanRing(clockUniform) {
     addFloorRect(px, pz, pw, pd, ph - 0.78, 'stone');
   }
 
-  // SDZGTA V3.8+V8.5: Split outer urban skyline into 4 frustum-cullable quadrants + single merged roof parapet/penthouse InstancedMesh (1 DC!)
+  // SDZGTA V3.8+V8.9: Split outer urban skyline into 4 frustum- & occlusion-cullable quadrants + single 5-part architectural relief InstancedMesh (1 DC!)
   const bldgQuadrants = new Map([['NE', []], ['NW', []], ['SE', []], ['SW', []]]);
   for (const b of bldgList) {
     const qk = (b.z < 0 ? 'N' : 'S') + (b.x >= 0 ? 'E' : 'W');
     bldgQuadrants.get(qk).push(b);
   }
+  const quadEntries = [];
   for (const [qk, list] of bldgQuadrants) {
     if (!list.length) continue;
     const qInst = new THREE.InstancedMesh(bldgGeo, bldgMat, list.length);
     qInst.name = `urban_bldgs_${qk}`;
     qInst.castShadow = false;
     qInst.receiveShadow = true;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxH = 0;
     list.forEach((b, idx) => {
       _p.set(b.x, b.h * 0.5 - 0.78, b.z);
       _q.identity();
@@ -540,29 +694,61 @@ export function buildFullMapUrbanRing(clockUniform) {
       _m.compose(_p, _q, _s);
       qInst.setMatrixAt(idx, _m);
       qInst.setColorAt(idx, _c.setHex(b.color));
+      if (b.x - b.w * 0.5 < minX) minX = b.x - b.w * 0.5;
+      if (b.x + b.w * 0.5 > maxX) maxX = b.x + b.w * 0.5;
+      if (b.z - b.d * 0.5 < minZ) minZ = b.z - b.d * 0.5;
+      if (b.z + b.d * 0.5 > maxZ) maxZ = b.z + b.d * 0.5;
+      if (b.h > maxH) maxH = b.h;
     });
     qInst.instanceMatrix.needsUpdate = true;
     if (qInst.instanceColor) qInst.instanceColor.needsUpdate = true;
     qInst.computeBoundingBox();
     qInst.computeBoundingSphere();
+    const qCenter = new THREE.Vector3((minX + maxX) * 0.5, maxH * 0.5, (minZ + maxZ) * 0.5);
+    const qRadius = Math.hypot((maxX - minX) * 0.5, maxH * 0.5, (maxZ - minZ) * 0.5) + 12;
+    quadEntries.push({ key: qk, mesh: qInst, sphere: new THREE.Sphere(qCenter, qRadius) });
     root.add(qInst);
   }
+  let allCapInst = null;
   if (bldgList.length) {
-    const allCapInst = new THREE.InstancedMesh(bldgGeo, roofTrimMat, bldgList.length * 2);
+    // 5 architectural parts per outer-ring building in 1 single InstancedMesh (0 extra DC!):
+    // [0] Roof parapet cap, [1] Rooftop stairwell bulkhead, [2] 1F projecting commercial canopy, [3] Left 3D balcony bay, [4] Right 3D balcony bay
+    allCapInst = new THREE.InstancedMesh(bldgGeo, roofTrimMat, bldgList.length * 5);
     allCapInst.name = 'urban_roofs_all';
     allCapInst.castShadow = false;
     allCapInst.receiveShadow = true;
     bldgList.forEach((b, idx) => {
       _q.identity();
+      // 0: Roof parapet cap
       _p.set(b.x, b.h - 0.48, b.z);
       _s.set(b.w + 0.7, 0.65, b.d + 0.7);
       _m.compose(_p, _q, _s);
-      allCapInst.setMatrixAt(idx * 2, _m);
+      allCapInst.setMatrixAt(idx * 5, _m);
 
+      // 1: Rooftop elevator/stair bulkhead
       _p.set(b.x + b.w * 0.14, b.h + 1.05, b.z - b.d * 0.1);
       _s.set(Math.min(6.4, b.w * 0.28), 2.5, Math.min(5.2, b.d * 0.30));
       _m.compose(_p, _q, _s);
-      allCapInst.setMatrixAt(idx * 2 + 1, _m);
+      allCapInst.setMatrixAt(idx * 5 + 1, _m);
+
+      // 2: 1F projecting commercial podium canopy / fascia belt
+      _p.set(b.x, 2.95, b.z);
+      _s.set(b.w + 1.15, 0.34, b.d + 1.35);
+      _m.compose(_p, _q, _s);
+      allCapInst.setMatrixAt(idx * 5 + 2, _m);
+
+      // 3 & 4: Twin horizontal cantilevered floor-slab balcony ledges cleanly between window tiers (never occluding windows!)
+      const ySlab1 = Math.max(5.8, Math.round(b.h * 0.44));
+      const ySlab2 = Math.max(9.2, Math.round(b.h * 0.72));
+      _p.set(b.x, ySlab1, b.z);
+      _s.set(b.w * 0.86, 0.28, b.d + 1.02);
+      _m.compose(_p, _q, _s);
+      allCapInst.setMatrixAt(idx * 5 + 3, _m);
+
+      _p.set(b.x, ySlab2, b.z);
+      _s.set(b.w * 0.86, 0.28, b.d + 1.02);
+      _m.compose(_p, _q, _s);
+      allCapInst.setMatrixAt(idx * 5 + 4, _m);
     });
     allCapInst.instanceMatrix.needsUpdate = true;
     allCapInst.computeBoundingBox();
@@ -642,19 +828,57 @@ export function buildFullMapUrbanRing(clockUniform) {
   lampInst.computeBoundingSphere();
   root.add(poleInst, lampInst);
 
+  const northFreightSphere = new THREE.Sphere(new THREE.Vector3(0, 18, -372), 245);
+  const eastPadSphere = new THREE.Sphere(new THREE.Vector3(365, 3.2, -20), 44);
+  const lakeSphere = new THREE.Sphere(new THREE.Vector3(lcx, WATER_Y, lcz), Math.hypot(lw * 0.5, ld * 0.5) + 12);
+
+  // V8.9 Exported sphere-cull entries for PiP 18°/7.2° optical scope render pass!
+  const pipCullEntries = [
+    { obj: northFreightGroup, center: northFreightSphere.center, radius: northFreightSphere.radius },
+    { obj: eastPadGroup, center: eastPadSphere.center, radius: eastPadSphere.radius },
+    { obj: lakeGroup, center: lakeSphere.center, radius: lakeSphere.radius },
+    { obj: signBoard, center: signBoard.position.clone(), radius: 4.8 },
+    ...quadEntries.map((qe) => ({ obj: qe.mesh, center: qe.sphere.center, radius: qe.sphere.radius })),
+  ];
+
   return {
     root,
+    northFreightGroup,
+    eastPadGroup,
+    lakeGroup,
     waterMesh,
     towerBeacon,
     asphaltTex,
+    bldgMat,
+    containerMat,
+    allCapInst,
+    quadEntries,
+    pipCullEntries,
     collidableBoxes,
     floorRects,
     bldgList,
     containerSpecs,
     buildingCount: bldgList.length,
-    update(nowMs) {
+    update(nowMs, cam = null, nightFactor = 0.28) {
+      const nf = Math.max(0, Math.min(1, Number(nightFactor) || 0));
+      bldgMat.emissiveIntensity = nf < 0.05 ? 0.0 : 0.10 + nf * 1.25;
       const blink = Math.sin(nowMs * 0.004) > 0;
       towerBeacon.visible = blink;
+      if (cam) {
+        cam.updateMatrixWorld();
+        _ringProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+        _ringFrustum.setFromProjectionMatrix(_ringProj);
+        const groundCampus = Math.abs(cam.position.x) < 215 && Math.abs(cam.position.z) < 245 && cam.position.y < 16;
+        northFreightGroup.visible = !(groundCampus && cam.position.z > 75) && _ringFrustum.intersectsSphere(northFreightSphere);
+        eastPadGroup.visible = !(groundCampus && cam.position.x < 80) && _ringFrustum.intersectsSphere(eastPadSphere);
+        lakeGroup.visible = !(groundCampus && cam.position.x > -75) && _ringFrustum.intersectsSphere(lakeSphere);
+        for (let i = 0; i < quadEntries.length; i++) {
+          const qe = quadEntries[i];
+          const occludedN = groundCampus && cam.position.z > 95 && qe.key[0] === 'N';
+          const occludedS = groundCampus && cam.position.z < -95 && qe.key[0] === 'S';
+          qe.mesh.visible = !occludedN && !occludedS && _ringFrustum.intersectsSphere(qe.sphere);
+        }
+      }
     },
   };
 }

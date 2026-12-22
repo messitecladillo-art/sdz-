@@ -234,10 +234,10 @@ async function run() {
   // 7. All 5 Modes Logic (Delta Hazard + Delta Havoc + Sandbox + PUBG + Dreamcore PVE)
   const director = new BotAndHordeDirector(scene, collider, weapons, mockVfx, null);
 
-  check('Delta Force Hazard (烽火地带搜打撤): 52 concealed 1:1 loot props (28 campus/ring + 24 Danyang City), safe-box value & 5 green-smoke extraction zones', () => {
+  check('Delta Force Hazard (烽火地带搜打撤): 56 concealed 1:1 loot props (28 campus/ring + 28 Danyang City), safe-box value & 5 green-smoke extraction zones', () => {
     const mockPlayer = { id: 'local', team: 'alpha', pos: siteToWorld(120, 390, 0.1), alive: true, downed: false };
     director.configureMode('hazard', 10, 'standard', mockPlayer.pos);
-    assert.equal(director.lootBoxes.length, 52, 'Expected 52 concealed 1:1 Dreamcore loot props (28 + 24 Danyang City)');
+    assert.equal(director.lootBoxes.length, 56, 'Expected 56 concealed 1:1 Dreamcore loot props (28 + 28 Danyang City)');
     assert.equal(director.extractionZones.length, 5, 'Expected 5 green-smoke extraction zones (3 campus/ring + 2 Danyang City)');
     const res = director.takeAllFromBox(director.lootBoxes[0]);
     assert.ok(res.count >= 3 && director.bagValue > 0, `Expected loot gained > 0, got ${director.bagValue}`);
@@ -1001,7 +1001,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '8.8.0', `Expected server version 8.8.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '8.9.0', `Expected server version 8.9.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1420,7 +1420,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '8.8.0', `Server /api/health must report version 8.8.0 (got ${health52.version})`);
+      assert.equal(health52.version, '8.9.0', `Server /api/health must report version 8.9.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1865,7 +1865,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '8.8.0', `/api/rooms must report version 8.8.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '8.9.0', `/api/rooms must report version 8.9.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1890,7 +1890,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.8'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.9'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2091,7 +2091,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V8.8'), 'index.html must declare SDZGTA V8.8');
+      assert.ok(html57.includes('SDZGTA V8.9'), 'index.html must declare SDZGTA V8.9');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2223,7 +2223,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '8.8.0'"), 'main.js must report version 8.8.0');
+      assert.ok(mainSrc58.includes("version: '8.9.0'"), 'main.js must report version 8.9.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -3110,7 +3110,7 @@ async function run() {
     const ss = danyangCity.streetscape?.stats;
     assert.ok(ss && ss.fireHydrants >= 20, `Expected >=20 municipal fire hydrants (got ${ss?.fireHydrants})`);
     assert.ok(ss.stormDrains >= 80, `Expected >=80 curbside storm drains & manholes (got ${ss?.stormDrains})`);
-    assert.equal(HIDDEN_LOOT_SPOTS.length, 52, `Expected 52 concealed 1:1 realistic loot spots (got ${HIDDEN_LOOT_SPOTS.length})`);
+    assert.equal(HIDDEN_LOOT_SPOTS.length, 56, `Expected 56 concealed 1:1 realistic loot spots (got ${HIDDEN_LOOT_SPOTS.length})`);
 
     // Verify 5 Hazard extraction zones (Campus + Outer Ring + 2 Danyang City extractions) & 780m distance culling at South Gate
     const dir87 = new BotAndHordeDirector(new THREE.Scene(), collider, weapons, null, null);
@@ -3275,8 +3275,118 @@ async function run() {
     );
   });
 
+  // 45. Check 59: V8.9 Zero-Loss Outer-Ring Sub-Group Culling, PiP Frustum Entries, Corrugated ISO Containers, 5-Part Relief & 808-Building "万家灯火" Night Emissive!
+  check('V8.9 outer-ring sub-group culling at South Gate, PiP frustum entries, corrugated containers, 5-part relief & 808-building night emissive', () => {
+    const camSG89 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 9600);
+    camSG89.position.set(-29, 1.7, 180);
+    camSG89.lookAt(-29, 1.7, 260); // Standing at South Gate looking south across Xinmin West Rd
+    camSG89.updateMatrixWorld();
+
+    // Noon: emissive windows must be completely off (0.0); occluded northern/eastern/lake outer groups hidden at South Gate!
+    urbanRing.update(1000, camSG89, 0.0);
+    danyangCity.setNightFactor(0.0);
+    assert.equal(urbanRing.northFreightGroup.visible, false, 'North Freight sub-group must be occlusion-culled from South Gate');
+    assert.equal(urbanRing.eastPadGroup.visible, false, 'East Helipad sub-group must be occlusion-culled from South Gate');
+    assert.equal(urbanRing.lakeGroup.visible, false, 'Lian Lake sub-group must be occlusion-culled from South Gate');
+    assert.ok(urbanRing.pipCullEntries.length >= 6, `Expected >=6 PiP frustum cull entries on urbanRing (got ${urbanRing.pipCullEntries?.length})`);
+    assert.ok(urbanRing.containerMat?.map && urbanRing.containerMat?.bumpMap, 'Shipping containerMat must carry corrugated map & bumpMap');
+    assert.equal(urbanRing.allCapInst.count, urbanRing.bldgList.length * 5, 'urban_roofs_all must pack 5 architectural relief parts per building in 1 InstancedMesh');
+    assert.equal(urbanRing.bldgMat.emissiveIntensity, 0.0, 'Outer-ring window emissive must be 0.0 at noon');
+    for (let si = 0; si < danyangCity.architect.facadeMats.length; si++) {
+      const fm = danyangCity.architect.facadeMats[si];
+      assert.ok(fm.emissiveMap, `Danyang facadeMats[${si}] must carry lit-window emissiveMap`);
+      assert.equal(fm.emissiveIntensity, 0.0, `Danyang facadeMats[${si}] emissive must be 0.0 at noon`);
+    }
+
+    // 21:30 Night: "万家灯火" lit-window emissive maps must scale > 1.25 across outer ring & all 5 Danyang building grammars!
+    urbanRing.update(2000, camSG89, 1.0);
+    danyangCity.setNightFactor(1.0);
+    assert.ok(urbanRing.bldgMat.emissiveIntensity > 1.25, `Outer-ring night window emissive must exceed 1.25 (got ${urbanRing.bldgMat.emissiveIntensity})`);
+    for (let si = 0; si < danyangCity.architect.facadeMats.length; si++) {
+      assert.ok(danyangCity.architect.facadeMats[si].emissiveIntensity > 1.25, `Danyang facadeMats[${si}] night emissive must exceed 1.25`);
+    }
+
+    // Move camera directly to North Freight Terminal looking north -> northFreightGroup must become visible immediately!
+    const camNF89 = new THREE.PerspectiveCamera(74, 16 / 9, 0.1, 9600);
+    camNF89.position.set(0, 2.2, -310);
+    camNF89.lookAt(0, 6.0, -400);
+    camNF89.updateMatrixWorld();
+    urbanRing.update(3000, camNF89, 0.28);
+    assert.equal(urbanRing.northFreightGroup.visible, true, 'North Freight sub-group must be visible when viewing North Freight Terminal');
+    danyangCity.setNightFactor(0.28);
+  });
+
+  // 46. Check 60: V8.9 UV-Scrolling Foaming Hydrant Water-Jet + 78 Destructible Curbside Parked Danyang Cars!
+  check('V8.9 UV-scrolling foaming hydrant water-jet texture + 78 destructible curbside parked Danyang cars (explosion, charred wreck & OBB proxy cleared)', () => {
+    const destV89 = new DestructibleSceneSystem(new THREE.Scene(), collider, null, mockVfx);
+    destV89.registerDanyangStreetProps(danyangCity);
+    assert.equal(destV89.danyangCars.length, 78, `Expected 78 destructible curbside parked Danyang cars (got ${destV89.danyangCars.length})`);
+    assert.ok(destV89._geyserTex, 'Hydrant geyser must initialize animated foaming Canvas/DataTexture');
+
+    // 60a. Shear hydrant #2 -> 3-layer foaming geyser (count = 3) & UV offset scrolls upward on update(dt)!
+    const hyd1 = destV89.fireHydrants[1];
+    destV89.applyDamage(hyd1, 60, null, null, 'local');
+    const uvBefore = destV89._geyserTex.offset.y;
+    destV89.update(0.05);
+    assert.equal(destV89.hydrantGeyserInst.visible, true, 'Sheared hydrant must display 3-layer foaming water geyser');
+    assert.equal(destV89.hydrantGeyserInst.count, 3, `Expected 3 instances per active geyser (core + spray + splash ring, got ${destV89.hydrantGeyserInst.count})`);
+    assert.ok(Math.abs(destV89._geyserTex.offset.y - uvBefore) > 0.05, 'Foaming geyser texture UV must scroll vertically each frame');
+
+    // 60b. Shoot curbside parked Danyang car #0 -> 145 HP -> 6.5m explosion callback + charred wreck + dynamic OBB proxy removed!
+    const car0 = destV89.danyangCars[0];
+    assert.ok(car0.proxy && car0.proxy.active === true, 'Parked Danyang car must hold active dynamic OBB proxy before blast');
+    const cOrig = new THREE.Vector3(car0.pos.x + 3.2, car0.pos.y + 0.72, car0.pos.z);
+    const cHit = destV89.raycastDestructibles(cOrig, new THREE.Vector3(-1, 0, 0), 6.0);
+    assert.ok(cHit && cHit.prop.id === car0.id, `Bullet must hit curbside parked Danyang car ${car0.id}`);
+    let blastEvt = null;
+    const cProxyRef = car0.proxy;
+    const cRes = destV89.applyDamage(cHit.prop, 160, cHit.point, cHit.normal, 'local', (evt) => { blastEvt = evt; });
+    assert.equal(cRes.destroyed, true, '160 DMG must detonate 145 HP curbside parked Danyang car');
+    assert.ok(blastEvt && blastEvt.radius >= 6.0, 'Detonated parked car must trigger 6.5m chain explosion event');
+    assert.equal(danyangCity.streetscape.parkedCarDestroyed[car0.instIdx], true, 'Streetscape must mark exploded parked car as charred wreck');
+    assert.equal(cProxyRef.active, false, 'Exploded parked car dynamic OBB proxy must be deactivated');
+    assert.ok(destV89.danyangCarsDestroyed >= 1 && destV89.getStats().danyangCarsTotal === 78, 'Destructible stats must track danyangCars');
+  });
+
+  // 47. Check 61: V8.9 36 Shatterable Sunan Apartment Sniper Windows (1.10m Cover-Brace Sills) + 36 Stairwell Induction Lights + 56 Loot Spots!
+  check('V8.9 36 shatterable Sunan apartment sniper windows (1.10m cover-brace sills), 36 motion/gunshot stairwell induction lights & 56 loot spots', () => {
+    const destApt89 = new DestructibleSceneSystem(new THREE.Scene(), collider, null, mockVfx);
+    const aptWinCnt = destApt89.registerDanyangApartments(danyangCity);
+    assert.equal(aptWinCnt, 36, `Expected 36 shatterable Sunan apartment windows (3 per apt × 12, got ${aptWinCnt})`);
+    assert.equal(danyangCity.architect.aptLampSpots.length, 36, `Expected 36 stairwell induction dome lamps (got ${danyangCity.architect.aptLampSpots.length})`);
+    assert.equal(HIDDEN_LOOT_SPOTS.length, 56, `Expected 56 concealed 1:1 loot spots (got ${HIDDEN_LOOT_SPOTS.length})`);
+
+    // 61a. Shoot out 2F stairwell landing sniper window of apt_xinmin_1 -> proxy cleared + 1.10m sill triggers tactical cover-brace!
+    const apt0 = danyangCity.walkInApartments[0];
+    const w2 = apt0.windows.find((w) => w.floor === 2);
+    assert.ok(w2 && w2.bracePos, 'Apartment must export 2F stairwell sniper window with bracePos');
+    const pane2 = destApt89.aptGlassPanes.find((p) => p.aptId === apt0.id && p.floor === 2);
+    assert.ok(pane2 && pane2.proxy && pane2.proxy.active === true, '2F stairwell window must start with intact glass proxy');
+    const aimDir = new THREE.Vector3(-Math.sin(apt0.parapetFaceYaw), 0, -Math.cos(apt0.parapetFaceYaw)).normalize();
+    const shootOrig = new THREE.Vector3(w2.bracePos[0], w2.sillY + 0.55, w2.bracePos[2]);
+    const gHit = destApt89.raycastDestructibles(shootOrig, aimDir, 3.0);
+    assert.ok(gHit && gHit.prop.id === pane2.id, `Shot from 2F landing must hit ${pane2.id}`);
+    const gProxyRef = pane2.proxy;
+    const gRes = destApt89.applyDamage(gHit.prop, 30, gHit.point, gHit.normal, 'local');
+    assert.equal(gRes.destroyed, true, '30 DMG must shatter 22 HP apartment sniper window');
+    assert.equal(gProxyRef.active, false, 'Shattered apartment window glass proxy must be cleared');
+    const sillBrace = collider.probeCoverBrace(new THREE.Vector3(...w2.bracePos), apt0.parapetFaceYaw, 0, false);
+    assert.equal(sillBrace.braced, true, `2F stairwell 1.10m windowsill must trigger cover-brace after shattering glass (got ${JSON.stringify(sillBrace)})`);
+
+    // 61b. Motion & gunshot activation of stairwell induction dome lights (楼道声控感应灯) + auto-dim timeout!
+    const arch = danyangCity.architect;
+    arch.aptLampTimers.fill(0);
+    arch.aptLampLitState.fill(0);
+    arch.updateApartments(0.05, new THREE.Vector3(apt0.x, apt0.floorY, apt0.z));
+    assert.equal(arch.aptLampLitState[0], 1, 'Walking into Sunan apartment must snap stairwell induction lights ON');
+    arch.updateApartments(11.0, new THREE.Vector3(apt0.x + 120, 0, apt0.z + 120));
+    assert.equal(arch.aptLampLitState[0], 0, 'Stairwell induction lights must auto-dim after timeout when player leaves');
+    const trig = arch.triggerStairwellSound(apt0.x + 10, apt0.z, 22);
+    assert.ok(trig >= 1 && arch.aptLampLitState[0] === 1, 'Nearby gunshot sound must snap stairwell induction lights ON');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V8.8 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V8.9 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

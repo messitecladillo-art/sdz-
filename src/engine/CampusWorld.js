@@ -767,16 +767,17 @@ export class CampusWorld {
       console.warn('[SDZGTA V8.6] danyang_phase1_heroes.glb load warning:', err);
     }
 
-    // V7.6+V8.8 Underwater Dragon King Sanctuaries + Destructibles (48 shop storefronts, 24 breakers, 44 geyser hydrants & 401 shootable streetlamps!)
+    // V7.6+V8.9 Underwater Dragon King Sanctuaries + Destructibles (48 shop storefronts, 36 apt sniper windows, 24 breakers, 44 foaming geyser hydrants, 78 parked cars & 401 shootable streetlamps!)
     this.dragonShrine = new UnderwaterDragonShrine(this.scene);
     this.destructibles = new DestructibleSceneSystem(this.scene, this.collider, this.nature, null);
     this.destructibles.registerDanyangShops?.(this.danyangCity);
     this.destructibles.registerDanyangStreetProps?.(this.danyangCity);
+    this.destructibles.registerDanyangApartments?.(this.danyangCity);
 
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V8.8 · 省丹中×丹阳全城可登楼居民单元、高压消火栓、可步入老东街与二站台高铁枢纽就绪！');
+    onProgress(100, 'SDZGTA V8.9 · 省丹中×丹阳万家灯火夜景、可爆路侧轿车、声控楼道感应灯与 PiP 合批优化就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {
@@ -833,7 +834,7 @@ export class CampusWorld {
     if (this.plinth) this.plinth.visible = !occludedOuterRing;
     if (this.urbanRing) {
       this.urbanRing.root.visible = alt < 1350 && !occludedOuterRing;
-      if (this.urbanRing.root.visible) this.urbanRing.update(nowMs);
+      if (this.urbanRing.root.visible) this.urbanRing.update(nowMs, cam, nightFactor);
     }
     if (this.danyangCity) {
       this.danyangCity.update(cam, nowMs * 0.001, dt, nightFactor, playerPos);

@@ -656,7 +656,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
           if (parkedCarSpots.length < 78 && rnd() < 0.65) {
             const yaw = isEW ? (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (side > 0 ? 0 : Math.PI);
             parkedCarSpots.push({ x: curbX, z: curbZ, yaw, tint: carPalette[Math.floor(rnd() * carPalette.length)] });
-            addBox(curbX, curbZ, isEW ? 4.4 : 1.9, isEW ? 1.9 : 4.4, road.y, road.y + 1.55, 'car');
+            // V8.9: Dynamic removable OBB collider & explosion handled by DestructibleSceneSystem (zero permanent ghost ray walls after blast!)
           }
           if (cabinetSpots.length < 44 && rnd() < 0.35) {
             const cabX = isEW ? pt + 12 : road.coord - side * (road.width * 0.5 + 2.1);
@@ -1092,34 +1092,58 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     furnitureGroup.add(railInst);
   }
 
-  // 7. Curbside Parked Sedans/SUVs (2-tier compound body+glass silhouette = 2 InstancedMeshes!)
+  // 7. Curbside Parked Sedans/SUVs (2-tier compound body+glass silhouette = 2 InstancedMeshes; V8.9 all 78 destructible!)
+  let parkedCarBodyInst = null;
+  let parkedCarCabinInst = null;
+  const parkedCarDestroyed = new Array(parkedCarSpots.length).fill(false);
   if (parkedCarSpots.length) {
     const bodyGeo = new THREE.BoxGeometry(1.82, 0.68, 4.35);
     const cabinGeo = new THREE.BoxGeometry(1.58, 0.56, 2.25);
     const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.55 });
     const carGlassMat = new THREE.MeshStandardMaterial({ color: 0x263542, roughness: 0.16, metalness: 0.45 });
-    const bodyInst = new THREE.InstancedMesh(bodyGeo, carBodyMat, parkedCarSpots.length);
-    const cabinInst = new THREE.InstancedMesh(cabinGeo, carGlassMat, parkedCarSpots.length);
-    bodyInst.name = 'danyang_parked_cars';
+    parkedCarBodyInst = new THREE.InstancedMesh(bodyGeo, carBodyMat, parkedCarSpots.length);
+    parkedCarCabinInst = new THREE.InstancedMesh(cabinGeo, carGlassMat, parkedCarSpots.length);
+    parkedCarBodyInst.name = 'danyang_parked_cars';
     parkedCarSpots.forEach((pc, idx) => {
       _euler.set(0, pc.yaw, 0);
       _quat.setFromEuler(_euler);
       _scale.set(1, 1, 1);
       _pos.set(pc.x, -0.14, pc.z);
       _mat4.compose(_pos, _quat, _scale);
-      bodyInst.setMatrixAt(idx, _mat4);
-      bodyInst.setColorAt(idx, _color.setHex(pc.tint));
+      parkedCarBodyInst.setMatrixAt(idx, _mat4);
+      parkedCarBodyInst.setColorAt(idx, _color.setHex(pc.tint));
       _pos.set(pc.x, 0.44, pc.z);
       _mat4.compose(_pos, _quat, _scale);
-      cabinInst.setMatrixAt(idx, _mat4);
+      parkedCarCabinInst.setMatrixAt(idx, _mat4);
     });
-    bodyInst.instanceMatrix.needsUpdate = true;
-    if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true;
-    cabinInst.instanceMatrix.needsUpdate = true;
-    bodyInst.computeBoundingSphere();
-    cabinInst.computeBoundingSphere();
-    furnitureGroup.add(bodyInst, cabinInst);
+    parkedCarBodyInst.instanceMatrix.needsUpdate = true;
+    if (parkedCarBodyInst.instanceColor) parkedCarBodyInst.instanceColor.needsUpdate = true;
+    parkedCarCabinInst.instanceMatrix.needsUpdate = true;
+    parkedCarBodyInst.computeBoundingSphere();
+    parkedCarCabinInst.computeBoundingSphere();
+    furnitureGroup.add(parkedCarBodyInst, parkedCarCabinInst);
   }
+  const setParkedCarDestroyed = (carIdx) => {
+    if (!parkedCarBodyInst || !parkedCarCabinInst || carIdx < 0 || carIdx >= parkedCarSpots.length) return false;
+    parkedCarDestroyed[carIdx] = true;
+    const pc = parkedCarSpots[carIdx];
+    _euler.set(0.05, pc.yaw + 0.06, -0.07);
+    _quat.setFromEuler(_euler);
+    _pos.set(pc.x, -0.32, pc.z);
+    _scale.set(1.03, 0.62, 1.02);
+    _mat4.compose(_pos, _quat, _scale);
+    parkedCarBodyInst.setMatrixAt(carIdx, _mat4);
+    parkedCarBodyInst.setColorAt(carIdx, _color.setHex(0x1e1c1a));
+    parkedCarBodyInst.instanceMatrix.needsUpdate = true;
+    if (parkedCarBodyInst.instanceColor) parkedCarBodyInst.instanceColor.needsUpdate = true;
+
+    _pos.set(pc.x, -0.02, pc.z);
+    _scale.set(0.92, 0.26, 0.90);
+    _mat4.compose(_pos, _quat, _scale);
+    parkedCarCabinInst.setMatrixAt(carIdx, _mat4);
+    parkedCarCabinInst.instanceMatrix.needsUpdate = true;
+    return true;
+  };
 
   // 8. Roadside Green Power/Telecom Cabinets & Dual-Bin Sorting Trash Cans (2 InstancedMeshes!)
   if (cabinetSpots.length) {
@@ -1344,9 +1368,12 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     busShelters: BUS_SHELTERS,
     lampSpots,
     hydrantSpots,
+    parkedCarSpots,
+    parkedCarDestroyed,
     lampPowered,
     setStreetlampPower,
     setHydrantSheared,
+    setParkedCarDestroyed,
     sidewalkSegments,
     collidableBoxes,
     floorRects,

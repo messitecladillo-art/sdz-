@@ -727,6 +727,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
       liveTraffic.root.visible = !insideCampus && alt < 1350;
       if (!insideCampus) {
         streetscape.updateSignals?.(timeSec);
+        architect.updateApartments?.(dt, playerPos);
         if (liveTraffic.root.visible) {
           liveTraffic.update(dt, timeSec, playerPos, currentNightFactor);
         }

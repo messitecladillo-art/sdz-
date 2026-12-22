@@ -91,8 +91,16 @@ export class WorldPartitionHLOD {
     const mult = Math.max(0.68, Math.min(1.3, scaleMult / 60));
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
-      const baseRange = !indoorFlag && !it.isExterior
-        ? (it.isMicro ? Math.min(it.maxRange, 28) : it.tier === 'struct' ? Math.min(it.maxRange, 78) : it.maxRange)
+      const baseRange = !indoorFlag
+        ? (it.isMicro
+            ? Math.min(it.maxRange, 28)
+            : !it.isExterior && it.tier === 'struct'
+            ? Math.min(it.maxRange, 54)
+            : it.tier === 'metal_trim'
+            ? Math.min(it.maxRange, 68)
+            : it.tier === 'ornament'
+            ? Math.min(it.maxRange, 66)
+            : it.maxRange)
         : it.maxRange;
       const r = baseRange * mult + it.radius * 0.35;
       const d2 = camPos.distanceToSquared(it.center);

@@ -745,3 +745,32 @@
   - 省丹中南门 1080p 满画质：**`drawCalls = 428`（`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 82.1 FPS`**（`hipfirePan 90.0 FPS` / `walkAcrossTrees 87.2 FPS` / **`pipAdsFiring 71.7 FPS`** / `p50 12.5ms` / `p95 16.8ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
   - V8.8 四张 1080p 实景图逐张目检通过：`v88_north_freight_pip_scope_fixed_and_crane.png`（`105 FPS / 265 DC`，PiP 3.2× 实镜无穿帮 + `RNG 179.1M` + 满载小雷达）、`v88_sunan_apartment_rooftop_solar_sniper.png`（`113 FPS / 321 DC`）、`v88_hydrant_water_geyser_and_wet_asphalt.png`（`97 FPS / 494 DC`）与 `v88_old_east_teahouse_2f_and_wupeng_boat.png`（`132 FPS / 264 DC`）。
   - 实机持久化浏览器纯键鼠复测 `http://localhost:3000/?room=sdz-main`：验证 `物资箱 52`、北环货运堆场开 PiP 3.2× 镜内建筑与龙门吊 100% 清晰可见且测距 **`RNG 183.3M`**、左下小雷达完整显示集装箱/道路/楼宇，并实步走入丹阳站 1F 候车厅（`57 FPS / 144 DC`，`final_step_823.png`），全程 **`0` 控制台/页面/网络报错**。
+
+---
+
+## V8.9 渲染合批与 HLOD 降载 (-34 DC) × 全城 808 栋「万家灯火」夜景自发光 × 3 层动态水花水柱 × 78 辆可爆路侧轿车 × 36 扇居民楼狙击窗与声控感应灯（61/61 QA / 南门 394 DC 77.4 FPS / PiP 南向 112 DC 143 FPS）
+
+### 1. 零损外环子分组剔除 × PiP 视锥合批 × 室外 HLOD 细化（`FullMapUrbanRing.js`, `PerformanceOptimizer.js`, `CampusWorld.js`, `main.js`）
+- **外环空间子分组剔除**：将 `FullMapUrbanRing.js` 拆分为 `northFreightGroup`（集装箱、龙门吊、信号塔、北堆场围墙）、`eastPadGroup`（东停机坪、坡道、航标）、`lakeGroup`（练湖湖床与水面）及 `NE/NW/SE/SW` 四象限建筑，并导出 `pipCullEntries`（8 项包围球）；在 `urbanRing.update(nowMs, cam, nightFactor)` 中结合校内遮挡与视锥裁剪，南门朝南开 PiP 3.2× 实测低至 **`112 DC / 143 FPS`**（`northFreight/eastPad/lake` 全部剔除）；
+- **PiP 18°/7.2° 通道外环与丹阳分块裁剪**：在 `main.js` PiP 双渲染前同步剔除视野外 `urbanRing.pipCullEntries` 与 `danyangCity.chunks`、渲染后立即还原，零损保持镜内建筑与测距 100% 一致的同时降低 PiP 渲染开销；
+- **校园室外 HLOD 阈值精修**：在 `PerformanceOptimizer.js` `WorldPartitionHLOD.update` 收紧室外（`!indoorFlag`）不可见室内结构（`54m`）、远距金属细件（`68m`）与装饰微件（`66m`）剔除半径（进入室内仍保满距），将 **1080p 省丹中南门北向 Draw Calls 从 `428 DC` 降至 `394 DC`（`-34 DC`）**，实机浏览器低至 **`374 DC`**。
+
+### 2. 全城 808 栋「万家灯火」夜景 `emissiveMap` × 5 部件水平挑板 × 瓦楞 ISO 集装箱（`FullMapUrbanRing.js`, `DanyangBuildingArchitect.js`）
+- **零额外 DC「万家灯火」夜景系统**：为外环 `bldgMat`（`makeUrbanTexture('facade_emissive')`）与丹阳 5 套建筑语法（`makeGranularFacadeEmissiveTex`：`jiangnan`/`sunan`/`glasses_commercial`/`cbd_tower`/`industrial`）生成与立面窗洞像素精确对齐的自发光贴图，随 `nightFactor` 在正午 `0.0` → 梦核 `16:40` 柔和暖窗 → `21:30` 夜景 `1.35+` 动态变化；
+- **去方块化外环立面与货运堆场**：`urban_roofs_all` 单 `InstancedMesh` 扩为每栋 5 部件（屋顶女儿墙、电梯机房、1F 商业雨棚及双层 `0.28m` 水平悬挑楼板檐口，视觉复查修复早期竖向块遮窗问题）；北环集装箱新增瓦楞钢肋、双门锁杆、夜间反光安全条与 `SDZ-PORT · ISO 45G1` 喷涂的 `map + bumpMap`，并为双龙门吊横梁加装暖白泛光灯条（`0` 额外 DC）。
+
+### 3. UV 滚动 3 层发泡高压水柱 × 78 辆可引爆丹阳路侧停放轿车（`DanyangStreetDesigner.js`, `DestructibleSceneSystem.js`）
+- **动态流体水柱质感**：`DestructibleSceneSystem.js` 新增无缝垂直循环发泡水丝/雾滴纹理 `makeHydrantGeyserTexture()`，将消火栓水柱升级为 **3 层实例化结构**（高流速发泡主柱 + 反向旋转喷雾外裙 + 地面扩张水花溅射环），每帧 `offset.y -= dt * 3.4` 向上滚动，彻底消除实心白锥观感；
+- **78 辆可爆路侧停放车**：移除 `DanyangStreetDesigner.js` 路侧停放车静态不可注销盒体，改由 `DestructibleSceneSystem` 注册 `78` 台 `danyang_car` 动态可移除 OBB 代理（`145 HP`），枪击/爆炸触发 **`6.5m` 连锁爆炸**、`setParkedCarDestroyed()` 塌陷焦黑残骸冒黑烟并即时清空碰撞阻挡。
+
+### 4. 36 扇可击碎居民楼狙击窗 × 36 盏楼道声控感应灯 × 56 处隐秘物资（`DanyangBuildingArchitect.js`, `DestructibleSceneSystem.js`, `RealisticLootProps.js`, `main.js`）
+- 在 12 栋可步入 3F+天台苏南居民楼开凿 **`36` 扇 `2.40m × 1.56m` 临街窗洞**（1F 客厅 + 2F/3F 楼道平台，配 **`1.10m` 精准架枪窗台**、`22 HP` 可击碎 `apt_glass` 玻璃），并补全 0 DC 室内抹灰内衬消除外墙夜景自发光向楼道透光；
+- 在 12 栋居民楼 1F/2F/3F 楼道顶棚加装 **`36` 盏声控/人体感应吸顶灯（`aptInductionLampInst`，校内 `0 DC`）**，人物进入 `14m` 或周边 `26m` 发生枪声自动亮起暖黄光并在 `10–12s` 后自动回暗；全图隐秘 1:1 物资点扩编至 **`56` 处**；全端/SW 升级 `8.9.0` / `sdzgta-v89-final`。
+
+### 5. V8.9 全链路验收结果
+- **资产、体量与合规门禁**：`python scripts/restore_assets.py --verify-only` 全绿（6 个上游 `v7.5` 扇区 `167.14 MB` / `12,299,412` 三角面 100% 无损 + V8.9 地标 GLB `2.73 MB`）；`npm run check:git-size` 618 文件全 `< 45 MB`；`C:` 剩余 `14.62 GB`；合规扫描 `0` 命中。
+- **无头 CLI QA (`npm run test:sim`)**：**61/61 PASS（`7.70s`）**（Check 59–61 覆盖外环子分组剔除/PiP 视锥条目/瓦楞集装箱/808 栋万家灯火昼夜切换、3 层动态水柱 UV 滚动/78 辆路侧轿车爆炸与代理注销、36 扇居民楼破窗+`1.10m` 窗台架枪+36 盏声控灯及 56 处隐秘物资）。
+- **RTX 4060 实机 1080p 回归 + V8.9 四视角实景图 (`docs/qa_v35_perf_report.json` & `scripts/qa_v89_granular_opt_visual.mjs`)**：
+  - 省丹中南门 1080p 满画质：**`drawCalls = 394`（较 V8.8 `-34 DC`，`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 77.4 FPS`**（`hipfirePan 90.6 FPS` / `walkAcrossTrees 76.6 FPS` / **`pipAdsFiring 68.3 FPS`** / `p50 12.5ms` / `p95 16.9ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
+  - V8.9 四张 1080p 实景图逐张目检通过：`v89_south_gate_culled_dc_and_pip_scope.png`（`143 FPS / 112 DC`，水平挑板零遮窗 + PiP 3.2× `RNG 491.7M`）、`v89_night_lit_windows_and_corrugated_containers.png`（`150 FPS / 312 DC`，21:30 万家灯火与龙门吊泛光）、`v89_foaming_hydrant_jet_and_parked_car_blast.png`（`90 FPS / 340 DC`，3 层发泡水柱+地面溅水环与路侧炸毁焦黑轿车同框）与 `v89_sunan_apt_2f_shattered_window_and_induction_light.png`（`138 FPS / 326 DC`，干净抹灰楼道破窗狙击位）。
+  - 实机持久化浏览器纯键鼠复测 `http://localhost:3000/?room=sdz-main`：验证南门 **`374 DC`** 与 `物资箱 56`、切换 `夜间演训 · 21:30` 空降北环货运堆场（**`90 FPS / 242 DC`**）、确认「万家灯火」夜景与满载小雷达、按住右键开 PiP 3.2× 实镜测距 **`RNG 357.6M`** 并发射点射（弹药 `30 -> 20 / 180`，`final_step_848.png`），全程 **`0` 控制台/页面/网络报错**。

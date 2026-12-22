@@ -313,6 +313,11 @@ export const HIDDEN_LOOT_SPOTS = [
   { id: 'hide_v88_station_overpass', world: [1055.3, 6.66, -1418.0], label: '丹阳站过轨天桥二站台口 · 沪宁急救包', isVault: false, propType: 'ifak_medkit' },
   { id: 'hide_v88_north_freight_crane', world: [-46.0, -0.58, -349.0], label: '北环货运堆场龙门吊下 · 重型金钟战甲', isVault: true, propType: 'gold_armor' },
   { id: 'hide_v88_apt_kaifa_2f', world: [1945.0, 2.74, -176.8], label: '东岸花园9幢2F客厅 · 战术雷箱', isVault: false, propType: 'grenade_case' },
+  // --- V8.9 苏南居民楼2F楼道窗台/天台水箱、老东街酒坊2F与2号龙门吊 4 处新增隐秘 1:1 物资（全图共 56 处！）---
+  { id: 'hide_v89_apt_yunyang_2f_sill', world: [397.8, 2.74, -433.8], label: '云阳路丹凤新村5幢2F · 楼道窗台防弹插板', isVault: false, propType: 'ceramic_plates' },
+  { id: 'hide_v89_apt_zhanqian_roof', world: [670.6, 9.22, -1284.8], label: '站前大道锦绣花园2幢天台 · 水箱暗格金钟重甲', isVault: true, propType: 'gold_armor' },
+  { id: 'hide_v89_old_east_wine_2f', world: [566.5, 3.41, 118.2], label: '老东街曲阿老酒坊2F凭栏 · 穿甲弹药箱', isVault: false, propType: 'ammo_can' },
+  { id: 'hide_v89_freight_crane_east', world: [79.0, -0.58, -405.0], label: '北环运河2号龙门吊轨枕旁 · 战术投掷箱', isVault: false, propType: 'grenade_case' },
 ];
 
 export function resolveSpotWorldPos(spot) {
