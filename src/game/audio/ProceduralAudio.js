@@ -46,6 +46,9 @@ export class ProceduralAudio {
     this.waterStrokeCount = 0;
     this.ricochetCount = 0;
     this.knifeDrawCount = 0;
+    this.ziplineSlideCount = 0;
+    this.trafficHornCount = 0;
+    this._lastTrafficHornAt = 0;
     this._lastScreechAt = 0;
     this._lastFoliageAt = 0;
     this._lastWaterStrokeAt = 0;
@@ -1804,6 +1807,89 @@ export class ProceduralAudio {
     }
   }
 
+  /**
+   * V9.0 跨街战术滑索高频钢缆滑轮风啸音效 (Zero external audio assets!)
+   */
+  playZiplineSlide(distance = 0) {
+    this.ziplineSlideCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const atten = Math.max(0.18, 1 - distance / 55);
+    const t = this.ctx.currentTime;
+    // Steel pulley harmonic whine ramping up
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(640, t);
+    osc.frequency.exponentialRampToValueAtTime(1480, t + 0.34);
+    osc.frequency.exponentialRampToValueAtTime(1120, t + 0.72);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1350, t);
+    bp.Q.value = 3.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.075 * atten, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.76);
+    osc.connect(bp).connect(g);
+    this._route(g, 0.25);
+    osc.start(t);
+    osc.stop(t + 0.78);
+
+    // Metallic clip snap + cable wind rush
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(2200, t);
+      hp.Q.value = 1.4;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.065 * atten, t + 0.05);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.68);
+      src.connect(hp).connect(ng);
+      this._route(ng, 0.22);
+      src.start(t);
+      src.stop(t + 0.72);
+    }
+  }
+
+  /**
+   * V9.0 丹阳市政活态车流双音防撞警示喇叭 (410Hz + 515Hz dual-tone sedan horn)
+   */
+  playTrafficHorn(distance = 8) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastTrafficHornAt < 900) return;
+    this._lastTrafficHornAt = now;
+    this.trafficHornCount++;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (distance > 95) return;
+    const atten = Math.max(0.10, 1 - distance / 95);
+    const t = this.ctx.currentTime;
+    const pulses = [
+      { off: 0.0, dur: 0.16 },
+      { off: 0.22, dur: 0.24 },
+    ];
+    for (const p of pulses) {
+      for (const freq of [410, 515]) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, t + p.off);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1680, t + p.off);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + p.off);
+        g.gain.exponentialRampToValueAtTime(0.048 * atten, t + p.off + 0.015);
+        g.gain.setValueAtTime(0.045 * atten, t + p.off + p.dur - 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + p.off + p.dur);
+        osc.connect(lp).connect(g);
+        this._route(g, 0.28);
+        osc.start(t + p.off);
+        osc.stop(t + p.off + p.dur + 0.02);
+      }
+    }
+  }
+
   getAcousticDiagnostics() {
     return {
       zone: this.acousticZone,
@@ -1834,6 +1920,8 @@ export class ProceduralAudio {
       waterStrokeCount: this.waterStrokeCount,
       ricochetCount: this.ricochetCount,
       knifeDrawCount: this.knifeDrawCount,
+      ziplineSlideCount: this.ziplineSlideCount,
+      trafficHornCount: this.trafficHornCount,
       voiceCount: this.voiceClipsById.size,
       voiceBuffersDecoded: this.voiceBuffers.size,
       voicePlayCount: this.voicePlayCount,

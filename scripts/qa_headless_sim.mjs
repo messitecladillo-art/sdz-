@@ -16,6 +16,7 @@ import {
 } from '../src/engine/CampusCoords.js';
 import { UnderwaterDragonShrine } from '../src/game/world/UnderwaterDragonShrine.js';
 import { DestructibleSceneSystem } from '../src/game/world/DestructibleSceneSystem.js';
+import { TacticalZiplineSystem } from '../src/game/world/TacticalZiplineSystem.js';
 import { buildRealisticLootProp, HIDDEN_LOOT_SPOTS } from '../src/game/world/RealisticLootProps.js';
 import { CampusCollider, openTacticalPortals } from '../src/engine/physics/CampusCollider.js';
 import { buildFullMapUrbanRing } from '../src/engine/world/FullMapUrbanRing.js';
@@ -54,6 +55,12 @@ async function run() {
   const report = { version: '2.0.0', passed: 0, checks: [] };
   const check = (name, fn) => {
     fn();
+    report.passed++;
+    report.checks.push({ name, ok: true });
+    console.log(`  [PASS] ${name}`);
+  };
+  const checkAsync = async (name, fn) => {
+    await fn();
     report.passed++;
     report.checks.push({ name, ok: true });
     console.log(`  [PASS] ${name}`);
@@ -1001,7 +1008,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '8.9.0', `Expected server version 8.9.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '9.0.0', `Expected server version 9.0.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1420,7 +1427,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '8.9.0', `Server /api/health must report version 8.9.0 (got ${health52.version})`);
+      assert.equal(health52.version, '9.0.0', `Server /api/health must report version 9.0.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1865,7 +1872,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '8.9.0', `/api/rooms must report version 8.9.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '9.0.0', `/api/rooms must report version 9.0.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1890,7 +1897,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V8.9'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V9.0'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2091,7 +2098,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V8.9'), 'index.html must declare SDZGTA V8.9');
+      assert.ok(html57.includes('SDZGTA V9.0'), 'index.html must declare SDZGTA V9.0');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2223,7 +2230,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '8.9.0'"), 'main.js must report version 8.9.0');
+      assert.ok(mainSrc58.includes("version: '9.0.0'"), 'main.js must report version 9.0.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -3385,8 +3392,192 @@ async function run() {
     assert.ok(trig >= 1 && arch.aptLampLitState[0] === 1, 'Nearby gunshot sound must snap stairwell induction lights ON');
   });
 
+  // 48. Check 62: V9.0 Rain-Lens Refraction Shader + Adaptive City Micro-Furniture & High-Altitude LOD Culling!
+  check('V9.0 rain-lens refraction shader + adaptive microFurnitureGroup, shop/apt altitude & mobile/low-postQuality city LOD culling', () => {
+    const perfSrc = fs.readFileSync(path.join(ROOT, 'src/engine/render/PerformanceOptimizer.js'), 'utf8');
+    assert.ok(perfSrc.includes('uRainLens') && perfSrc.includes('evalRainLens'), 'PerformanceOptimizer must implement uRainLens & evalRainLens refraction shader');
+    assert.ok(perfSrc.includes('uAdsPip < 0.5') && perfSrc.includes('uPostQuality > 0.35'), 'Rain lens shader must skip PiP optics & mobile/low-postQuality frames');
+
+    const camCity = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 4500);
+    // Street level in Xinmin Mid Rd: microFurnitureGroup & shop/apt visible
+    camCity.position.set(680, 5.5, -55);
+    camCity.updateMatrixWorld(true);
+    danyangCity.update(camCity, 2.0, 0.016, 0.25, camCity.position, 0.85);
+    assert.ok(danyangCity.streetscape?.microFurnitureGroup, 'DanyangStreetDesigner must expose microFurnitureGroup');
+    assert.equal(danyangCity.streetscape.microFurnitureGroup.visible, true, 'microFurnitureGroup must be visible on Danyang street at alt 5.5m');
+    assert.equal(danyangCity.architect.shopGroup.visible, true, 'shopGroup must be visible on Danyang street');
+    const lod0High = danyangCity.getActiveLod0ChunkCount();
+
+    // Adaptive mobile/low postQuality tightens LOD0 city range cleanly
+    danyangCity.update(camCity, 2.5, 0.016, 0.25, camCity.position, 0.50);
+    const lod0Low = danyangCity.getActiveLod0ChunkCount();
+    assert.ok(lod0Low <= lod0High && lod0High >= 2, `Low postQuality LOD0 chunks (${lod0Low}) must tighten vs high (${lod0High})`);
+
+    // Airborne alt 120m hides microFurnitureGroup; alt 400m also hides shopGroup & aptGroup
+    camCity.position.set(680, 120, -55);
+    camCity.updateMatrixWorld(true);
+    danyangCity.update(camCity, 3.0, 0.016, 0.25, camCity.position, 0.85);
+    assert.equal(danyangCity.streetscape.microFurnitureGroup.visible, false, 'microFurnitureGroup must be culled above alt 95m');
+    camCity.position.set(680, 400, -55);
+    camCity.updateMatrixWorld(true);
+    danyangCity.update(camCity, 3.5, 0.016, 0.25, camCity.position, 0.85);
+    assert.equal(danyangCity.architect.shopGroup.visible, false, 'shopGroup must be culled above alt 360m');
+    assert.equal(danyangCity.architect.aptGroup.visible, false, 'aptGroup must be culled above alt 360m');
+
+    // Inside campus ground level hides microFurnitureGroup (0 DC penalty!)
+    camCity.position.set(-29, 1.8, 180);
+    camCity.updateMatrixWorld(true);
+    danyangCity.update(camCity, 4.0, 0.016, 0.25, camCity.position, 0.85);
+    assert.equal(danyangCity.streetscape.microFurnitureGroup.visible, false, 'microFurnitureGroup must be culled inside campus');
+  });
+
+  // 49. Check 63: V9.0 12 Bidirectional Cross-Street & Rooftop Tactical Ziplines + 2-DC Split + Slide Audio!
+  check('V9.0 12 bidirectional cross-street & rooftop tactical ziplines (2 merged DC, city culled inside campus) & zipline slide audio', () => {
+    const zipScene = new THREE.Scene();
+    const zipSys = new TacticalZiplineSystem(zipScene, danyangCity.root);
+    const zStats = zipSys.getStats();
+    assert.equal(zStats.totalZiplines, 12, `Expected 12 tactical ziplines (got ${zStats.totalZiplines})`);
+    assert.equal(zStats.campusRingCount, 4, `Expected 4 campus/outer-ring ziplines (got ${zStats.campusRingCount})`);
+    assert.equal(zStats.danyangCityCount, 8, `Expected 8 Danyang City ziplines (got ${zStats.danyangCityCount})`);
+    assert.ok(zipSys.campusRingMesh && zipSys.danyangCityMesh, 'Zipline system must merge into 2 meshes (campus+ring & Danyang City)');
+    assert.equal(zipSys.danyangCityMesh.parent, danyangCity.root, 'Danyang City ziplines must attach under danyangCity.root for 0 campus DC');
+
+    const cityZip = zipSys.ziplines.find((z) => z.id === 'zip_city_xinmin_1');
+    assert.ok(cityZip && cityZip.length > 40, 'zip_city_xinmin_1 must span > 40m across Xinmin Mid Rd');
+    const ancA = zipSys.findNearestAnchor(cityZip.a, 3.6);
+    const ancB = zipSys.findNearestAnchor(cityZip.b, 3.6);
+    assert.ok(ancA && ancA.fromEnd === 'a' && ancB && ancB.fromEnd === 'b', 'Zipline anchors must be bidirectional (A->B and B->A)');
+
+    const ride = zipSys.createRideState(ancA);
+    let pose = null;
+    for (let s = 0; s < 30; s++) {
+      pose = zipSys.sampleRidePose(ride, 0.20, 14.5);
+      if (pose.finished) break;
+    }
+    assert.ok(pose && pose.finished && pose.t >= 0.992, 'Zipline ride must smoothly complete full span to destination anchor');
+
+    const zipAudio = new ProceduralAudio();
+    zipAudio.playZiplineSlide(0);
+    assert.equal(zipAudio.getAcousticDiagnostics().ziplineSlideCount, 1, 'playZiplineSlide must increment acoustic diagnostic counter');
+  });
+
+  // 50. Check 64: V9.0 Reactive Danyang Live Traffic AI (Swerve + Horn + Emergency Brake) + Auto-Plate + Quick Rally HUD!
+  check('V9.0 reactive Danyang live traffic swerve/horn/brake AI around street wrecks & geysers + smart auto-plate & Quick Rally F2 HUD', () => {
+    const lt = danyangCity.liveTraffic;
+    assert.ok(lt && lt.lightInst && lt.lightInst.instanceColor, 'LiveTraffic must allocate per-instance brake/hazard lightInst colors');
+    const c0 = lt.vehicles[0];
+    c0.swerveOffset = 0;
+    c0.hornCd = 0;
+    c0.hazardBraking = false;
+    c0.hazardSwerving = false;
+    const beforeEvades = lt.getStats().hazardEvades || 0;
+    const beforeStops = lt.getStats().hazardStops || 0;
+    const isEW = c0.route.axis === 'ew';
+    // Offset laterally by 2.2m so the car triggers smooth lateral swerve + horn alert!
+    const aheadX = c0.x + (isEW ? c0.dir * 14.0 : 2.2);
+    const aheadZ = c0.z + (isEW ? 2.2 : c0.dir * 14.0);
+    const hazards = [{ x: aheadX, z: aheadZ, radius: 4.5, kind: 'wreck' }];
+    let hornCount = 0;
+    for (let i = 0; i < 18; i++) {
+      lt.update(0.10, 10 + i * 0.1, null, 0.0, hazards, () => { hornCount++; });
+    }
+    const afterStats = lt.getStats();
+    assert.ok(hornCount >= 1, `Live traffic encountering wreck ahead must sound horn (got ${hornCount})`);
+    assert.ok(
+      (afterStats.hazardEvades || 0) > beforeEvades || (afterStats.hazardStops || 0) > beforeStops || Math.abs(c0.swerveOffset) > 0.35 || c0.hazardBraking,
+      `Live traffic must swerve or brake around wreck (swerve=${c0.swerveOffset.toFixed(2)}, braking=${c0.hazardBraking})`
+    );
+
+    const hornAudio = new ProceduralAudio();
+    hornAudio.playTrafficHorn(12);
+    assert.equal(hornAudio.getAcousticDiagnostics().trafficHornCount, 1, 'playTrafficHorn must increment acoustic diagnostic counter');
+
+    const html90 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const subRowStart = html90.indexOf('class="tape-tab-row-sub"');
+    const rallyIdx = html90.indexOf('id="btnQuickRally"');
+    assert.ok(subRowStart > 0 && rallyIdx > subRowStart, '#btnQuickRally must live inside .tape-tab-row-sub so mobile 844x390 .tape-tab-row stays zero-overlap');
+    const mainSrc90 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(
+      mainSrc90.includes('triggerQuickRally') && mainSrc90.includes('autoPlatesUsed') && mainSrc90.includes('startZiplineRide'),
+      'main.js must wire triggerQuickRally, autoPlatesUsed & startZiplineRide'
+    );
+  });
+
+  // 51. Check 65: V9.0 Multiplayer Spatial AOI Event Filtering (450m/380m) + Shared World prop_break Sync + Velocity Dead-Reckoning & ±π Yaw!
+  await checkAsync('V9.0 multiplayer spatial AOI event filtering, shared prop_break + welcome.brokenProps sync, dead-reckoning & ±π yaw + bit 2048', async () => {
+    const srv90 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
+    const { port: p90 } = await srv90.listen();
+    const openWs = (name) => new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${p90}/ws?room=v90-aoi&name=${encodeURIComponent(name)}`);
+      const inbox = [];
+      ws.on('message', (d) => { try { inbox.push(JSON.parse(d.toString())); } catch {} });
+      ws.once('open', () => resolve({ ws, inbox }));
+      ws.once('error', reject);
+    });
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let cA, cB, cC, cD;
+    try {
+      [cA, cB, cC] = await Promise.all([openWs('AlphaA'), openWs('NearB'), openWs('FarC')]);
+      await sleep(70);
+      // Place A at (0,0), B nearby at (120,0), C across Danyang City at (1500,-1200) -> >1900m away!
+      cA.ws.send(JSON.stringify({ t: 's', p: [0, 0.2, 0, 0, 0, 4], f: 4 | 2048, w: 'qbz191' }));
+      cB.ws.send(JSON.stringify({ t: 's', p: [120, 0.2, 0, 0, 0, 0], f: 4, w: 'qbz191' }));
+      cC.ws.send(JSON.stringify({ t: 's', p: [1500, 0.2, -1200, 0, 0, 0], f: 4, w: 'qbz191' }));
+      await sleep(90);
+
+      cA.ws.send(JSON.stringify({ type: 'fire', weaponId: 'qbz191', origin: { x: 0, y: 1.6, z: 0 }, dir: { x: 0, y: 0, z: -1 } }));
+      cA.ws.send(JSON.stringify({ type: 'voice', clipId: 'taunt_01', label: '呼叫支援' }));
+      cA.ws.send(JSON.stringify({ type: 'prop_break', propId: 'danyang_car_1' }));
+      await sleep(90);
+
+      assert.ok(cB.inbox.some((m) => m.type === 'peer_fire'), 'Nearby peer B (120m) must receive peer_fire inside 450m AOI');
+      assert.ok(cB.inbox.some((m) => m.type === 'peer_voice'), 'Nearby peer B (120m) must receive peer_voice inside 380m AOI');
+      assert.ok(!cC.inbox.some((m) => m.type === 'peer_fire'), 'Far peer C (>1900m) must NOT receive peer_fire outside 450m AOI');
+      assert.ok(!cC.inbox.some((m) => m.type === 'peer_voice'), 'Far peer C (>1900m) must NOT receive peer_voice outside 380m AOI');
+      assert.ok(cB.inbox.some((m) => m.type === 'prop_break' && m.propId === 'danyang_car_1'), 'Peers must receive shared world prop_break sync');
+
+      const statsRes = await fetch(`http://127.0.0.1:${p90}/api/netstats`).then((r) => r.json());
+      assert.equal(statsRes.version, '9.0.0', '/api/netstats must report version 9.0.0');
+      assert.ok((statsRes.telemetry?.aoiCulledEvents || 0) >= 2, `Expected >=2 AOI-culled events (got ${statsRes.telemetry?.aoiCulledEvents})`);
+
+      // Late-joiner D receives brokenProps snapshot in welcome!
+      cD = await openWs('LateD');
+      await sleep(70);
+      const welD = cD.inbox.find((m) => m.type === 'welcome');
+      assert.ok(welD && Array.isArray(welD.brokenProps) && welD.brokenProps.includes('danyang_car_1'), 'Late-joiner welcome must include brokenProps snapshot');
+
+      // DestructibleSceneSystem local vs remote sync loop guard
+      const destSync = new DestructibleSceneSystem(new THREE.Scene(), collider, null, mockVfx);
+      destSync.registerDanyangStreetProps(danyangCity);
+      const sentIds = [];
+      destSync.onPropBroken = (id) => sentIds.push(id);
+      assert.equal(destSync.destroyPropById('danyang_car_1'), true, 'destroyPropById must destroy intact prop from remote sync');
+      assert.equal(sentIds.length, 0, 'Remote prop_break sync must NOT re-emit onPropBroken (zero echo loop!)');
+      destSync.applyDamage(destSync.danyangCars[1], 200, null, null, 'local');
+      assert.ok(sentIds.includes('danyang_car_2'), 'Local prop destruction must invoke onPropBroken with propId');
+
+      // MultiplayerClient velocity dead-reckoning, shortest-arc ±π yaw interpolation & bit 2048 ziplining flag
+      const mp = new MultiplayerClient(new THREE.Scene(), {});
+      mp._applyCompactPeer({ t: 'ps', id: 'p_dr', p: [10, 0, 0, 3.05, 0, 6], f: 4 | 2048, tm: 'bravo', w: 'qbz191' });
+      const peerDr = mp.peers.get('p_dr');
+      assert.equal(peerDr.state.ziplining, true, 'Flag bit 2048 must decode peer.state.ziplining === true');
+      peerDr.lastRecvAt -= 100; // simulate 100ms elapsed between 20Hz packets
+      mp._applyCompactPeer({ t: 'ps', id: 'p_dr', p: [11.2, 0, 0, -3.05, 0, 6], f: 4 | 2048, tm: 'bravo', w: 'qbz191' });
+      assert.ok(peerDr.vel.x > 3.0, `Dead-reckoning velocity must estimate positive X velocity (got ${peerDr.vel.x.toFixed(2)})`);
+      mp.update(0.05, null, null, new THREE.Vector3(0, 0, 0));
+      // Shortest-arc from +3.05 to -3.05 crosses ±π (~3.14 rad), NEVER backwards through 0!
+      assert.ok(Math.abs(peerDr.renderYaw) > 2.95, `Shortest-arc yaw across ±π must stay near ±π (got ${peerDr.renderYaw.toFixed(3)})`);
+    } finally {
+      cA?.ws.close();
+      cB?.ws.close();
+      cC?.ws.close();
+      cD?.ws.close();
+      await srv90.close();
+    }
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V8.9 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V9.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }

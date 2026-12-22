@@ -92,6 +92,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     backpressureDrops: 0,
     bytesBroadcast: 0,
     packetsBroadcast: 0,
+    aoiCulledEvents: 0,
   };
 
   function getRoom(roomId) {
@@ -102,6 +103,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         seq: 0,
         tickCount: 0,
         openedLoot: new Set(),
+        brokenProps: new Set(),
         vehicleDrivers: new Map(),
       });
     }
@@ -126,6 +128,32 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     for (const [cid, entry] of room.members) {
       if (cid === excludeId || entry.ws.readyState !== 1) continue;
       entry.ws.send(raw);
+    }
+  }
+
+  // V9.0 Spatial Event AOI Broadcast (eliminates cross-city 1-4km combat/voice spam in 23.07 km² Danyang!)
+  function broadcastAOI(roomId, ox, oz, radiusSq, payload, excludeId = null) {
+    const room = rooms.get(roomId);
+    if (!room) return;
+    const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const hasOrigin = Number.isFinite(ox) && Number.isFinite(oz);
+    for (const [cid, entry] of room.members) {
+      if (cid === excludeId || entry.ws.readyState !== 1) continue;
+      if ((entry.ws.bufferedAmount || 0) > WS_BACKPRESSURE_LIMIT) {
+        netTelemetry.backpressureDrops++;
+        continue;
+      }
+      if (hasOrigin) {
+        const dx = (entry.state.x || 0) - ox;
+        const dz = (entry.state.z || 0) - oz;
+        if (dx * dx + dz * dz > radiusSq) {
+          netTelemetry.aoiCulledEvents++;
+          continue;
+        }
+      }
+      entry.ws.send(raw);
+      netTelemetry.bytesBroadcast += raw.length;
+      netTelemetry.packetsBroadcast++;
     }
   }
 
@@ -255,7 +283,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '8.9.0',
+        version: '9.0.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -277,7 +305,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       });
       res.end(JSON.stringify({
         ok: true,
-        version: '8.9.0',
+        version: '9.0.0',
         players: totalPlayers,
         rooms: roomSummary,
         telemetry: netTelemetry,
@@ -302,7 +330,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify({ ok: true, version: '8.9.0', rooms: list }));
+      res.end(JSON.stringify({ ok: true, version: '9.0.0', rooms: list }));
       return;
     }
 
@@ -402,6 +430,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       team,
       peers,
       openedLoot: Array.from(room.openedLoot),
+      brokenProps: Array.from(room.brokenProps),
       serverTime: Date.now(),
     }));
     broadcast(roomId, { type: 'peer_join', peer: entry.state }, clientId);
@@ -480,7 +509,9 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         ws.send(JSON.stringify({ type: 'team_assigned', team: nextTeam }));
         broadcast(roomId, { type: 'peer_state', peer: entry.state }, clientId);
       } else if (msg.type === 'fire') {
-        broadcast(roomId, {
+        const fx = Number.isFinite(msg.origin?.x) ? msg.origin.x : entry.state.x;
+        const fz = Number.isFinite(msg.origin?.z) ? msg.origin.z : entry.state.z;
+        broadcastAOI(roomId, fx, fz, 450 * 450, {
           type: 'peer_fire',
           id: clientId,
           team: entry.state.team,
@@ -489,7 +520,9 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           dir: msg.dir,
         }, clientId);
       } else if (msg.type === 'grenade') {
-        broadcast(roomId, {
+        const gx = Number.isFinite(msg.origin?.x) ? msg.origin.x : entry.state.x;
+        const gz = Number.isFinite(msg.origin?.z) ? msg.origin.z : entry.state.z;
+        broadcastAOI(roomId, gx, gz, 520 * 520, {
           type: 'peer_grenade',
           id: clientId,
           name: entry.state.name,
@@ -502,7 +535,9 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           thrownBack: !!msg.thrownBack,
         }, clientId);
       } else if (msg.type === 'grenade_claim') {
-        broadcast(roomId, {
+        const cx = Number.isFinite(msg.pos?.x) ? msg.pos.x : entry.state.x;
+        const cz = Number.isFinite(msg.pos?.z) ? msg.pos.z : entry.state.z;
+        broadcastAOI(roomId, cx, cz, 520 * 520, {
           type: 'peer_grenade_claim',
           id: clientId,
           name: entry.state.name,
@@ -547,6 +582,12 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           room.openedLoot.add(boxId);
           broadcast(roomId, { type: 'loot_open', boxId, by: entry.state.name }, clientId);
         }
+      } else if (msg.type === 'prop_break') {
+        const propId = String(msg.propId ?? '').slice(0, 64);
+        if (propId && room.brokenProps.size < 256 && !room.brokenProps.has(propId)) {
+          room.brokenProps.add(propId);
+          broadcast(roomId, { type: 'prop_break', propId, by: entry.state.name }, clientId);
+        }
       } else if (msg.type === 'ping') {
         broadcast(roomId, {
           type: 'tactical_ping',
@@ -556,7 +597,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           label: String(msg.label || '战术标记').slice(0, 32),
         });
       } else if (msg.type === 'voice') {
-        broadcast(roomId, {
+        broadcastAOI(roomId, entry.state.x, entry.state.z, 380 * 380, {
           type: 'peer_voice',
           id: clientId,
           name: entry.state.name,
@@ -616,7 +657,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index.mjs')) {
   const app = createSdzgtaServer();
   app.listen().then(({ port }) => {
-    console.log(`[SDZGTA V8.9] High-Concurrency Granular Danyang City 23km² Server running at http://localhost:${port}`);
-    console.log(`[SDZGTA V8.9] Public / LAN join URL: http://<服务器域名或IP>:3000/?room=sdz-main`);
+    console.log(`[SDZGTA V9.0] High-Concurrency Granular Danyang City 23km² Server running at http://localhost:${port}`);
+    console.log(`[SDZGTA V9.0] Public / LAN join URL: http://<服务器域名或IP>:3000/?room=sdz-main`);
   });
 }

@@ -690,7 +690,7 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
     getNightFactor: () => currentNightFactor,
     getActiveChunkCount: () => activeChunkCount,
     getActiveLod0ChunkCount: () => activeLod0ChunkCount,
-    update(cam, timeSec = 0, dt = 0.016, nightFactor = 0.28, playerPos = null) {
+    update(cam, timeSec = 0, dt = 0.016, nightFactor = 0.28, playerPos = null, postQuality = 0.85, streetHazards = null, onTrafficHorn = null) {
       if (!cam) return;
       if (Math.abs(nightFactor - currentNightFactor) > 0.005) {
         setNightFactor(nightFactor);
@@ -722,19 +722,21 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
       parkDetailsGroup.visible = !insideCampus;
       streetscape.root.visible = !insideCampus;
       streetscape.furnitureGroup.visible = !insideCampus;
-      architect.shopGroup.visible = !insideCampus;
-      if (architect.aptGroup) architect.aptGroup.visible = !insideCampus;
+      if (streetscape.microFurnitureGroup) streetscape.microFurnitureGroup.visible = !insideCampus && alt < 95;
+      architect.shopGroup.visible = !insideCampus && alt < 360;
+      if (architect.aptGroup) architect.aptGroup.visible = !insideCampus && alt < 360;
       liveTraffic.root.visible = !insideCampus && alt < 1350;
       if (!insideCampus) {
         streetscape.updateSignals?.(timeSec);
         architect.updateApartments?.(dt, playerPos);
         if (liveTraffic.root.visible) {
-          liveTraffic.update(dt, timeSec, playerPos, currentNightFactor);
+          liveTraffic.update(dt, timeSec, playerPos, currentNightFactor, streetHazards, onTrafficHorn);
         }
       }
 
-      const maxRange = alt > 45 ? 3400 : insideCampus ? 820 : 1650;
-      const lod0Range = insideCampus ? 0 : 520;
+      const lowLod = postQuality < 0.45;
+      const maxRange = alt > 45 ? 3400 : insideCampus ? 820 : (lowLod ? 1150 : 1650);
+      const lod0Range = insideCampus ? 0 : (lowLod ? 330 : 520);
       let visCnt = 0;
       let lod0Cnt = 0;
       for (let i = 0; i < architect.chunks.length; i++) {

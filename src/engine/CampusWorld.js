@@ -13,6 +13,7 @@ import { buildFullMapUrbanRing } from './world/FullMapUrbanRing.js';
 import { buildDanyangCityStreamer } from './world/DanyangCityStreamer.js';
 import { UnderwaterDragonShrine } from '../game/world/UnderwaterDragonShrine.js';
 import { DestructibleSceneSystem } from '../game/world/DestructibleSceneSystem.js';
+import { TacticalZiplineSystem } from '../game/world/TacticalZiplineSystem.js';
 
 const INTERIOR_MAT_CACHE = new Map();
 const _worldCamDir = new THREE.Vector3();
@@ -502,6 +503,8 @@ export class CampusWorld {
     this.pond = null;
     this.dragonShrine = null;
     this.destructibles = null;
+    this.ziplines = null;
+    this.onTrafficHorn = null;
     this.interiorsLoaded = false;
     this.interiorsReady = null;
     this.v75Manifest = null;
@@ -774,10 +777,13 @@ export class CampusWorld {
     this.destructibles.registerDanyangStreetProps?.(this.danyangCity);
     this.destructibles.registerDanyangApartments?.(this.danyangCity);
 
+    // V9.0 12 Bidirectional Cross-Street & Rooftop Tactical Ziplines (2 merged DC total, city lines culled inside campus!)
+    this.ziplines = new TacticalZiplineSystem(this.scene, this.danyangCity?.root);
+
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V8.9 · 省丹中×丹阳万家灯火夜景、可爆路侧轿车、声控楼道感应灯与 PiP 合批优化就绪！');
+    onProgress(100, 'SDZGTA V9.0 · 省丹中×丹阳全城 12条跨街滑索、反应式车流避障、雨滴镜头折射与多人AOI同步就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {
@@ -837,7 +843,36 @@ export class CampusWorld {
       if (this.urbanRing.root.visible) this.urbanRing.update(nowMs, cam, nightFactor);
     }
     if (this.danyangCity) {
-      this.danyangCity.update(cam, nowMs * 0.001, dt, nightFactor, playerPos);
+      if (!this._streetHazards) this._streetHazards = [];
+      let hCount = 0;
+      const pushHaz = (x, z, radius, kind) => {
+        if (hCount < this._streetHazards.length) {
+          const it = this._streetHazards[hCount];
+          it.x = x; it.z = z; it.radius = radius; it.kind = kind;
+        } else {
+          this._streetHazards.push({ x, z, radius, kind });
+        }
+        hCount++;
+      };
+      const wrecks = this.destructibles?.burningWrecks;
+      if (wrecks?.length) {
+        for (let i = 0; i < wrecks.length; i++) pushHaz(wrecks[i].x, wrecks[i].z, 4.5, 'wreck');
+      }
+      const geysers = this.destructibles?.activeGeysers;
+      if (geysers?.length) {
+        for (let i = 0; i < geysers.length; i++) pushHaz(geysers[i].x, geysers[i].z, 3.8, 'geyser');
+      }
+      this._streetHazards.length = hCount;
+      this.danyangCity.update(
+        cam,
+        nowMs * 0.001,
+        dt,
+        nightFactor,
+        playerPos,
+        governor?.postQuality ?? 0.85,
+        hCount > 0 ? this._streetHazards : null,
+        this.onTrafficHorn || null
+      );
     }
     if (this._nightHeroMats?.length) {
       const targetGlow = 0.04 + nightFactor * 2.15;

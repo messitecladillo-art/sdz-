@@ -1163,7 +1163,10 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     furnitureGroup.add(cabInst);
   }
 
-  // 9. V8.6 Sidewalk Wooden Benches + Granite Tree-Pit Curbs (1 compound InstancedMesh!)
+  // 9. V8.6+V9.0 Sidewalk Micro-Furniture Group (benches/bollards/e-bikes/bins/storm drains auto-culled above alt 95m!)
+  const microFurnitureGroup = new THREE.Group();
+  microFurnitureGroup.name = 'danyang_micro_furniture';
+  furnitureGroup.add(microFurnitureGroup);
   if (benchSpots.length) {
     const seat = new THREE.BoxGeometry(1.85, 0.08, 0.48).toNonIndexed();
     seat.translate(0, 0.44, 0);
@@ -1191,7 +1194,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     });
     benchInst.instanceMatrix.needsUpdate = true;
     benchInst.computeBoundingSphere();
-    furnitureGroup.add(benchInst);
+    microFurnitureGroup.add(benchInst);
   }
 
   // 10. V8.6 Granite Anti-Ramming Sphere Bollards at Crosswalks & Landmark Plazas (1 InstancedMesh!)
@@ -1220,7 +1223,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     });
     bollardInst.instanceMatrix.needsUpdate = true;
     bollardInst.computeBoundingSphere();
-    furnitureGroup.add(bollardInst);
+    microFurnitureGroup.add(bollardInst);
   }
 
   // 11. V8.6 Danyang Shared E-Bike Sidewalk Bays (3 neatly parked cyan/yellow e-bikes per bay = 1 InstancedMesh!) & Dual Sorting Trash Cans!
@@ -1255,7 +1258,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     ebikeInst.instanceMatrix.needsUpdate = true;
     if (ebikeInst.instanceColor) ebikeInst.instanceColor.needsUpdate = true;
     ebikeInst.computeBoundingSphere();
-    furnitureGroup.add(ebikeInst);
+    microFurnitureGroup.add(ebikeInst);
   }
   if (binSpots.length) {
     const binGeo = new THREE.BoxGeometry(0.92, 0.96, 0.44);
@@ -1274,7 +1277,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     });
     binInst.instanceMatrix.needsUpdate = true;
     binInst.computeBoundingSphere();
-    furnitureGroup.add(binInst);
+    microFurnitureGroup.add(binInst);
   }
 
   // 12. V8.7+V8.8 Red Municipal Pillar Fire Hydrants (地上消火栓 — shearable into pressurized water geyser!) & Storm Drains
@@ -1336,7 +1339,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     });
     drainInst.instanceMatrix.needsUpdate = true;
     drainInst.computeBoundingSphere();
-    furnitureGroup.add(drainInst);
+    microFurnitureGroup.add(drainInst);
   }
 
   // Helper exported to DanyangBuildingArchitect so buildings align cleanly with zero road overlap!
@@ -1363,6 +1366,7 @@ export function buildDanyangStreetscape(sharedAsphaltTex, wetnessUniform = { val
     root,
     surfaceGroup,
     furnitureGroup,
+    microFurnitureGroup,
     roads: ROADS,
     intersections,
     busShelters: BUS_SHELTERS,

@@ -774,3 +774,34 @@
   - 省丹中南门 1080p 满画质：**`drawCalls = 394`（较 V8.8 `-34 DC`，`<= 460`）**、`postQuality = 0.85`、`fboResizes = 0`、`errors = []`、**`overall180 = 77.4 FPS`**（`hipfirePan 90.6 FPS` / `walkAcrossTrees 76.6 FPS` / **`pipAdsFiring 68.3 FPS`** / `p50 12.5ms` / `p95 16.9ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`。
   - V8.9 四张 1080p 实景图逐张目检通过：`v89_south_gate_culled_dc_and_pip_scope.png`（`143 FPS / 112 DC`，水平挑板零遮窗 + PiP 3.2× `RNG 491.7M`）、`v89_night_lit_windows_and_corrugated_containers.png`（`150 FPS / 312 DC`，21:30 万家灯火与龙门吊泛光）、`v89_foaming_hydrant_jet_and_parked_car_blast.png`（`90 FPS / 340 DC`，3 层发泡水柱+地面溅水环与路侧炸毁焦黑轿车同框）与 `v89_sunan_apt_2f_shattered_window_and_induction_light.png`（`138 FPS / 326 DC`，干净抹灰楼道破窗狙击位）。
   - 实机持久化浏览器纯键鼠复测 `http://localhost:3000/?room=sdz-main`：验证南门 **`374 DC`** 与 `物资箱 56`、切换 `夜间演训 · 21:30` 空降北环货运堆场（**`90 FPS / 242 DC`**）、确认「万家灯火」夜景与满载小雷达、按住右键开 PiP 3.2× 实镜测距 **`RNG 357.6M`** 并发射点射（弹药 `30 -> 20 / 180`，`final_step_848.png`），全程 **`0` 控制台/页面/网络报错**。
+
+---
+
+## V9.0 五维全面跃升：边缘雨滴镜头折射 × 高空微家具/低档自适应 LOD × 12 条跨街战术滑索 × 反应式车流避障 AI × 一键战术集结 F2 × 128 人全城 AOI 联机优化（65/65 QA / 南门 380 DC 118.4 FPS / 128p 109.1 FPS）
+
+### 1. 提升画质：边缘权重物理雨滴镜头折射、湿雾散射与动态刹车/双闪警示灯（`PerformanceOptimizer.js`, `DanyangLiveTraffic.js`, `main.js`）
+- **零额外 Pass/DC 雨滴镜头折射 (`uRainLens` / `evalRainLens`)**：在 `createDeltaPostPipeline` 后处理片元着色器内实现双层凸面水珠折射与重力挂流尾迹，采用 `edgeMask = smoothstep(0.032, 0.22, dist2)` 边缘聚焦掩膜——让自然水珠分布于镜头四周并折射背景树冠与建筑，**屏幕中心准星区保持 100% 锐利零遮挡**（室内与 PiP 镜内/低画质档位自动关闭），叠加 `depth > 90m` 远距湿雾大气散射；
+- **活态车流逐车动态灯光**：为 `DanyangLiveTraffic.js` `lightInst` 启用每实例 `instanceColor`，正常行驶白/暖黄，红灯驻停或急刹切换猩红刹车尾灯，绕障变道同步以 `11.5 rad/s` 高频闪烁琥珀色双闪警示灯。
+
+### 2. 提升帧率：街道微家具高空剔除、商铺/单元楼高空裁剪与自适应低档城块 LOD（`DanyangStreetDesigner.js`, `DanyangCityStreamer.js`, `CampusWorld.js`）
+- 将人行道长椅、防撞柱、共享电单车、分类垃圾桶与排水箅归入 `microFurnitureGroup`（校内及 `alt >= 95m` 飞行态整组隐藏），`alt >= 360m` 高空进一步剔除 `shopGroup` 与 `aptGroup`；
+- 在 `DanyangCityStreamer.update()` 中根据 `governor.postQuality` 动态自适应收紧移动端/低档城市流式视距（`lod0Range 520m → 330m`、`maxRange 1650m → 1150m`），实现桌面 1080p 与手机端兼得高帧稳态。
+
+### 3. 优化游戏体验：12 条高空双向跨街战术滑索 × 反应式丹阳车流避障 AI（`TacticalZiplineSystem.js`, `DanyangLiveTraffic.js`, `ProceduralAudio.js`, `CampusWorld.js`, `main.js`）
+- **12 条跨街/屋顶双向战术滑索**：覆盖校园（成达 4F ⇄ 来秀北广场、体育馆 2F ⇄ 田径场）、1.4km 外环（北环龙门吊 ⇄ 货运场、东环停机坪 ⇄ 东环主道）与丹阳全城 8 条标志性天台/2F 露台跨街索道；合批为 2 个顶点色网格（丹阳 8 条挂于 `danyangCity.root`，校内 `0 DC`），首人称挂钩采用 `+0.22m` 侧向偏移与顺索俯仰角，使钢缆以真实斜透视延伸至远端黄黑滑轮塔（彻底消除中心垂直挡线），支持 `14.5 m/s` 疾行中 360° 自由开镜/射击与 `[Space]` 空中脱钩免摔伤 + `playZiplineSlide` 钢缆风啸音效；
+- **反应式市政车流避障**：`CampusWorld.update()` 零 GC 汇总当前燃烧汽车残骸与断桩高压水柱喂入 `DanyangLiveTraffic.update()`；车流在前方 `28m` 探测到偏侧障碍即减速至 48%、横向 `±3.1m` 平滑变道绕行并触发 `playTrafficHorn`（410Hz+515Hz 双音防撞喇叭），正中阻断则急刹停并打双闪。
+
+### 4. 降低游戏门槛：脱战智能自动补甲 × 一键战术集结 `集结 F2` 与窄屏自适应顶栏（`main.js`, `public/index.html`）
+- **脱战自动插板**：智能辅助开启时，脱战 `>= 3.2s` 且护甲 `< 45%` 且背包有防弹插板时自动插板（`4.5s` 冷却防空耗，绝不打断刚枪），累计计入 `autoPlatesUsed`；
+- **一键战术集结 (`#btnQuickRally` / `F2`)**：位于 `.tape-tab-row-sub`（手机 `844×390` 自动隐藏零重叠，桌面 `<= 1360px` 窄屏响应式折行零侵占罗盘区），按下即按当前模式自动安全空降最近高价值红箱/撤离点/争夺据点/空投/交火热点侧翼并点亮 3D 导航路标（车内 `F2` 自动让位给换座快捷键）。
+
+### 5. 多人流畅同玩：空间事件 AOI 裁剪 × 全房破坏同步 × 航位推算与最短弧偏航（`server/index.mjs`, `MultiplayerClient.js`, `DestructibleSceneSystem.js`）
+- **服务端 `broadcastAOI` + 全房破坏同步**：开火（`450m`）、投掷物/反投（`520m`）与无线电语音（`380m`）按空间距离精确裁剪（`netTelemetry.aoiCulledEvents` 实时统计），彻底根除 23.07 km² 跨城无关广播；新增 `prop_break` 与 `welcome.brokenProps`（最多 256 条）同步全房可破坏油桶/路障/橱窗/消火栓/轿车，配合 `DestructibleSceneSystem.destroyPropById` 防止同步回环；
+- **客户端丝滑网络插值**：新增基于包间速度外推的航位推算（`<= 0.16s` 预测上限、`> 36m` 瞬移防拉扯）、`±π` 最短弧 `renderYaw` 平滑旋转（消除跨 `±180°` 抽风回转）以及压缩状态帧标志位 `2048`（`ziplining` 滑索态同步）；全端/SW 升级 `9.0.0` / `sdzgta-v90-final`。
+
+### 6. V9.0 全链路验收结果
+- **无头 CLI 全量仿真 (`npm run test:sim`)**：**65/65 PASS（`4.04s`）**（新增 Check 62–65 完整验证雨滴折射/高空微家具与低档 LOD 裁剪、12 条双向滑索与音效、反应式车流避障鸣笛+`#btnQuickRally` HUD、以及真实多客户端 WebSocket 空间 AOI 事件裁剪 + `prop_break`/`welcome.brokenProps` + 航位推算/`±π` 最短弧偏航/标志位 `2048`）。
+- **RTX 4060 实机 1080p 性能 & 开镜矩阵 (`docs/qa_v35_perf_report.json`)**：省丹中南门北向 **`drawCalls = 380`（较 V8.9 `-14 DC`）**、`postQuality = 0.85`、`fboResizes = 0`、**`overall180 = 118.4 FPS`**（`hipfirePan 148.4 FPS` / `walkAcrossTrees 134.6 FPS` / **`pipAdsFiring 89.5 FPS`** / `p99 = 16.8ms`），7/7 ADS 实弹全绿，手机 `844×390` `overlaps = []`，`0` 报错。
+- **V9.0 四视角 1080p 实景视觉验收 (`scripts/qa_v90_flagship_visual.mjs`)**：`v90_rooftop_zipline_cross_street_action.png`（`176–240 FPS / 414 DC`，斜向钢缆跨新民中路疾行）、`v90_traffic_swerve_around_car_blast_and_geyser.png`（`119–169 FPS / 336 DC`，发泡水柱+爆毁轿车）、`v90_rain1640_lens_refraction_and_mist_scatter.png`（`240 FPS / 274 DC`，`rainLens=0.877`，边缘折射水珠与零遮挡中心准星）与 `v90_quick_rally_and_zero_barrier_hud.png`（`122–128 FPS / 414 DC`），全部 **`0` 报错**。
+- **1 → 128 人全城实机并发联机压测 (`docs/MULTIPLAYER_STRESS_REPORT.md`)**：**32 人 `156.5 FPS / 440 DC / 0.76ms Tick`**、**64 人 `129.3 FPS / 487 DC / p99 12.5ms / 1.15ms Tick / 435 AOI 裁剪`**、**128 人 `109.1 FPS / 485 DC / p99 12.6ms / 2.56ms Tick / 188MB RSS / 38.70 KB/s/p / 2,529 AOI 裁剪事件`**。
+- **实机浏览器纯键鼠复测 (`http://localhost:3000/?room=sdz-main`)**：验证南门 `111–127 FPS`、`物资箱 56`、`集结 F2` 瞬间侧翼部署、`雨后 16:40` 切换与 PiP 3.2× 开镜实弹点射（`RNG 129.0M`、弹药 `30 -> 27 / 180`）及窄屏顶栏零重叠修复，全程 **`0` 控制台/页面/网络报错**。

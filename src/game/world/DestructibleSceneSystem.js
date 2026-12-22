@@ -131,6 +131,8 @@ export class DestructibleSceneSystem {
     this.vfx = vfx;
 
     this.props = [];
+    this.propsById = new Map();
+    this.onPropBroken = null;
     this.drums = [];
     this.barricades = [];
     this.staticCars = [];
@@ -171,6 +173,20 @@ export class DestructibleSceneSystem {
     this._hookStaticCars();
 
     this.scene.add(this.root);
+  }
+
+  _registerProp(prop) {
+    this.props.push(prop);
+    if (prop?.id) this.propsById.set(prop.id, prop);
+    return prop;
+  }
+
+  destroyPropById(propId) {
+    if (!propId) return false;
+    const prop = this.propsById.get(propId) || this.props.find((p) => p.id === propId);
+    if (!prop || prop.destroyed) return false;
+    const res = this.applyDamage(prop, 9999, null, null, 'remote_sync', null, true);
+    return Boolean(res?.destroyed);
   }
 
   _snapGround(rawPos) {
@@ -234,7 +250,7 @@ export class DestructibleSceneSystem {
         proxy,
       };
       this.drums.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
     this._syncDrums();
   }
@@ -296,7 +312,7 @@ export class DestructibleSceneSystem {
         proxy,
       };
       this.barricades.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
     this._syncBarricades();
   }
@@ -325,7 +341,7 @@ export class DestructibleSceneSystem {
         proxy: null,
       };
       this.staticCars.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
   }
 
@@ -409,7 +425,7 @@ export class DestructibleSceneSystem {
           proxy,
         };
         this.shopGlassPanes.push(prop);
-        this.props.push(prop);
+        this._registerProp(prop);
       }
       this._syncShopGlass();
     }
@@ -452,7 +468,7 @@ export class DestructibleSceneSystem {
           proxy: null,
         };
         this.shopBreakers.push(prop);
-        this.props.push(prop);
+        this._registerProp(prop);
       }
       this._syncShopBreakers();
     }
@@ -495,7 +511,7 @@ export class DestructibleSceneSystem {
         proxy: null,
       };
       this.fireHydrants.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
 
     const lamps = street.lampSpots || [];
@@ -522,7 +538,7 @@ export class DestructibleSceneSystem {
         proxy: null,
       };
       this.streetlamps.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
 
     // V8.9: 78 Destructible Curbside Parked Danyang Cars (145 HP -> 6.5m chain explosion + charred wreck + dynamic OBB collider cleared!)
@@ -562,7 +578,7 @@ export class DestructibleSceneSystem {
         proxy,
       };
       this.danyangCars.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
 
     // Pre-allocated 16-slot UV-scrolling foaming pressurized hydrant water geyser pool (1 InstancedMesh = 0 DC when inactive / inside campus!)
@@ -660,7 +676,7 @@ export class DestructibleSceneSystem {
         proxy,
       };
       this.aptGlassPanes.push(prop);
-      this.props.push(prop);
+      this._registerProp(prop);
     }
     this._syncAptGlass();
     return this.aptGlassPanes.length;
@@ -871,13 +887,13 @@ export class DestructibleSceneSystem {
     return best;
   }
 
-  applyDamage(prop, dmg, hitPoint = null, hitNormal = null, attackerId = 'local', onExplosion = null) {
+  applyDamage(prop, dmg, hitPoint = null, hitNormal = null, attackerId = 'local', onExplosion = null, isRemoteSync = false) {
     if (!prop || prop.destroyed) return { destroyed: false, kind: prop?.kind || null };
     prop.hp = Math.max(0, prop.hp - Math.max(1, dmg));
     const pt = hitPoint || new THREE.Vector3(prop.pos.x, prop.pos.y + prop.cy, prop.pos.z);
     const nrm = hitNormal || _up;
 
-    if (this.vfx) {
+    if (this.vfx && !isRemoteSync) {
       const matRole = (prop.kind === 'shop_glass' || prop.kind === 'apt_glass' || prop.kind === 'street_lamp') ? 'glass' : prop.kind === 'barricade' ? 'wood' : 'metal';
       this.vfx.spawnImpact?.(pt, nrm, matRole, prop.kind === 'fuel_drum' ? 1.15 : (prop.kind === 'shop_glass' || prop.kind === 'apt_glass') ? 1.35 : 0.92);
       if ((prop.kind === 'fuel_drum' || prop.kind === 'shop_breaker') && prop.hp > 0) {
@@ -891,6 +907,9 @@ export class DestructibleSceneSystem {
 
     prop.destroyed = true;
     this.destroyedCount++;
+    if (!isRemoteSync && prop.id) {
+      this.onPropBroken?.(prop.id, prop.kind);
+    }
     if (prop.proxy && this.collider?.removeDynamicProxy) {
       this.collider.removeDynamicProxy(prop.proxy);
       prop.proxy = null;

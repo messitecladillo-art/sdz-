@@ -162,6 +162,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
     uSonarRadius: { value: -1.0 }, // >0 sweeps holographic Delta Sonar wave across depth!
     uDamageFlash: { value: 0.0 },
     uUnderwater: { value: 0.0 },
+    uRainLens: { value: 0.0 },
     uTime: { value: 0.0 },
   };
 
@@ -176,7 +177,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
     fragmentShader: `
       uniform sampler2D hdr, zMap;
       uniform vec2 size, focal;
-      uniform float logFar, uAOStrength, uPostQuality, uAdsPip, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uUnderwater, uTime;
+      uniform float logFar, uAOStrength, uPostQuality, uAdsPip, uBloomStrength, uCASStrength, uDreamcore, uWetness, uSonarRadius, uDamageFlash, uUnderwater, uRainLens, uTime;
       uniform vec3 uSunScreenPos;
       varying vec2 coord;
 
@@ -185,10 +186,51 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
         return vec3((2.0 * p - 1.0) * z / focal, -z);
       }
 
+      // V9.0 Physical Camera-Lens Raindrop Refraction & Gravity Runoff Streaks (0 extra pass/DC, skipped in PiP scope & mobile!)
+      vec3 evalRainLens(vec2 uv, float aspect, float t) {
+        vec2 dropN = vec2(0.0);
+        float glint = 0.0;
+        for (int layer = 0; layer < 2; layer++) {
+          float scale = layer == 0 ? 7.5 : 13.5;
+          float fallSpd = layer == 0 ? 0.36 : 0.22;
+          vec2 st = vec2(uv.x * aspect, uv.y) * scale;
+          float colId = floor(st.x);
+          float colSeed = fract(sin(colId * 127.1 + float(layer) * 311.7) * 43758.5453);
+          st.y += t * (fallSpd + colSeed * 0.28) + colSeed * 9.0;
+          vec2 cell = floor(st);
+          vec2 f = fract(st) - 0.5;
+          float h1 = fract(sin(dot(cell, vec2(12.9898, 78.233)) + float(layer) * 57.0) * 43758.5453);
+          float h2 = fract(sin(dot(cell, vec2(39.346, 11.135)) + float(layer) * 91.0) * 24634.6345);
+          if (h1 > 0.78) {
+            vec2 center = vec2((h2 - 0.5) * 0.44, sin(t * (0.9 + h1) + h2 * 6.28) * 0.14);
+            vec2 d = f - center;
+            float sizeJitter = 0.74 + 0.42 * fract(h1 * 17.3);
+            float r = length(vec2(d.x, d.y * 0.76));
+            float dropR = (layer == 0 ? 0.16 : 0.11) * sizeJitter;
+            float mask = smoothstep(dropR, dropR * 0.18, r);
+            // Smooth convex lens refraction normal
+            dropN += (d / max(0.04, dropR)) * mask * (layer == 0 ? 1.55 : 0.95);
+            // Delicate bottom-crescent specular highlight (subtle clear water bead, zero chalky O-rings!)
+            float crescent = smoothstep(dropR * 0.92, dropR * 0.56, r) * smoothstep(dropR * 0.28, dropR * 0.72, r) * smoothstep(0.02, -dropR * 0.65, d.y);
+            glint += crescent * (layer == 0 ? 0.52 : 0.34);
+            // Fine translucent runoff trail above descending bead
+            float trailX = smoothstep(0.032 * sizeJitter, 0.005, abs(d.x));
+            float trailY = smoothstep(0.02, 0.14, d.y) * smoothstep(0.42, 0.16, d.y);
+            dropN.x += d.x * trailX * trailY * 1.4;
+            glint += trailX * trailY * 0.05;
+          }
+        }
+        return vec3(dropN, min(0.75, glint));
+      }
+
       void main() {
         vec2 px = 1.0 / max(size, vec2(1.0));
+        vec2 edge = coord - 0.5;
+        float dist2 = dot(edge, edge);
+        bool skipPipPeriphery = (uAdsPip > 0.5) && (dist2 > 0.115);
         vec3 c;
         float rawZ;
+        float rainGlint = 0.0;
         if (uUnderwater > 0.005) {
           float wx = sin(coord.y * 22.0 + uTime * 2.6) * 0.0028 + cos(coord.x * 16.0 - uTime * 1.9) * 0.0018;
           float wy = cos(coord.x * 20.0 + uTime * 2.2) * 0.0024;
@@ -196,13 +238,18 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           c = texture2D(hdr, sampleCoord).rgb;
           rawZ = texture2D(zMap, sampleCoord).r;
         } else {
-          c = texture2D(hdr, coord).rgb;
+          vec2 sampleUV = coord;
+          if (uRainLens > 0.02 && uPostQuality > 0.35 && !skipPipPeriphery && !(uAdsPip > 0.5 && dist2 < 0.105)) {
+            // Peripheral-weighted lens clearance keeps central aiming crosshair 100% razor-clear!
+            float edgeMask = smoothstep(0.032, 0.22, dist2);
+            vec3 rl = evalRainLens(coord, size.x / max(1.0, size.y), uTime);
+            sampleUV = clamp(coord + rl.xy * px * (16.5 * uRainLens * (0.35 + 0.65 * edgeMask)), vec2(0.002), vec2(0.998));
+            rainGlint = rl.z * uRainLens * edgeMask;
+          }
+          c = texture2D(hdr, sampleUV).rgb;
           rawZ = texture2D(zMap, clamp(coord, vec2(0.001), vec2(0.999))).r;
         }
         bool isSky = rawZ >= 0.9995;
-        vec2 edge = coord - 0.5;
-        float dist2 = dot(edge, edge);
-        bool skipPipPeriphery = (uAdsPip > 0.5) && (dist2 > 0.115);
 
         // 1. AMD FidelityFX CAS (Zero-Loss Sky Skip: direct varying coord preserves D3D11 hardware prefetch!)
         if (!isSky && !skipPipPeriphery && uCASStrength > 0.01 && uUnderwater <= 0.005) {
@@ -276,6 +323,16 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
             float ssrW = clamp(uWetness * 0.15 * isNotGrass * (0.22 + 0.78 * fresnel) * (1.0 - smoothstep(14.0, 42.0, depth)), 0.0, 0.16);
             c = mix(c, max(c, reflC * 0.86), ssrW);
           }
+        }
+
+        // V9.0 Distant Wet-Mist Atmospheric Horizon Scatter & Physical Raindrop Specular Glint
+        if (!isSky && uWetness > 0.20 && uPostQuality > 0.25 && uUnderwater <= 0.005 && depth > 90.0 && depth < 9000.0) {
+          float mistF = clamp((depth - 90.0) / 820.0, 0.0, 0.20) * uWetness * uPostQuality;
+          vec3 mistCol = mix(vec3(0.11, 0.16, 0.25), vec3(0.78, 0.74, 0.69), clamp(uSunScreenPos.z * 2.2 + 0.35, 0.0, 1.0));
+          c = mix(c, mistCol, mistF);
+        }
+        if (rainGlint > 0.004) {
+          c += vec3(0.11, 0.13, 0.16) * rainGlint;
         }
 
         // 3. Volumetric Sun Crepuscular God-Ray Scatter (4-step radial early-out, skipped when scoped in PiP)

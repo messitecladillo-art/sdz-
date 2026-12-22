@@ -19,6 +19,7 @@ const _crowdDummyMat = new THREE.Matrix4();
 const _crowdUp = new THREE.Vector3(0, 1, 0);
 const _crowdColBody = new THREE.Color();
 const _crowdColHead = new THREE.Color();
+const _drTarget = new THREE.Vector3();
 
 /**
  * SDZGTA V3.6 高并发公网网站实时多人联机客户端：
@@ -242,6 +243,9 @@ export class MultiplayerClient {
         state: { ...state },
         pos: new THREE.Vector3(state.x || 0, state.y || 0, state.z || 0),
         targetPos: new THREE.Vector3(state.x || 0, state.y || 0, state.z || 0),
+        vel: new THREE.Vector3(),
+        lastRecvAt: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+        renderYaw: state.yaw || 0,
         alive: state.alive !== false,
         crouch: !!state.crouch,
         kills: state.kills || 0,
@@ -255,7 +259,26 @@ export class MultiplayerClient {
     } else {
       Object.assign(entry.state, state);
       if (state.team) entry.team = state.team;
-      entry.targetPos.set(state.x || 0, state.y || 0, state.z || 0);
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const nx = state.x || 0, ny = state.y || 0, nz = state.z || 0;
+      const dx = nx - entry.targetPos.x, dy = ny - entry.targetPos.y, dz = nz - entry.targetPos.z;
+      const jumpSq = dx * dx + dy * dy + dz * dz;
+      if (jumpSq > 36 * 36) {
+        entry.pos.set(nx, ny, nz);
+        entry.vel.set(0, 0, 0);
+      } else {
+        const dtPkt = Math.min(0.35, Math.max(0.025, (now - (entry.lastRecvAt || now)) * 0.001));
+        const vx = Math.max(-28, Math.min(28, dx / dtPkt));
+        const vy = Math.max(-18, Math.min(18, dy / dtPkt));
+        const vz = Math.max(-28, Math.min(28, dz / dtPkt));
+        entry.vel.set(
+          entry.vel.x * 0.45 + vx * 0.55,
+          entry.vel.y * 0.45 + vy * 0.55,
+          entry.vel.z * 0.45 + vz * 0.55
+        );
+      }
+      entry.lastRecvAt = now;
+      entry.targetPos.set(nx, ny, nz);
       entry.alive = state.alive !== false;
       entry.crouch = !!state.crouch;
       if (!entry.alive) entry.avatar.root.visible = false;
@@ -284,6 +307,7 @@ export class MultiplayerClient {
         reloading: Boolean(flags & 256),
         airborne: Boolean(flags & 512),
         diving: Boolean(flags & 1024),
+        ziplining: Boolean(flags & 2048),
         team: msg.tm || 'bravo',
         weaponId: msg.w || 'qbz191',
         operatorId: msg.o || 'student',
@@ -306,6 +330,7 @@ export class MultiplayerClient {
     st.reloading = Boolean(flags & 256);
     st.airborne = Boolean(flags & 512);
     st.diving = Boolean(flags & 1024);
+    st.ziplining = Boolean(flags & 2048);
     if (msg.tm) { st.team = msg.tm; entry.team = msg.tm; }
     if (msg.w && st.weaponId !== msg.w) { st.weaponId = msg.w; entry.avatar.setWeapon(msg.w); }
     if (msg.o && st.operatorId !== msg.o) { st.operatorId = msg.o; entry.avatar.setOperator(msg.o); }
@@ -313,6 +338,25 @@ export class MultiplayerClient {
     if (msg.vs !== undefined) st.vehicleSeat = Number(msg.vs);
     if (Array.isArray(msg.vp)) st.vp = msg.vp;
     if (msg.v === null) { st.vehicleSeat = -1; st.vp = null; }
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dx = p[0] - entry.targetPos.x;
+    const dy = p[1] - entry.targetPos.y;
+    const dz = p[2] - entry.targetPos.z;
+    if (dx * dx + dy * dy + dz * dz > 36 * 36) {
+      entry.pos.set(p[0], p[1], p[2]);
+      entry.vel.set(0, 0, 0);
+    } else {
+      const dtPkt = Math.min(0.35, Math.max(0.025, (now - (entry.lastRecvAt || now)) * 0.001));
+      const vx = Math.max(-28, Math.min(28, dx / dtPkt));
+      const vy = Math.max(-18, Math.min(18, dy / dtPkt));
+      const vz = Math.max(-28, Math.min(28, dz / dtPkt));
+      entry.vel.set(
+        entry.vel.x * 0.45 + vx * 0.55,
+        entry.vel.y * 0.45 + vy * 0.55,
+        entry.vel.z * 0.45 + vz * 0.55
+      );
+    }
+    entry.lastRecvAt = now;
     entry.targetPos.set(p[0], p[1], p[2]);
     entry.alive = st.alive;
     entry.crouch = st.crouch;
@@ -381,6 +425,8 @@ export class MultiplayerClient {
       this.callbacks.onPeerElim?.(msg);
     } else if (msg.type === 'loot_open') {
       this.callbacks.onRemoteLootOpen?.(msg);
+    } else if (msg.type === 'prop_break') {
+      this.callbacks.onRemotePropBreak?.(msg);
     } else if (msg.type === 'tactical_ping') {
       const tag = msg.label ? `${msg.name} · ${msg.label}` : msg.name;
       this._spawnPingBeacon(msg.pos, tag);
@@ -430,7 +476,8 @@ export class MultiplayerClient {
       (state.sliding ? 128 : 0) |
       (state.reloading ? 256 : 0) |
       (state.airborne ? 512 : 0) |
-      (state.diving ? 1024 : 0);
+      (state.diving ? 1024 : 0) |
+      (state.ziplining ? 2048 : 0);
 
     const vdMask = Array.isArray(state.vp) && state.vp.length >= 7 ? Math.round(state.vp[6]) : -1;
     const prev = this._lastSent;
@@ -514,6 +561,11 @@ export class MultiplayerClient {
     this.ws.send(JSON.stringify({ type: 'loot_open', boxId: String(boxId) }));
   }
 
+  sendPropBreak(propId) {
+    if (!propId || !this.connected || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: 'prop_break', propId: String(propId).slice(0, 64) }));
+  }
+
   sendPing(pos, label = '战术标记') {
     const cleanLabel = String(label || '战术标记').slice(0, 32);
     this._spawnPingBeacon(pos, `${this.callsign} · ${cleanLabel}`);
@@ -577,9 +629,18 @@ export class MultiplayerClient {
     }
 
     const alpha = Math.min(1, dt * 14);
+    const yawAlpha = Math.min(1, dt * 16);
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this._visibleSorted.length = 0;
 
     for (const p of this.peers.values()) {
+      const targetYaw = p.state.yaw || 0;
+      if (p.renderYaw === undefined) p.renderYaw = targetYaw;
+      let dYaw = targetYaw - p.renderYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      p.renderYaw += dYaw * yawAlpha;
+
       const wantVehId = p.state.vehicleId || null;
       if (vehiclesSys && p._boundVehId && p._boundVehId !== wantVehId) {
         const oldV = vehiclesSys.findById(p._boundVehId);
@@ -601,17 +662,29 @@ export class MultiplayerClient {
           const pose = vehiclesSys.getSeatWorldPose(v, seatIdx);
           p.pos.set(pose.hip.x, pose.hip.y - 0.56, pose.hip.z);
           p.targetPos.copy(p.pos);
+          p.vel?.set(0, 0, 0);
           p.avatar.root.position.copy(p.pos);
           p.avatar.root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
         } else {
           p.pos.lerp(p.targetPos, alpha);
           p.avatar.root.position.copy(p.pos);
-          p.avatar.root.rotation.set(0, p.state.yaw || 0, 0, 'YXZ');
+          p.avatar.root.rotation.set(0, p.renderYaw, 0, 'YXZ');
         }
       } else {
-        p.pos.lerp(p.targetPos, alpha);
+        // V9.0 Dead-Reckoning Velocity Extrapolation (<= 0.16s lead horizon; snaps on >36m teleport!)
+        const leadSec = Math.min(0.16, Math.max(0, (nowMs - (p.lastRecvAt || nowMs)) * 0.001));
+        _drTarget.set(
+          p.targetPos.x + (p.vel ? p.vel.x * leadSec : 0),
+          p.targetPos.y + (p.vel ? p.vel.y * leadSec * 0.5 : 0),
+          p.targetPos.z + (p.vel ? p.vel.z * leadSec : 0)
+        );
+        if (p.pos.distanceToSquared(_drTarget) > 36 * 36) {
+          p.pos.copy(p.targetPos);
+        } else {
+          p.pos.lerp(_drTarget, alpha);
+        }
         p.avatar.root.position.copy(p.pos);
-        p.avatar.root.rotation.set(0, p.state.yaw || 0, 0, 'YXZ');
+        p.avatar.root.rotation.set(0, p.renderYaw, 0, 'YXZ');
       }
       p._talkTimer = Math.max(0, (p._talkTimer || 0) - dt);
 
@@ -666,7 +739,7 @@ export class MultiplayerClient {
         p.avatar.setShadowCasting?.(false);
         const hScale = p.crouch ? 0.68 : 1.0;
         const gaitBob = (p.state.speed || 0) > 0.4 ? Math.abs(Math.sin(bobNow + i * 1.3)) * 0.065 : 0;
-        _crowdDummyQuat.setFromAxisAngle(_crowdUp, p.state.yaw || 0);
+        _crowdDummyQuat.setFromAxisAngle(_crowdUp, p.renderYaw ?? (p.state.yaw || 0));
         _crowdDummyPos.set(p.pos.x, p.pos.y + 0.68 * hScale + gaitBob, p.pos.z);
         _crowdDummyScale.set(1.0, hScale, 0.78);
         _crowdDummyMat.compose(_crowdDummyPos, _crowdDummyQuat, _crowdDummyScale);
@@ -712,7 +785,7 @@ export class MultiplayerClient {
         p._vaultPhase = p.state.vaulting ? Math.min(1, (p._vaultPhase || 0) + animStepDt / 0.40) : 0;
         const dxMove = p.targetPos.x - p.pos.x;
         const dzMove = p.targetPos.z - p.pos.z;
-        const pyaw = p.state.yaw || 0;
+        const pyaw = p.renderYaw ?? (p.state.yaw || 0);
         const pFwdX = -Math.sin(pyaw), pFwdZ = -Math.cos(pyaw);
         const pRightX = Math.cos(pyaw), pRightZ = -Math.sin(pyaw);
         const pVFwd = dxMove * pFwdX + dzMove * pFwdZ;
@@ -727,7 +800,7 @@ export class MultiplayerClient {
           sliding: !!p.state.sliding,
           swimming: !!p.state.swimming,
           diving: !!p.state.diving,
-          airborne: !!p.state.airborne,
+          airborne: Boolean(p.state.airborne || p.state.ziplining),
           vaulting: !!p.state.vaulting,
           vaultProgress: p._vaultPhase || 0,
           reloadProg: p._reloadPhase || 0,

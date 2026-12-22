@@ -298,6 +298,10 @@ export function buildDanyangLiveTraffic(streetscape) {
         busStopCooldown: 0,
         atBusStop: '',
         stoppedAtRed: false,
+        swerveOffset: 0,
+        hazardBraking: false,
+        hazardSwerving: false,
+        hornCd: 0,
         x: 0,
         y: -0.58,
         z: 0,
@@ -325,8 +329,12 @@ export function buildDanyangLiveTraffic(streetscape) {
   bodyInst.frustumCulled = false;
   cabinInst.frustumCulled = false;
   lightInst.frustumCulled = false;
-  vehicles.forEach((v, idx) => bodyInst.setColorAt(idx, _color.setHex(v.spec.tint)));
+  vehicles.forEach((v, idx) => {
+    bodyInst.setColorAt(idx, _color.setHex(v.spec.tint));
+    lightInst.setColorAt(idx, _color.setHex(0xffffff));
+  });
   if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true;
+  if (lightInst.instanceColor) lightInst.instanceColor.needsUpdate = true;
   root.add(bodyInst, cabinInst, lightInst);
 
   // 2 Live Cruising 32m Grand Canal Cargo Barges (1 InstancedMesh!)
@@ -372,21 +380,29 @@ export function buildDanyangLiveTraffic(streetscape) {
 
   let stoppedAtRedCount = 0;
   let busStopsCompleted = 0;
+  let hazardEvades = 0;
+  let hazardStops = 0;
   let trainAtStation = false;
   let trainSpeed = 0;
   let trainEtaSec = 13.0;
   let trainDwellRemainingSec = 0;
   let prevTrainX = 1076.26;
+  const _cLightNormal = new THREE.Color(0xffffff);
+  const _cLightBrake = new THREE.Color(0xff5a4e);
+  const _cLightHazard = new THREE.Color(0xffc238);
 
-  const update = (dt, timeSec = 0, playerPos = null, nightFactor = 0.28) => {
+  const update = (dt, timeSec = 0, playerPos = null, nightFactor = 0.28, hazards = null, onHorn = null) => {
     const safeDt = Math.min(0.1, Math.max(0.001, dt || 0.016));
     streetscape?.updateSignals?.(timeSec);
 
     lightMat.emissiveIntensity = 0.35 + nightFactor * 2.15;
     trainMat.emissiveIntensity = 0.04 + nightFactor * 0.42;
 
-    // 1. Update 36 Autonomous Road Vehicles obeying red lights & yielding to ahead cars / player
+    // 1. Update 36 Autonomous Road Vehicles obeying red lights, yielding to ahead cars / player,
+    //    AND V9.0 reactive hazard braking / horn alerting / lateral lane-swerve evasion around burning car wrecks & hydrant water geysers!
     let redStops = 0;
+    const hazardPulse = Math.sin(timeSec * 11.5) > 0;
+    const hasHazards = Array.isArray(hazards) && hazards.length > 0;
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
       const r = v.route;
@@ -396,6 +412,9 @@ export function buildDanyangLiveTraffic(streetscape) {
 
       let mustStop = false;
       v.stoppedAtRed = false;
+      v.hazardBraking = false;
+      v.hazardSwerving = false;
+      if (v.hornCd > 0) v.hornCd = Math.max(0, v.hornCd - safeDt);
       // V8.7 Scheduled Danyang Municipal Bus Shelter Dwell (5.0s boarding window at bus shelters!)
       if (v.isBus) {
         if (v.busStopCooldown > 0) v.busStopCooldown = Math.max(0, v.busStopCooldown - safeDt);
@@ -448,13 +467,13 @@ export function buildDanyangLiveTraffic(streetscape) {
         }
       }
 
-      // Compute current world coordinates & yield cleanly to player within 10.5m ahead
+      // Compute nominal world coordinates & yield cleanly to player within 11m ahead
       const laneSide = v.dir > 0 ? r.laneOff : -r.laneOff;
-      const curX = isEW ? v.tPos : r.coord + laneSide;
-      const curZ = isEW ? r.coord + laneSide : v.tPos;
+      const nomX = isEW ? v.tPos : r.coord + laneSide;
+      const nomZ = isEW ? r.coord + laneSide : v.tPos;
       if (!mustStop && playerPos && Math.abs(playerPos.y - v.y) < 3.5) {
-        const dxP = playerPos.x - curX;
-        const dzP = playerPos.z - curZ;
+        const dxP = playerPos.x - nomX;
+        const dzP = playerPos.z - nomZ;
         const fwdDot = isEW ? dxP * v.dir : dzP * v.dir;
         const latDist = isEW ? Math.abs(dzP) : Math.abs(dxP);
         if (fwdDot > 0 && fwdDot < 11.0 && latDist < 3.4) {
@@ -462,8 +481,48 @@ export function buildDanyangLiveTraffic(streetscape) {
         }
       }
 
-      const targetSpd = mustStop ? 0 : v.maxSpeed;
-      v.speed += (targetSpd - v.speed) * Math.min(1, safeDt * (mustStop ? 6.5 : 2.6));
+      // V9.0 Reactive Hazard Evasion (exploded curbside cars / roaring 5.6m hydrant water geysers!)
+      let targetSwerve = 0;
+      let speedCap = v.maxSpeed;
+      if (hasHazards) {
+        for (let hi = 0; hi < hazards.length; hi++) {
+          const h = hazards[hi];
+          const dxH = h.x - nomX;
+          const dzH = h.z - nomZ;
+          const fwdDot = isEW ? dxH * v.dir : dzH * v.dir;
+          if (fwdDot < -4.5 || fwdDot > 28.0) continue;
+          const latDelta = isEW ? dzH : dxH;
+          const absLat = Math.abs(latDelta);
+          const detectW = (h.radius || 4.0) + 1.6;
+          if (absLat >= detectW) continue;
+          if (absLat <= 1.15 && fwdDot > 0 && fwdDot < 12.5) {
+            mustStop = true;
+            v.hazardBraking = true;
+            if (v.hornCd <= 0) {
+              v.hornCd = 4.5;
+              hazardStops++;
+              onHorn?.(nomX, nomZ);
+            }
+            break;
+          }
+          // Curbside wreck or sidewalk geyser -> smoothly swerve away toward center lane, slow to 48% & honk!
+          v.hazardSwerving = true;
+          const avoidDir = latDelta >= 0 ? -1 : 1;
+          targetSwerve = avoidDir * 3.1;
+          speedCap = Math.min(speedCap, v.maxSpeed * 0.48);
+          if (v.hornCd <= 0) {
+            v.hornCd = 4.5;
+            hazardEvades++;
+            onHorn?.(nomX, nomZ);
+          }
+        }
+      }
+
+      v.swerveOffset += (targetSwerve - v.swerveOffset) * Math.min(1, safeDt * 4.6);
+      if (Math.abs(v.swerveOffset) < 0.01 && targetSwerve === 0) v.swerveOffset = 0;
+
+      const targetSpd = mustStop ? 0 : speedCap;
+      v.speed += (targetSpd - v.speed) * Math.min(1, safeDt * (mustStop ? 7.2 : 2.6));
       if (v.speed < 0.08 && mustStop) v.speed = 0;
       if (v.stoppedAtRed && v.speed < 0.6) redStops++;
 
@@ -471,8 +530,8 @@ export function buildDanyangLiveTraffic(streetscape) {
       if (v.tPos > r.max) v.tPos = r.min;
       else if (v.tPos < r.min) v.tPos = r.max;
 
-      const nx = isEW ? v.tPos : r.coord + laneSide;
-      const nz = isEW ? r.coord + laneSide : v.tPos;
+      const nx = isEW ? v.tPos : r.coord + laneSide + v.swerveOffset;
+      const nz = isEW ? r.coord + laneSide + v.swerveOffset : v.tPos;
       let ny = -0.58;
       let pitch = 0;
       if (r.hasWanshanBridge) {
@@ -484,7 +543,8 @@ export function buildDanyangLiveTraffic(streetscape) {
         const nyAhead = jianduBridgeHeightAtZ(nz + v.dir * 2.0);
         pitch = -Math.atan2(nyAhead - ny, 2.0);
       }
-      const yaw = isEW ? (v.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (v.dir > 0 ? 0 : Math.PI);
+      const steerYaw = Math.atan2((targetSwerve - v.swerveOffset) * (isEW ? -v.dir : v.dir), 6.5) * 0.38;
+      const yaw = (isEW ? (v.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (v.dir > 0 ? 0 : Math.PI)) + steerYaw;
       v.x = nx; v.y = ny; v.z = nz; v.yaw = yaw;
 
       _pos.set(nx, ny, nz);
@@ -495,11 +555,20 @@ export function buildDanyangLiveTraffic(streetscape) {
       bodyInst.setMatrixAt(i, _mat4);
       cabinInst.setMatrixAt(i, _mat4);
       lightInst.setMatrixAt(i, _mat4);
+
+      if ((v.hazardBraking || v.hazardSwerving) && hazardPulse) {
+        lightInst.setColorAt(i, _cLightHazard);
+      } else if (mustStop || v.speed < v.maxSpeed * 0.52) {
+        lightInst.setColorAt(i, _cLightBrake);
+      } else {
+        lightInst.setColorAt(i, _cLightNormal);
+      }
     }
     stoppedAtRedCount = redStops;
     bodyInst.instanceMatrix.needsUpdate = true;
     cabinInst.instanceMatrix.needsUpdate = true;
     lightInst.instanceMatrix.needsUpdate = true;
+    if (lightInst.instanceColor) lightInst.instanceColor.needsUpdate = true;
 
     // 2. Update 2 Cruising Grand Canal Cargo Barges along GRAND_CANAL_POLYLINE (with exact Moving-Platform delta!)
     for (let bi = 0; bi < barges.length; bi++) {
@@ -818,6 +887,7 @@ export function buildDanyangLiveTraffic(streetscape) {
   return {
     root,
     vehicles,
+    lightInst,
     barges,
     wupengBoats,
     trainMesh,
@@ -832,6 +902,8 @@ export function buildDanyangLiveTraffic(streetscape) {
       busCount: vehicles.filter((v) => v.isBus).length,
       busStopsCompleted,
       stoppedAtRedCount,
+      hazardEvades,
+      hazardStops,
       trainNumber: 'G7068',
       trainX: +trainMesh.position.x.toFixed(1),
       trainAtStation,

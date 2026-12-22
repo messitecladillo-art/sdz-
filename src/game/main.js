@@ -28,7 +28,7 @@ const isTouchDevice =
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('/sw.js?v=8.9.0').then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=9.0.0').then((r) => r.update()).catch(() => {});
 }
 
 // =========================================================================
@@ -183,6 +183,11 @@ const player = {
   vehicle: null,
   vehicleSeat: -1,
   transitRide: null,
+  ziplineRide: null,
+  ziplineRides: 0,
+  ziplineSafeTimer: 0,
+  autoPlatesUsed: 0,
+  quickRallies: 0,
   kills: 0,
   killStreak: 0,
   killStreakTimer: 0,
@@ -2221,6 +2226,7 @@ function teleportToStop(stopIdOrIndex) {
   if (!stop) return false;
   if (player.vehicle) exitVehicle(false);
   if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
   closeLootDrawer();
   const wpos = siteToWorld(stop.x, stop.y, stop.z);
   const safe = world.collider.spawn(wpos.x, wpos.z, stop.z);
@@ -2338,6 +2344,11 @@ function tryStartWaterClimb(dirX = null, dirZ = null) {
 
 function triggerJumpOrParachute(fromBuffer = false) {
   if (player.vehicle) return false;
+  if (player.ziplineRide) {
+    exitZiplineRide(true);
+    player.jumpBufferTimer = 0;
+    return true;
+  }
   if (player.vaultState) return false;
   if (!player.grounded && !player.swimming && player.coyoteTimer <= 0 && player.pos.y > 4.5 && !player.parachute) {
     player.parachute = true;
@@ -2588,6 +2599,7 @@ function enterVehicle(v, preferredSeat = -1) {
   if (!v) return false;
   if (player.vehicle && player.vehicle !== v) exitVehicle(false);
   if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
   const wantSeat = preferredSeat >= 0 ? preferredSeat : (v.seats?.[0] && !String(v.seats[0]).startsWith('bot_') ? -1 : 0);
   const seatIdx = vehicles.enterSeat(v, player.id, wantSeat);
   if (seatIdx < 0) {
@@ -3048,6 +3060,181 @@ function exitPublicTransit(autoMsg = null) {
   return true;
 }
 
+function startZiplineRide(anchor = null) {
+  const target = anchor || world.ziplines?.findNearestAnchor?.(player.pos, 3.8);
+  if (!target) return { ok: false, reason: 'no_zipline_nearby' };
+  if (player.vehicle) exitVehicle(false);
+  if (player.transitRide) player.transitRide = null;
+  closeLootDrawer();
+  const ride = world.ziplines.createRideState(target);
+  if (!ride) return { ok: false, reason: 'invalid_zipline' };
+  player.ziplineRide = ride;
+  player.ziplineRides = (player.ziplineRides || 0) + 1;
+  player.ziplineSafeTimer = 3.2;
+  player.grounded = false;
+  player.parachute = false;
+  player.fastRoping = false;
+  player.vaultState = null;
+  player.swimming = false;
+  player.diving = false;
+  player.crouch = false;
+  player.toggleCrouch = false;
+  player.yaw = ride.yaw;
+  player.pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(ride.dir.y || 0, -0.8, 0.8)) - 0.05, -0.42, 0.25);
+  audio?.playZiplineSlide?.(0);
+  showNotice(`挂钩滑索疾行：${ride.label}（途中 360° 自由开火 · Space 空中跃下免摔伤）`, 2400);
+  hudAcc = 1.0;
+  return { ok: true, id: ride.id, label: ride.label, fromEnd: ride.fromEnd, length: +ride.length.toFixed(1) };
+}
+
+function exitZiplineRide(jumpDetach = false, arrived = false) {
+  if (!player.ziplineRide) return false;
+  const ride = player.ziplineRide;
+  player.ziplineRide = null;
+  player.ziplineSafeTimer = 2.8;
+  player.fastRopeCombatWindow = 5.0;
+  if (arrived) {
+    const safe = world.collider.spawn(ride.endPos.x, ride.endPos.z, ride.endPos.y + 0.08);
+    player.pos.copy(safe);
+    player.vel.set(0, 0, 0);
+    player.grounded = true;
+    vfx?.spawnImpact?.(player.pos.clone(), new THREE.Vector3(0, 1, 0), 'stone', 0.72);
+    showNotice(`跨街滑索抵达：${ride.label}（5.0s 突入破敌高光窗口已激活）`, 2000);
+  } else if (jumpDetach) {
+    player.vel.set(ride.dir.x * 8.5, 4.2, ride.dir.z * 8.5);
+    player.grounded = false;
+    player.justJumpedTimer = 0.14;
+    showNotice('空中脱钩跃下！滑索落体免伤保护已激活', 1600);
+  } else {
+    player.vel.set(ride.dir.x * 4.5, 0.8, ride.dir.z * 4.5);
+    player.grounded = false;
+  }
+  hudAcc = 1.0;
+  return true;
+}
+
+/**
+ * V9.0 零门槛「一键战术集结」(F2 / #btnQuickRally):
+ * 自动选定最近的高价值红箱 / 撤离点 / 争夺据点 / 空投 / 活跃战区，空降安全掩体侧翼并点亮 3D 导航路标！
+ */
+function triggerQuickRally() {
+  if (!director || !world?.collider) return { ok: false, reason: 'not_ready' };
+  closeAllModals();
+  closeLootDrawer();
+  if (player.vehicle) exitVehicle(false);
+  if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
+
+  let targetPos = null;
+  let targetLabel = '战术前沿';
+  let rallyKind = 'combat';
+  let standOff = 22;
+
+  if (director.mode === 'hazard' && director.bagValue >= 80000 && director.extractionZones?.length) {
+    let bestEz = null, bestD = Infinity;
+    for (const ez of director.extractionZones) {
+      const d = Math.hypot(ez.pos.x - player.pos.x, ez.pos.z - player.pos.z);
+      if (d < bestD) { bestD = d; bestEz = ez; }
+    }
+    if (bestEz) {
+      targetPos = bestEz.pos;
+      targetLabel = `绿烟撤离 · ${bestEz.label}`;
+      rallyKind = 'extract';
+      standOff = 12;
+    }
+  }
+  if (!targetPos && director.mode === 'hazard' && director.lootBoxes?.length) {
+    let bestBox = null, bestD = Infinity;
+    for (const box of director.lootBoxes) {
+      if (box.opened) continue;
+      const d = Math.hypot(box.pos.x - player.pos.x, box.pos.z - player.pos.z);
+      if (d > 10 && d < bestD) { bestD = d; bestBox = box; }
+    }
+    if (bestBox) {
+      targetPos = bestBox.pos;
+      targetLabel = bestBox.label || '梦核高价值物资箱';
+      rallyKind = 'loot';
+      standOff = 5.5;
+    }
+  }
+  if (!targetPos && director.mode === 'havoc' && director.sectors?.length) {
+    const sec = director.sectors.find((s) => s.owner !== player.team) || director.sectors[0];
+    if (sec?.pos) {
+      targetPos = sec.pos;
+      targetLabel = `${sec.code} 区 · ${sec.label || '战略据点'}`;
+      rallyKind = 'sector';
+      standOff = 24;
+    }
+  }
+  if (!targetPos && director.mode === 'pubg' && director.airdrops?.length) {
+    const drop = director.airdrops.find((a) => !a.looted);
+    if (drop?.pos) {
+      targetPos = drop.pos;
+      targetLabel = '超级空投补给点';
+      rallyKind = 'airdrop';
+      standOff = 14;
+    }
+  }
+  if (!targetPos && director.bots?.length) {
+    let bestBot = null, bestD = Infinity;
+    for (const b of director.bots) {
+      if (!b.alive || b.team === player.team) continue;
+      const d = Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z);
+      if (d > 12 && d < bestD) { bestD = d; bestBot = b; }
+    }
+    if (bestBot) {
+      targetPos = bestBot.pos;
+      targetLabel = `交火热点（${bestBot.name}）`;
+      rallyKind = 'combat';
+      standOff = 24;
+    }
+  }
+  if (!targetPos) {
+    const fallback = TACTICAL_STOPS.find((s) => s.id === 'chengda_square') || TACTICAL_STOPS[0];
+    targetPos = fallback.world ? new THREE.Vector3(...fallback.world) : siteToWorld(...fallback.site);
+    targetLabel = fallback.name;
+    standOff = 6;
+  }
+
+  let safePos = null;
+  const baseAngles = [0, 0.75, -0.75, 1.57, -1.57, 2.35, -2.35, Math.PI];
+  for (let ai = 0; ai < baseAngles.length; ai++) {
+    const ang = baseAngles[ai];
+    const cx = targetPos.x + Math.sin(ang) * standOff;
+    const cz = targetPos.z + Math.cos(ang) * standOff;
+    const fy = world.collider.floorAt(cx, cz, (targetPos.y || 0) + 4.0, -2.0);
+    if (fy !== null && fy > WATER_Y + 0.15 && !world.collider.blocked(cx, fy, cz, 1.68)) {
+      safePos = new THREE.Vector3(cx, fy, cz);
+      break;
+    }
+  }
+  if (!safePos) {
+    safePos = world.collider.spawn(targetPos.x + 3.2, targetPos.z + 3.2, (targetPos.y || 0) + 0.3);
+  }
+  player.pos.copy(safePos);
+  player.vel.set(0, 0, 0);
+  player.grounded = true;
+  player.inWater = false;
+  player.swimming = false;
+  player.diving = false;
+  player.vaultState = null;
+  player.yaw = Math.atan2(player.pos.x - targetPos.x, player.pos.z - targetPos.z);
+  player.pitch = -0.04;
+  player.quickRallies = (player.quickRallies || 0) + 1;
+  director.setNavWaypoint?.(targetPos, targetLabel, world.collider);
+  audio?.playUiClick?.();
+  const distM = Math.round(Math.hypot(targetPos.x - player.pos.x, targetPos.z - player.pos.z));
+  showNotice(`一键战术集结：已部署至「${targetLabel}」侧翼（距目标 ${distM}m）！`, 2600);
+  hudAcc = 1.0;
+  return {
+    ok: true,
+    kind: rallyKind,
+    targetLabel,
+    distToTarget: distM,
+    pos: { x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2) },
+  };
+}
+
 function triggerInteract(forceManualDrawer = false) {
   if (activeLootBox) {
     const box = activeLootBox;
@@ -3056,6 +3243,10 @@ function triggerInteract(forceManualDrawer = false) {
     if (count > 0) showNotice(`一键收入 ${count} 件物资 (+₩${gained.toLocaleString()})${gearMsg ? ` · ${gearMsg}` : ''}`, 2200);
     notifyLootOpenedIfEmpty(box);
     closeLootDrawer();
+    return;
+  }
+  if (player.ziplineRide) {
+    exitZiplineRide(false);
     return;
   }
   if (player.transitRide) {
@@ -3087,6 +3278,12 @@ function triggerInteract(forceManualDrawer = false) {
   const nearElev = findNearestDanyangElevator(player.pos);
   if (nearElev) {
     useDanyangElevator(nearElev);
+    return;
+  }
+  // Priority 0.85 (V9.0): 12 Bidirectional Cross-Street & Rooftop Tactical Ziplines!
+  const nearZip = world.ziplines?.findNearestAnchor?.(player.pos, 3.6);
+  if (nearZip) {
+    startZiplineRide(nearZip);
     return;
   }
   // Priority 1: Hazard Operations Dreamcore Supply Case
@@ -4086,6 +4283,7 @@ function jumpToV75Key(rawKey, opts = {}) {
   if (!entry || !world?.collider) return false;
   if (player.vehicle) exitVehicle(false);
   if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
   closeLootDrawer();
 
   const eye = entry.eye;
@@ -4501,6 +4699,7 @@ document.querySelectorAll('[data-flow-action]').forEach((node) => {
 $('btnOperator').onclick = () => cycleOperator();
 $('btnInspect').onclick = () => triggerWeaponInspect();
 if ($('btnPlate')) $('btnPlate').onclick = () => triggerUseArmorPlate(false);
+if ($('btnQuickRally')) $('btnQuickRally').onclick = () => triggerQuickRally();
 if ($('btnUnstuck')) $('btnUnstuck').onclick = () => triggerPlayerUnstuck(true);
 $('btnVoice').onclick = () => {
   audio.unlock();
@@ -4680,6 +4879,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (fn === 1) { toggleModal('guideModal'); return; }
+    if (fn === 2 && !uiPaused) { triggerQuickRally(); return; }
     if (fn === 3 && !uiPaused) {
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
@@ -5055,12 +5255,14 @@ function updatePlayerLocomotion(dt) {
   if (player.skillCd > 0) player.skillCd = Math.max(0, player.skillCd - dt);
   if (player._autoHealCd > 0) player._autoHealCd = Math.max(0, player._autoHealCd - dt);
   if (player._autoPlateCd > 0) player._autoPlateCd = Math.max(0, player._autoPlateCd - dt);
+  if (player.ziplineSafeTimer > 0) player.ziplineSafeTimer = Math.max(0, player.ziplineSafeTimer - dt);
   player._outOfCombatSec += dt;
   if (player.assistMode && !player.downed && player.alive) {
-    if (player._outOfCombatSec > 2.2 && player.armor <= Math.round(player.maxArmor * 0.28) && weapons?.armorPlates > 0 && player._autoPlateCd <= 0) {
-      player._autoPlateCd = 3.5;
+    if (player._outOfCombatSec >= 3.2 && player.armor < Math.round(player.maxArmor * 0.45) && weapons?.armorPlates > 0 && player._autoPlateCd <= 0) {
+      player._autoPlateCd = 4.5;
       if (triggerUseArmorPlate(true)) {
-        showNotice(`智能补甲：已自动插入防弹插板（余板 ${weapons.armorPlates}）`, 1600);
+        player.autoPlatesUsed = (player.autoPlatesUsed || 0) + 1;
+        showNotice(`智能补甲：脱战自动插入防弹插板（余板 ${weapons.armorPlates}）`, 1800);
       }
     }
     if (player._outOfCombatSec > 5.0 && player.hp > 0 && player.hp < 72) {
@@ -5132,6 +5334,32 @@ function updatePlayerLocomotion(dt) {
     playerAvatar.root.position.copy(player.pos);
     playerAvatar.root.rotation.set(pose.pitch, driving ? v.yaw : player.yaw, pose.roll, 'YXZ');
     playerAvatar.updateFirstPersonHidden(dt, { seated: true, voiceLevel: audio.getVoiceAmplitude(dt) });
+    return;
+  }
+
+  if (player.ziplineRide) {
+    vehicles.update(dt, null, null, camera.position, allCombatActors, onVehicleHitActor, camera, (veh) => {
+      audio.playTireScreech(veh.pos.distanceTo(camera.position));
+    }, world.destructibles, handleDestructibleExplosion);
+    vehicles.updateCockpit(dt, null);
+    audio.updateVehicleAudio(dt, null, false);
+    const zPose = world.ziplines?.sampleRidePose?.(player.ziplineRide, dt, 14.5);
+    if (!zPose || zPose.finished) {
+      exitZiplineRide(false, true);
+      return;
+    }
+    player.pos.set(zPose.x, zPose.y, zPose.z);
+    player.vel.set(zPose.dirX * 14.5, zPose.dirY * 14.5, zPose.dirZ * 14.5);
+    player.grounded = false;
+    player.inWater = false;
+    player.swimming = false;
+    player.diving = false;
+    player.hitPunchPitch = THREE.MathUtils.lerp(player.hitPunchPitch, 0, Math.min(1, dt * 11));
+    player.hitPunchRoll = THREE.MathUtils.lerp(player.hitPunchRoll, zPose.roll, Math.min(1, dt * 10));
+    playerAvatar.root.visible = false;
+    playerAvatar.root.position.copy(player.pos);
+    playerAvatar.root.rotation.y = player.yaw;
+    playerAvatar.updateFirstPersonHidden(dt, { seated: false, voiceLevel: audio.getVoiceAmplitude(dt) });
     return;
   }
 
@@ -5519,8 +5747,8 @@ function updatePlayerLocomotion(dt) {
         vfx.spawnImpact(player.pos.clone(), new THREE.Vector3(0, 1, 0), 'stone', 0.85);
         showNotice('索降触地 · 5.5s 突入破敌高光窗口已激活！', 1800);
       }
-      // Realistic High-Altitude Fall Impact on Legs & HP (unparachuted drop > ~3.2m; parachute & fast-rope land safely!)
-      if (!wasParachute && !wasFastRope && !player.inWater && landedImpactVy > 9.0) {
+      // Realistic High-Altitude Fall Impact on Legs & HP (unparachuted drop > ~3.2m; parachute, fast-rope & zipline land safely!)
+      if (!wasParachute && !wasFastRope && !(player.ziplineSafeTimer > 0) && !player.inWater && landedImpactVy > 9.0) {
         player.fallDamageCount++;
         const fallDmg = Math.min(68, Math.round((landedImpactVy - 8.6) * 7.2));
         player.parts.legL = Math.max(15, player.parts.legL - fallDmg * 0.9);
@@ -5923,7 +6151,9 @@ function updateHUD(stats) {
   setCachedText('hudArmorTier', `${tierSpec.name} · 头 ${Math.round(player.helmetHp)}`);
   updateBodyPartDoll();
 
-  const stanceStr = player.transitRide
+  const stanceStr = player.ziplineRide
+    ? '滑索疾行'
+    : player.transitRide
     ? (player.transitRide.kind === 'crh380a' ? '搭乘动车' : '搭乘公交')
     : player.vehicle
     ? `${isLocalDriver() ? '驾驶' : '乘员'}[${player.vehicle.spec.seats?.[player.vehicleSeat]?.label || '座'}] · ${vehicles.countOccupants(player.vehicle)}/${player.vehicle.seats.length}`
@@ -6010,7 +6240,11 @@ function updateHUD(stats) {
     setCachedText('hudWeaponMeta', `${navStr} · ${turret.spec.caliber} · RMB稳镜 · F1主驾 · ${dynamicExitAction}`);
     setCachedHtml('hudAmmo', turret.overheated ? `过热 <span>泄压 ${heatPct}%</span>` : `∞ <span>热量 ${heatPct}%</span>`);
   } else {
-    const passTag = isLocalPassenger() ? `[乘员开火 · F1主驾 · ${dynamicExitAction}] ` : (player.fastRoping ? '[战术索降中 · 举枪自由开火] ' : '');
+    const passTag = isLocalPassenger()
+      ? `[乘员开火 · F1主驾 · ${dynamicExitAction}] `
+      : player.ziplineRide
+      ? '[滑索疾行中 · 360°自由开火 · Space跃下] '
+      : (player.fastRoping ? '[战术索降中 · 举枪自由开火] ' : '');
     setCachedText('hudWeaponName', def.category === 'THROWABLE' ? `${th.name} · 战术投掷` : def.name);
     if (def.category === 'MELEE') {
       setCachedText('hudWeaponMeta', `${passTag}近战 · 左轻挥55 / 右背刺210 · 1.24×移速 · F转刀`);
@@ -6088,16 +6322,21 @@ function updateHUD(stats) {
     }
   }
 
-  // Contextual Interact Prompt (V8.7: Transit Exit -> Throwback -> Dragon King -> Elevators -> Loot -> Vehicle -> Board Bus/CRH380A -> Vault!)
-  const nearThrowback = (!player.vehicle && !player.transitRide && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
-  const nearShrine = (!player.vehicle && !player.transitRide && !uiPaused) ? world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8) : null;
-  const nearElev = (!player.vehicle && !player.transitRide && !uiPaused) ? findNearestDanyangElevator(player.pos) : null;
-  const nearLoot = !player.vehicle && !player.transitRide && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
-  const nearVeh = !player.vehicle && !player.transitRide ? vehicles.findNearest(player.pos, 7.5) : null;
-  const nearTransit = (!player.vehicle && !player.transitRide && !uiPaused) ? world.danyangCity?.liveTraffic?.findNearestBoardableTransit?.(player.pos) : null;
+  // Contextual Interact Prompt (V9.0: Zipline Exit -> Transit Exit -> Throwback -> Dragon King -> Elevators -> Zipline Hook -> Loot -> Vehicle -> Board Bus/CRH380A -> Vault!)
+  const nearThrowback = (!player.vehicle && !player.transitRide && !player.ziplineRide && !uiPaused) ? weapons?.findNearestThrowbackGrenade?.(player.pos, player.team, 2.95) : null;
+  const nearShrine = (!player.vehicle && !player.transitRide && !player.ziplineRide && !uiPaused) ? world?.dragonShrine?.findNearestShrine?.(player.pos, 5.8) : null;
+  const nearElev = (!player.vehicle && !player.transitRide && !player.ziplineRide && !uiPaused) ? findNearestDanyangElevator(player.pos) : null;
+  const nearZip = (!player.vehicle && !player.transitRide && !player.ziplineRide && !uiPaused) ? world.ziplines?.findNearestAnchor?.(player.pos, 3.6) : null;
+  const nearLoot = !player.vehicle && !player.transitRide && !player.ziplineRide && director.mode === 'hazard' ? director.findNearestLootBox(player.pos, 4.8) : null;
+  const nearVeh = !player.vehicle && !player.transitRide && !player.ziplineRide ? vehicles.findNearest(player.pos, 7.5) : null;
+  const nearTransit = (!player.vehicle && !player.transitRide && !player.ziplineRide && !uiPaused) ? world.danyangCity?.liveTraffic?.findNearestBoardableTransit?.(player.pos) : null;
   const promptEl = $('interactPrompt');
   const adsFade = weapons && weapons.adsBlend > 0.25 ? (1 - THREE.MathUtils.smoothstep(weapons.adsBlend, 0.25, 0.65)) : 1;
-  if (player.transitRide && !uiPaused) {
+  if (player.ziplineRide && !uiPaused) {
+    setCachedText('interactPrompt', `滑索疾行中：${player.ziplineRide.label}（按 Space 空中跃下 / E 脱钩）`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = adsFade.toFixed(2);
+  } else if (player.transitRide && !uiPaused) {
     const rPose = world.danyangCity?.liveTraffic?.getTransitRidePose?.(player.transitRide);
     const stopTag = rPose?.atStop ? ` · ${rPose.atStop}` : '';
     setCachedText('interactPrompt', `按 E 下车（${rPose?.label || '丹阳城际交通'}${stopTag}）`);
@@ -6113,6 +6352,10 @@ function updateHUD(stats) {
     promptEl.style.opacity = '1';
   } else if (nearElev) {
     setCachedText('interactPrompt', `按 E ${nearElev.label}`);
+    promptEl.hidden = false;
+    promptEl.style.opacity = adsFade.toFixed(2);
+  } else if (nearZip) {
+    setCachedText('interactPrompt', `按 E 挂钩滑索：${nearZip.label}`);
     promptEl.hidden = false;
     promptEl.style.opacity = adsFade.toFixed(2);
   } else if (nearLoot && !activeLootBox && !uiPaused) {
@@ -6627,6 +6870,7 @@ function animate(now) {
       vaulting: Boolean(player.vaultState),
       swimming: player.swimming,
       diving: player.diving,
+      ziplining: Boolean(player.ziplineRide),
       airborne: !player.grounded && !player.swimming && !player.vehicle,
       sliding: player.slideTimer > 0,
       reloading: Boolean(weapons?.reloading || weapons?.plateInsertTimer > 0),
@@ -6680,6 +6924,16 @@ function animate(now) {
     postPipeline.uniforms.uPostQuality.value = governor.postQuality;
     postPipeline.uniforms.uAdsPip.value = pipActiveThisFrame ? 1.0 : 0.0;
     if (postPipeline.uniforms.uUnderwater) postPipeline.uniforms.uUnderwater.value = player.underwaterFactor;
+    if (postPipeline.uniforms.uRainLens) {
+      const targetRainLens = isInsideOpenZone(camera.position.x, camera.position.y, camera.position.z)
+        ? 0.0
+        : (preset.id === 'rain1640' ? 0.88 : preset.id === 'night' ? 0.24 : 0.0);
+      postPipeline.uniforms.uRainLens.value = THREE.MathUtils.lerp(
+        postPipeline.uniforms.uRainLens.value,
+        targetRainLens,
+        Math.min(1, dt * 6)
+      );
+    }
     postPipeline.uniforms.uTime.value = now * 0.001;
     atmosphere.updateSunScreenUniform(camera, postPipeline.uniforms.uSunScreenPos.value);
   }
@@ -6919,7 +7173,14 @@ async function boot() {
   weapons = new WeaponSystem(scene, camera, world.collider, vfx, audio, world.pond);
   weapons.autoReloadOnEmpty = player.assistMode;
   syncAssistUI();
-  if (world.destructibles) world.destructibles.vfx = vfx;
+  if (world.destructibles) {
+    world.destructibles.vfx = vfx;
+    world.destructibles.onPropBroken = (propId) => net?.sendPropBreak?.(propId);
+  }
+  world.onTrafficHorn = (x, z) => {
+    const dist = Math.hypot(x - player.pos.x, z - player.pos.z);
+    if (dist < 95) audio?.playTrafficHorn?.(dist);
+  };
   vehicles = new VehicleSystem(scene, world.collider, world.pond, vfx);
   vehicles.onVehicleDestroyed = (ev) => {
     const v = ev.vehicle;
@@ -6954,6 +7215,9 @@ async function boot() {
       }
       if (Array.isArray(m.openedLoot)) {
         for (const bid of m.openedLoot) markRemoteLootOpened(bid);
+      }
+      if (Array.isArray(m.brokenProps)) {
+        for (const pid of m.brokenProps) world.destructibles?.destroyPropById?.(pid);
       }
     },
     onTeamAssigned: (tm) => {
@@ -7014,6 +7278,9 @@ async function boot() {
     },
     onRemoteLootOpen: (m) => {
       if (m?.boxId !== undefined) markRemoteLootOpened(m.boxId);
+    },
+    onRemotePropBreak: (m) => {
+      if (m?.propId) world.destructibles?.destroyPropById?.(m.propId);
     },
     onRemoteVoice: (m) => {
       const dist = m.pos ? player.pos.distanceTo(new THREE.Vector3(m.pos.x, m.pos.y, m.pos.z)) : 12;
@@ -7215,6 +7482,8 @@ async function boot() {
       streetStats: world.danyangCity?.streetscape?.stats || null,
       liveTraffic: world.danyangCity?.liveTraffic?.getStats?.() || null,
       transitRide: player.transitRide ? { kind: player.transitRide.kind, label: player.transitRide.label } : null,
+      ziplines: world.ziplines?.getStats?.() || null,
+      ziplineRide: player.ziplineRide ? { id: player.ziplineRide.id, label: player.ziplineRide.label, dist: +player.ziplineRide.dist.toFixed(1) } : null,
       nightFactor: world.danyangCity?.getNightFactor?.() ?? 0,
       heroesLoaded: Boolean(world.danyangHeroes),
       stopsTotal: TACTICAL_STOPS.length,
@@ -7503,6 +7772,7 @@ async function boot() {
       pendingStunSnapshot = false;
       if (player.vehicle) exitVehicle(false);
       if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
       player.fastRoping = false;
       player.fastRopeCombatWindow = 0;
       player.fallDamageCount = 0;
@@ -7621,8 +7891,26 @@ async function boot() {
       });
       return true;
     },
+    getZiplinesSummary: () => ({
+      ...(world.ziplines?.getStats?.() || {}),
+      ziplineRides: player.ziplineRides || 0,
+      riding: Boolean(player.ziplineRide),
+      sampleCityZipline: world.ziplines?.ziplines?.find((z) => z.scope === 'danyang') || null,
+    }),
+    startNearestZipline: (id = null) => {
+      if (id && world.ziplines?.ziplines?.length) {
+        const z = world.ziplines.ziplines.find((it) => it.id === id);
+        if (z) {
+          player.pos.copy(z.a);
+          player.grounded = true;
+        }
+      }
+      return startZiplineRide();
+    },
+    detachZipline: (jumpDetach = true) => exitZiplineRide(jumpDetach, false),
+    triggerQuickRally: () => triggerQuickRally(),
     getV34Diagnostics: () => ({
-      version: '8.9.0',
+      version: '9.0.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -7782,6 +8070,7 @@ async function boot() {
     setPose: (sx, sy, sz, yaw = 0, pitch = 0) => {
       if (player.vehicle) exitVehicle(false);
       if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
       player.pos.copy(siteToWorld(sx, sy, sz));
       player.yaw = yaw;
       player.pitch = pitch;
@@ -7800,6 +8089,7 @@ async function boot() {
     setWorldPose: (wx, wy, wz, yaw = 0, pitch = 0) => {
       if (player.vehicle) exitVehicle(false);
       if (player.transitRide) player.transitRide = null;
+  if (player.ziplineRide) player.ziplineRide = null;
       player.pos.set(wx, wy, wz);
       player.yaw = yaw;
       player.pitch = pitch;
@@ -7915,7 +8205,12 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '8.9.0',
+      version: '9.0.0',
+      rainLens: +(postPipeline?.uniforms?.uRainLens?.value || 0).toFixed(3),
+      ziplineRides: player.ziplineRides || 0,
+      ziplining: Boolean(player.ziplineRide),
+      autoPlatesUsed: player.autoPlatesUsed || 0,
+      quickRallies: player.quickRallies || 0,
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),

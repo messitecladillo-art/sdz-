@@ -23,8 +23,11 @@ function spawnVirtualPlayer(port, roomId, idx) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=${roomId}&name=LoadBot_${idx}&team=auto`);
     const angle = (idx * 2.39996) % (Math.PI * 2);
-    // Distribute 60% inside campus core (15..95m around South Gate), 40% across 1.4km outer ring (140..360m)
-    const radius = idx % 5 < 3 ? (14 + (idx % 12) * 6.5) : (145 + (idx % 10) * 22);
+    // Distribute 75% across Campus & 1.4km Outer Ring (high close-range 3D crowd stress) + 25% across 23.07km² Danyang City (tests V9.0 Spatial Event AOI culling!)
+    const isOuterCity = idx % 4 === 3;
+    const radius = isOuterCity
+      ? (550 + (idx % 8) * 180)
+      : (idx % 5 < 3 ? (14 + (idx % 12) * 6.5) : (145 + (idx % 10) * 22));
     const baseX = -29.1 + Math.cos(angle) * radius;
     const baseZ = 165.0 + Math.sin(angle) * radius;
     const ops = ['student', 'xiaoyizi_human', 'xiaoyizi_frog', 'watcher', 'crt', 'porcelain', 'lens'];
@@ -32,8 +35,10 @@ function spawnVirtualPlayer(port, roomId, idx) {
     const client = {
       ws,
       idx,
+      isOuterCity,
       rxBytes: 0,
       rxMsgs: 0,
+      tickN: 0,
       baseX,
       baseZ,
       phase: idx * 0.7,
@@ -53,6 +58,7 @@ function spawnVirtualPlayer(port, roomId, idx) {
       client.timer = setInterval(() => {
         if (ws.readyState !== 1) return;
         client.phase += 0.16;
+        client.tickN++;
         const x = +(client.baseX + Math.cos(client.phase) * 3.8).toFixed(2);
         const z = +(client.baseZ + Math.sin(client.phase) * 3.8).toFixed(2);
         const yaw = +((-client.phase) % 6.28).toFixed(2);
@@ -63,6 +69,14 @@ function spawnVirtualPlayer(port, roomId, idx) {
           w: client.wpn,
           o: client.op,
         }));
+        // Outer Danyang City players emit periodic combat/voice events (~once/1.2s) exercising V9.0 450m/380m Spatial Event AOI!
+        if (client.isOuterCity && (client.tickN % 24) === (client.idx % 24)) {
+          ws.send(JSON.stringify(
+            (client.idx & 1) === 0
+              ? { type: 'fire', weaponId: client.wpn, origin: { x, y: 1.6, z }, dir: { x: 0, y: 0, z: -1 } }
+              : { type: 'voice', clipId: 'taunt_01', label: '丹阳分队呼叫' }
+          ));
+        }
       }, 50); // 20Hz live locomotion stream
       resolve(client);
     });
@@ -185,38 +199,39 @@ async function run() {
         srvBwKBps: serverBwKBps,
         perClientKBps,
         aoiRadiusM: afterStats.rooms?.[0]?.aoiRadiusM || 240,
+        aoiCulledEvents: Math.max(0, (afterStats.telemetry.aoiCulledEvents || 0) - (beforeStats.telemetry.aoiCulledEvents || 0)),
         backpressureDrops: afterStats.telemetry.backpressureDrops,
       };
       results.push(row);
       console.log(
         `[STRESS ${String(targetPlayers).padStart(3)}p] FPS=${row.avgFps} (p95=${row.p95Ms}ms p99=${row.p99Ms}ms) DC=${row.drawCalls} ` +
-        `vis=${row.visiblePeers} (rig=${row.fullRigPeers}+inst=${row.instancedPeers}) shd=${row.shadowPeers} anim=${row.animatedPeers} srvTick=${row.srvTickAvgMs}ms RSS=${row.srvRssMB}MB BW=${row.srvBwKBps}KB/s (${row.perClientKBps}KB/s/p) AOI=${row.aoiRadiusM}m`
+        `vis=${row.visiblePeers} (rig=${row.fullRigPeers}+inst=${row.instancedPeers}) shd=${row.shadowPeers} anim=${row.animatedPeers} srvTick=${row.srvTickAvgMs}ms RSS=${row.srvRssMB}MB BW=${row.srvBwKBps}KB/s (${row.perClientKBps}KB/s/p) AOI=${row.aoiRadiusM}m culledEvts=${row.aoiCulledEvents}`
       );
     }
 
     fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
-    fs.writeFileSync(path.join(ROOT, 'docs/qa_stress_report.json'), JSON.stringify({ version: '7.6.0', timestamp: new Date().toISOString(), results }, null, 2));
+    fs.writeFileSync(path.join(ROOT, 'docs/qa_stress_report.json'), JSON.stringify({ version: '9.0.0', timestamp: new Date().toISOString(), results }, null, 2));
 
     // Generate clean Markdown Report (including Before vs After Optimization telemetry!)
     const mdLines = [
-      '# SDZGTA V7.6 多人联机高并发压力测试与深度优化报告 (1 → 128 人)',
+      '# SDZGTA V9.0 多人联机高并发压力测试与深度优化报告 (1 → 128 人 · 省丹中×丹阳 23.07 km²)',
       '',
       '- 测试环境：Windows + RTX 4060 WebGL2 (1280×720 Real GPU Playwright) + Node.js 单进程 WebSocket 服务端',
-      '- 测试负载：每名虚拟玩家以 **20Hz** 持续广播实时位姿/姿态/武器/干员状态（60% 密集聚集于省丹中校园核心，40% 分布于 1.4km 丹阳外环）',
+      '- 测试负载：每名虚拟玩家以 **20Hz** 持续广播实时位姿/姿态/武器/干员状态（75% 聚集于省丹中校园核心与 1.4km 外环施压 3D 同屏，25% 分布于 23.07 km² 丹阳全城并周期触发开火/无线电语音，实测 V9.0 空间事件 AOI 裁剪）',
       '- 首轮摸底瓶颈定位（优化前 64p = 33.1 FPS / 854 DC；128p = 19.2 FPS / 1294 DC / 13.5 MB/s）：',
       '  - **客户端瓶颈**：每个远距远程玩家仍渲染完整 ~24 Mesh 精细人形 + 枪械附件，35 人同框直接暴涨 `+839 DC`。',
-      '  - **服务端瓶颈**：`48m–135m` 中距玩家与近身玩家同享 20Hz 全量广播，128 人同局产生 `105.8 KB/s/p` 冗余下行。',
-      '- V7.6 二轮针对性优化方案：',
-      '  1. **客户端混合人群实例化 (`MultiplayerClient.js` + `TacticalAvatar.js`)**：近距 `<= 38m` 最近的 **10 名玩家**保持 100% 精细 44 骨写实人形（最近 6 人投射动态阴影，`> 34m` 裁剪枪械微附件节省 `14 DC/人`）；**第 11–64 名或 `> 38m` 玩家**自动并入 **2 Draw Call GPU `InstancedMesh` 人群代理**（保留阵营/奶蛙配色、下蹲高度与步态起伏）。',
+      '  - **服务端瓶颈**：`48m–135m` 中距玩家与近身玩家同享 20Hz 全量广播，128 人同局产生 `105.8 KB/s/p` 冗余下行；全城跨区枪声/语音全房泛洪。',
+      '- V7.6 → V9.0 针对性优化方案：',
+      '  1. **客户端混合人群实例化 + 航位推算 (`MultiplayerClient.js` + `TacticalAvatar.js`)**：近距 `<= 38m` 最近的 **10 名玩家**保持 100% 精细 44 骨写实人形（最近 6 人投射动态阴影）；**第 11–64 名或 `> 38m` 玩家**并入 **2 DC GPU `InstancedMesh` 人群代理**；V9.0 新增 **速度外推航位推算 (`<= 0.16s`) + `±π` 最短弧平滑偏航 (`renderYaw`) + 滑索同步标志位 `2048`**。',
       '  2. **客户端 Zero-GC 就地解包 + 帧分片入房 (`welcome` 每帧 6 人) + Avatar 对象池复用 (上限 24)**。',
-      '  3. **服务端 3 级距离变频广播 (`server/index.mjs`)**：`<= 48m` 保持 **20Hz** 电竞近战同步，`48m–AOI` 自动降为 **10Hz** 中距步进，`> AOI` 为 **2Hz** 雷达同步；叠加自适应 AOI (`240 / 175 / 135m`) + 单帧批上限 (`36`) + `ws.bufferedAmount > 64KB` 背压护栏。',
+      '  3. **服务端 3 级距离变频 + V9.0 空间事件 AOI + 全局破坏状态同步 (`server/index.mjs`)**：位姿保持 `<= 48m` **20Hz** / `48m–AOI` **10Hz** / `> AOI` **2Hz**；开火（`450m`）、投掷物（`520m`）与无线电语音（`380m`）执行 `broadcastAOI` 裁剪，消除跨城 1–4km 战斗包风暴；同步全房可破坏物件（`prop_break` + `welcome.brokenProps`）。',
       '',
-      '## 优化后实测分级数据表',
+      '## V9.0 优化后实测分级数据表',
       '',
-      '| 同房人数 | 客户端均帧 (FPS) | p50 (ms) | p95 (ms) | p99 (ms) | Draw Calls | 可见玩家(精模+实例) | 阴影玩家 | 服务端Tick(ms) | 服务端RSS(MB) | 总出站带宽(KB/s) | 单人下行(KB/s) | 自适应AOI |',
+      '| 同房人数 | 客户端均帧 (FPS) | p50 (ms) | p95 (ms) | p99 (ms) | Draw Calls | 可见玩家(精模+实例) | 阴影玩家 | 服务端Tick(ms) | 服务端RSS(MB) | 总出站带宽(KB/s) | 单人下行(KB/s) | AOI半径 / 裁剪事件 |',
       '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
       ...results.map((r) =>
-        `| ${r.players} | **${r.avgFps}** | ${r.p50Ms} | ${r.p95Ms} | ${r.p99Ms} | ${r.drawCalls} | ${r.visiblePeers} (${r.fullRigPeers}+${r.instancedPeers}) | ${r.shadowPeers} | ${r.srvTickAvgMs} | ${r.srvRssMB} | ${r.srvBwKBps} | ${r.perClientKBps} | ${r.aoiRadiusM}m |`
+        `| ${r.players} | **${r.avgFps}** | ${r.p50Ms} | ${r.p95Ms} | ${r.p99Ms} | ${r.drawCalls} | ${r.visiblePeers} (${r.fullRigPeers}+${r.instancedPeers}) | ${r.shadowPeers} | ${r.srvTickAvgMs} | ${r.srvRssMB} | ${r.srvBwKBps} | ${r.perClientKBps} | ${r.aoiRadiusM}m / ${r.aoiCulledEvents} |`
       ),
       '',
       '## 优化前后关键档位实测对比',
