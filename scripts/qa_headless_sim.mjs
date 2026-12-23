@@ -3688,6 +3688,48 @@ async function run() {
     assert.ok(overshoot < 0.65, `Exponential stall-decay during 260ms stall must cap extrapolation overshoot <0.65m (got ${overshoot.toFixed(3)}m)`);
   });
 
+  // 56. Check 70: V9.1.1 Shift Sprint + Visceral 6-Layer Gunfire Feedback (Caliber Recoil, Muzzle-Brake Sparks/Smoke, Impact Dust & 240Hz Tracers)!
+  check('V9.1.1 Shift sprint binding + visceral caliber-scaled recoil, muzzle-brake sparks/smoke, impact dust & 240Hz non-culled tracers', () => {
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(mainSrc.includes('isSprinting = (shiftHeld || touchHud.joy.sprint)') && mainSrc.includes('fireFovKick'), 'main.js must bind Shift to sprint and apply camera fireFovKick & hitPunchPitch');
+    const audioSrc = fs.readFileSync(path.join(ROOT, 'src/game/audio/ProceduralAudio.js'), 'utf8');
+    assert.ok(audioSrc.includes('_gunClipCurve') && audioSrc.includes('createWaveShaper'), 'ProceduralAudio.playGunshot must use WaveShaper ballistic saturation & outdoor canyon reflection tail');
+
+    const fbScene = new THREE.Scene();
+    const fbCam = new THREE.PerspectiveCamera(74, 16 / 9, 0.05, 500);
+    fbCam.position.set(0, 1.62, 0);
+    fbCam.updateMatrixWorld();
+    const fbVfx = new VFXPool(fbScene);
+    const fbWpn = new WeaponSystem(fbScene, fbCam, collider, fbVfx, null);
+
+    // 1. AWM .300 Win Mag must deliver heavy shoulder kick, delayed bolt-pull, muzzle-brake sparks & propellant smoke!
+    fbWpn.equip('awm');
+    fbWpn.drawTimer = 0;
+    const awmShot = fbWpn.fire(new THREE.Vector3(0, 1.62, -0.5), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+    assert.ok(awmShot && awmShot.camPunch >= 0.035 && awmShot.fovKick >= 1.8, `AWM must return strong camPunch & fovKick (got ${JSON.stringify(awmShot)})`);
+    assert.ok(fbWpn.kickZ >= 0.11 && fbWpn.kickPitch >= 0.12 && fbWpn.crosshairKick >= 10, `AWM 1P viewmodel kick must be heavy (kickZ=${fbWpn.kickZ}, kickPitch=${fbWpn.kickPitch}, xhair=${fbWpn.crosshairKick})`);
+    assert.ok(fbWpn.boltAnimDelay >= 0.10, 'AWM must delay bolt-pull hand animation >=100ms so recoil slam registers visually');
+    assert.ok(fbVfx.sparkItems.length >= 6 && fbVfx.shockwaveItems.length >= 1, `AWM muzzle brake must emit sparks (>=6, got ${fbVfx.sparkItems.length}) and additive shockwave flash (>=1, got ${fbVfx.shockwaveItems.length})`);
+    assert.equal(fbVfx.smokeItems.length, 0, 'Muzzle flash must NOT spawn opaque smoke-grenade spheres in front of 1P sightline');
+
+    // 2. Caliber scaling: MP5K kick must be noticeably lighter than AWM
+    fbWpn.equip('mp5k');
+    fbWpn.drawTimer = 0;
+    fbWpn.fireCooldown = 0;
+    const mp5Shot = fbWpn.fire(new THREE.Vector3(0, 1.62, -0.5), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+    assert.ok(mp5Shot.camPunch < awmShot.camPunch * 0.4, 'MP5K camPunch must be much lighter than AWM .300 Win Mag');
+
+    // 3. 240Hz (dt = 1/240s) tracer anti-cull check on slower 9mm MP5K: MUST emit visible tracer without segL culling!
+    fbVfx.tracerItems.length = 0;
+    fbWpn.update(1 / 240, [], null, null);
+    assert.ok(fbVfx.tracerItems.length >= 1, `240Hz local 9mm shot must still render visible tracer streak (got ${fbVfx.tracerItems.length})`);
+
+    // 4. Downrange solid impact must emit both sparks and a decorative dust puff
+    const smBefore = fbVfx.smokeItems.length;
+    fbVfx.spawnImpact(new THREE.Vector3(0, 1.5, -45), new THREE.Vector3(0, 0, 1), 'stone', 1.2);
+    assert.ok(fbVfx.smokeItems.length > smBefore, 'Downrange stone bullet impact must spawn decorative dust plume');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
   console.log(`\n[SDZGTA V9.1 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });

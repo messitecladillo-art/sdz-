@@ -3529,13 +3529,18 @@ function tryFireLocal(opts = {}) {
   });
   if (fired) {
     player.shotsFired++;
-    const recoilScale = (player.assistMode ? 0.48 : 1.0) * (player.coverBraced ? 0.58 : 1.0);
+    const recoilScale = (player.assistMode ? 0.66 : 1.0) * (player.coverBraced ? 0.58 : 1.0);
     const pitchKick = fired.pitchKick * recoilScale;
     const yawKick = fired.yawKick * recoilScale;
     player.pitch = THREE.MathUtils.clamp(player.pitch + pitchKick, -1.45, 1.45);
     player.yaw += yawKick;
-    player.recoilRecoverPitch = Math.min(0.14, player.recoilRecoverPitch + pitchKick * 0.55);
+    player.recoilRecoverPitch = Math.min(0.16, player.recoilRecoverPitch + pitchKick * 0.58);
     player.recoilRecoverYaw = THREE.MathUtils.clamp(player.recoilRecoverYaw + yawKick * 0.45, -0.08, 0.08);
+    // V9.1.1 Visceral 1P Camera Concussion View-Punch & Micro-FOV Kick (recovers cleanly without hurting aim!)
+    const punch = (fired.camPunch || 0.014) * (player.ads ? 0.62 : 1.0);
+    player.hitPunchPitch = THREE.MathUtils.clamp(player.hitPunchPitch + punch, -0.095, 0.095);
+    player.hitPunchRoll = THREE.MathUtils.clamp(player.hitPunchRoll + (Math.random() < 0.5 ? -1 : 1) * punch * 0.48, -0.065, 0.065);
+    player.fireFovKick = Math.min(3.4, (player.fireFovKick || 0) + (fired.fovKick || 0.65) * (player.ads ? 0.55 : 1.0));
     player.lastFireTime = performance.now();
     playerAvatar.triggerFireKick();
     // Classic CS:GO AWP unscoping after bolt shot
@@ -4911,8 +4916,8 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyC') {
     if (player.vehicle) {
       switchLocalVehicleSeat(player.vehicleSeat + 1);
-    } else if (Math.hypot(player.vel.x, player.vel.z) > 4.6 && !keys.has('ShiftLeft') && !keys.has('ShiftRight')) {
-      triggerTacticalSlide(12.8);
+    } else if (Math.hypot(player.vel.x, player.vel.z) > 4.4) {
+      triggerTacticalSlide(13.2);
     } else {
       player.toggleCrouch = !player.toggleCrouch;
     }
@@ -5463,7 +5468,19 @@ function updatePlayerLocomotion(dt) {
         voiceLevel: audio.getVoiceAmplitude(dt),
       });
     }
+    player.sprinting = false;
     return;
+  }
+
+  // Pressing Shift + movement auto-uncrouches from toggle-crouch (still gated by ceiling headroom!)
+  if (
+    (keys.has('ShiftLeft') || keys.has('ShiftRight')) &&
+    !player.ads &&
+    !player.ctrlCrouch &&
+    player.slideTimer <= 0 &&
+    (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD'))
+  ) {
+    player.toggleCrouch = false;
   }
 
   // Realistic crouch stand-up headroom guard (NEVER clip head upward into desks, stairs or low ceilings!)
@@ -5506,7 +5523,7 @@ function updatePlayerLocomotion(dt) {
     }
   }
 
-  let isSilentWalk = false;
+  let isSprinting = false;
   let moveInputMag = 0;
   if (player.slideTimer > 0) {
     player.slideTimer -= dt;
@@ -5516,15 +5533,16 @@ function updatePlayerLocomotion(dt) {
   } else {
     const fwdIn = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) - touchHud.joy.y;
     const latIn = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touchHud.joy.x;
-    isSilentWalk = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.crouch && !player.downed;
-    const weaponWeight = weapons?.activeDef?.moveSpeedMult || 1.0;
-    const firingPace = (weapons && weapons.combatHoldTimer > 0.10 && weapons.activeDef?.category !== 'MELEE') ? 0.86 : 1.0;
-    const baseRun = (touchHud.joy.sprint ? 7.2 : 5.35) * weaponWeight * firingPace;
-    const waterMult = player.swimming ? 0.52 : player.inWater ? 0.64 : 1.0;
-    const moveSpeed = (player.downed ? 1.3 : player.fastRoping ? 1.4 : player.parachute ? 12.0 : player.crouch ? 2.25 : isSilentWalk ? 2.45 : player.ads ? 2.75 : baseRun) * waterMult;
-
+    const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const mag = Math.hypot(fwdIn, latIn);
     moveInputMag = mag;
+    isSprinting = (shiftHeld || touchHud.joy.sprint) && mag > 0.1 && !player.crouch && !player.downed && !player.ads;
+    const weaponWeight = weapons?.activeDef?.moveSpeedMult || 1.0;
+    const firingPace = (weapons && weapons.combatHoldTimer > 0.10 && weapons.activeDef?.category !== 'MELEE') ? 0.86 : 1.0;
+    const baseMove = (isSprinting ? 7.25 : 4.85) * weaponWeight * firingPace;
+    const waterMult = player.swimming ? 0.52 : player.inWater ? 0.64 : 1.0;
+    const moveSpeed = (player.downed ? 1.3 : player.fastRoping ? 1.4 : player.parachute ? 12.0 : player.crouch ? 2.25 : player.ads ? 2.75 : baseMove) * waterMult;
+
     const norm = mag > 1 ? 1 / mag : 1;
     const c = Math.cos(player.yaw), s = Math.sin(player.yaw);
     const targetVx = (latIn * norm * c - fwdIn * norm * s) * moveSpeed;
@@ -5536,6 +5554,7 @@ function updatePlayerLocomotion(dt) {
     player.vel.x += (targetVx - player.vel.x) * blend;
     player.vel.z += (targetVz - player.vel.z) * blend;
   }
+  player.sprinting = isSprinting;
 
   // V7.6 High-Hz Running Jump Timers: Coyote Time (0.13s), Jump Buffer (0.14s), Liftoff Guard (0.095s)
   if (player.grounded && !player.swimming) player.coyoteTimer = 0.13;
@@ -5787,7 +5806,7 @@ function updatePlayerLocomotion(dt) {
     player.foliageTouches++;
     vfx.spawnFoliageRustle({ x: player.pos.x, y: player.pos.y + 0.9, z: player.pos.z }, player.vel, 5);
     audio.playFoliageRustle(horizSpeed, 0);
-    if (!isSilentWalk && !player.crouch) director?.emitSound?.(player.pos, 'step');
+    if (!player.crouch) director?.emitSound?.(player.pos, 'step');
   }
   // V5.7 Tactical Slide surface friction dust trail
   if (player._slideFxCd > 0) player._slideFxCd = Math.max(0, player._slideFxCd - dt);
@@ -5795,8 +5814,8 @@ function updatePlayerLocomotion(dt) {
     player._slideFxCd = 0.09;
     vfx.spawnFootContact(player.pos, player.inWater ? 'water' : player.surface, 1.25);
   }
-  // CS:GO Silent Walk (Shift) & Crouch emit zero audible footsteps!
-  if (player.grounded && horizSpeed > 1.2 && !isSilentWalk && !player.crouch && player.slideTimer <= 0) {
+  // Crouch (Ctrl) emits zero audible footsteps; Shift sprints with brisk stride cadence!
+  if (player.grounded && horizSpeed > 1.2 && !player.crouch && player.slideTimer <= 0) {
     player.stepPhase += horizSpeed * dt * 2.2;
     const half = Math.floor(player.stepPhase / Math.PI);
     if (half !== player.lastStepHalf) {
@@ -5965,7 +5984,8 @@ function updateCamera(dt) {
   // In True PiP Dual-Render Scope mode: outer camera maintains natural 64° peripheral FOV while 3D lens zooms 3.2x / 4x / 9.5x!
   const awpFov = player.awpZoomStage === 1 ? 34 : def.adsFov;
   const adsFov = usePipNow ? 64 : (def.id === 'awm' ? awpFov : (def.optic === '4x' ? def.adsFov : 58));
-  const targetFov = drivingNow
+  player.fireFovKick = THREE.MathUtils.lerp(player.fireFovKick || 0, 0, Math.min(1, dt * 20));
+  const baseTargetFov = drivingNow
     ? (player.vehicle.domain === 'space' ? 76 : 70)
     : turretNow
     ? (player.ads ? (turretNow.spec.adsFov || 48) : 72)
@@ -5973,11 +5993,15 @@ function updateCamera(dt) {
     ? adsFov
     : player.slideTimer > 0
     ? 80
+    : (player.sprinting && Math.hypot(player.vel.x, player.vel.z) > 5.6)
+    ? 78.5
     : player.firstPerson
     ? 74
     : 64;
-  if (Math.abs(camera.fov - targetFov) > 0.08) {
-    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 16));
+  const targetFov = baseTargetFov + (drivingNow ? 0 : (player.fireFovKick || 0));
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    const fovRate = (player.fireFovKick || 0) > 0.2 ? 36 : 16;
+    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * fovRate));
     camera.updateProjectionMatrix();
   }
 
@@ -6003,11 +6027,13 @@ function updateCamera(dt) {
     }
   }
 
-  // Live CS:GO Dynamic Crosshair Gap (cached DOM refs + dirty-threshold to prevent per-frame style thrash!)
+  // Live CS:GO Dynamic Crosshair Gap + V9.1.1 Instant Firing Kick & Gold Flash!
   if (!showLegacyScope && !usePipNow && !drivingNow) {
     const spd = Math.hypot(player.vel.x, player.vel.z);
     const dynSpread = weapons.getDynamicSpread(spd, player.grounded, player.crouch, player.ads);
-    const gapPx = THREE.MathUtils.clamp(2.2 + dynSpread * 380, 2.0, 22.0);
+    const fireKickPx = weapons.crosshairKick || 0;
+    const gapPx = THREE.MathUtils.clamp(2.2 + dynSpread * 380 + fireKickPx, 2.0, 30.0);
+    chEl.classList.toggle('firing-kick', fireKickPx > 1.8);
     if (Math.abs(gapPx - _crosshairDom.lastGap) > 0.08) {
       _crosshairDom.lastGap = gapPx;
       const g = gapPx.toFixed(1);
@@ -6158,7 +6184,7 @@ function updateHUD(stats) {
     ? (player.transitRide.kind === 'crh380a' ? '搭乘动车' : '搭乘公交')
     : player.vehicle
     ? `${isLocalDriver() ? '驾驶' : '乘员'}[${player.vehicle.spec.seats?.[player.vehicleSeat]?.label || '座'}] · ${vehicles.countOccupants(player.vehicle)}/${player.vehicle.seats.length}`
-    : `${player.downed ? '重伤' : player.vaultState ? (player.vaultState.kind === 'mantle' ? '攀爬' : '翻越') : player.diving ? '潜水' : player.swimming ? '漂浮游泳' : !player.grounded && !player.parachute ? '腾空' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.coverBraced ? (player.crouch ? '蹲架' : '架枪') : player.foliageOverlap > 0.18 ? '灌木潜行' : player.crouch ? '下蹲' : (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? '静步' : player.inWater ? '涉水' : '站立'}`;
+    : `${player.downed ? '重伤' : player.vaultState ? (player.vaultState.kind === 'mantle' ? '攀爬' : '翻越') : player.diving ? '潜水' : player.swimming ? '漂浮游泳' : !player.grounded && !player.parachute ? '腾空' : player.slideTimer > 0 ? '滑铲' : player.parachute ? '伞降' : player.coverBraced ? (player.crouch ? '蹲架' : '架枪') : player.foliageOverlap > 0.18 ? '灌木潜行' : player.crouch ? '下蹲' : (player.sprinting && Math.hypot(player.vel.x, player.vel.z) > 5.2) ? '奔跑' : player.inWater ? '涉水' : '站立'}`;
   setCachedText('hudStance', stanceStr);
   const o2Row = $('oxygenRow');
   if (o2Row) {
@@ -6257,7 +6283,7 @@ function updateHUD(stats) {
       setCachedText('hudWeaponMeta', throwHint);
       setCachedHtml('hudAmmo', `${weapons.throwableCounts[th.id] || 0} <span>${th.short || '投掷'}</span>`);
     } else {
-      setCachedText('hudWeaponMeta', `${passTag}${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · B武备 · Q切枪 · F检视`);
+      setCachedText('hudWeaponMeta', `${passTag}${def.caliber} · ${weapons.reloading ? '换弹中…' : st.auto ? '全自动' : '单发'} · Shift奔跑 · B武备 · Q切枪 · F检视`);
       setCachedHtml('hudAmmo', `${st.ammo} <span>/ ${st.reserve}</span>`);
     }
   }
@@ -6636,7 +6662,6 @@ function animate(now) {
     const spd = Math.hypot(player.vel.x, player.vel.z);
     const camRightX = Math.cos(player.yaw), camRightZ = -Math.sin(player.yaw);
     const strafeVel = player.vel.x * camRightX + player.vel.z * camRightZ;
-    const isSilentWalkNow = keys.has('ShiftLeft') || keys.has('ShiftRight');
     weapons.updateViewModel(dt, player.firstPerson || player.ads, player.ads, spd > 0.3, spd, isLocalDriver() || isLocalTurretGunner(), {
       usePip: pipActiveThisFrame,
       pipTexture: pipTarget.texture,
@@ -6644,7 +6669,7 @@ function animate(now) {
       breathHold: player.breathHold,
       strafeVel,
       crouch: player.crouch,
-      sprinting: spd > 4.2 && !player.crouch && !isSilentWalkNow && !player.ads && !player.vehicle && !player.vaultState,
+      sprinting: Boolean(player.sprinting && spd > 5.2 && !player.crouch && !player.ads && !player.vehicle && !player.vaultState),
       firingHeld: Boolean((mouseDownLeft || touchHud.firing) && !isLocalDriver() && !isLocalTurretGunner()),
       swimming: player.swimming,
       inWater: player.inWater,
@@ -8269,6 +8294,8 @@ async function boot() {
       autoPlatesUsed: player.autoPlatesUsed || 0,
       quickRallies: player.quickRallies || 0,
       viewModelRotY: +(weapons?.viewModelPivot?.rotation?.y || 0).toFixed(4),
+      sprinting: Boolean(player.sprinting),
+      horizSpeed: +Math.hypot(player.vel.x, player.vel.z).toFixed(2),
       sprintBlend: +(weapons?.sprintBlend || 0).toFixed(3),
       runGunBlend: +(weapons?.runGunBlend || 0).toFixed(3),
       combatHoldTimer: +(weapons?.combatHoldTimer || 0).toFixed(3),

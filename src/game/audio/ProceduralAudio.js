@@ -456,59 +456,93 @@ export class ProceduralAudio {
     const atten = Math.max(0.04, 1 / (1 + distance * 0.032));
     const t = this.ctx.currentTime;
     const profiles = {
-      qbz191: { freq: 1120, punch: 145, dur: 0.14, gain: 0.56, click: 3200 },
-      akm: { freq: 740, punch: 96, dur: 0.19, gain: 0.70, click: 2400 },
-      awm: { freq: 520, punch: 66, dur: 0.36, gain: 0.88, click: 1900 },
-      s12k: { freq: 600, punch: 78, dur: 0.25, gain: 0.80, click: 2100 },
-      mp5k: { freq: 1520, punch: 192, dur: 0.095, gain: 0.44, click: 3800 },
-      qsz92: { freq: 1680, punch: 175, dur: 0.09, gain: 0.48, click: 4200 },
+      qbz191: { freq: 1220, body: 340, punch: 142, dur: 0.16, gain: 0.72, subGain: 0.80, click: 3200, tail: 0.32 },
+      akm:    { freq: 820,  body: 270, punch: 124, dur: 0.21, gain: 0.86, subGain: 0.92, click: 2400, tail: 0.38 },
+      awm:    { freq: 580,  body: 215, punch: 148, dur: 0.42, gain: 1.05, subGain: 1.12, click: 1900, tail: 0.56 },
+      s12k:   { freq: 640,  body: 235, punch: 136, dur: 0.28, gain: 0.96, subGain: 1.02, click: 2100, tail: 0.44 },
+      mp5k:   { freq: 1620, body: 410, punch: 185, dur: 0.11, gain: 0.58, subGain: 0.62, click: 3800, tail: 0.24 },
+      qsz92:  { freq: 1750, body: 430, punch: 172, dur: 0.11, gain: 0.62, subGain: 0.66, click: 4200, tail: 0.26 },
     };
     const p = profiles[weaponId] || profiles.qbz191;
-    const wetAmt = indoor ? 0.82 : Math.min(0.75, 0.36 + distance * 0.008);
+    const wetAmt = indoor ? 0.85 : Math.min(0.75, 0.38 + distance * 0.008);
 
-    // 1. Supersonic crack noise burst
+    // Lazy cached soft-clip saturation curve for visceral transient ballistic snap (0 per-shot GC)
+    if (!this._gunClipCurve) {
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) {
+        const x = (i / 127.5) - 1;
+        curve[i] = Math.tanh(x * 2.65);
+      }
+      this._gunClipCurve = curve;
+    }
+
+    // 1. Saturated supersonic muzzle-blast crack + low-mid propellant body
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.setValueAtTime(p.freq * (indoor ? 1.15 : 1.0) * Math.max(0.45, 1 - distance * 0.004), t);
-    bp.Q.value = indoor ? 1.25 : 0.82;
+    bp.Q.value = indoor ? 1.15 : 0.72;
+    const bodyF = this.ctx.createBiquadFilter();
+    bodyF.type = 'peaking';
+    bodyF.frequency.setValueAtTime(p.body, t);
+    bodyF.gain.setValueAtTime(distance < 4 ? 7.5 : 3.5, t);
+    const shaper = this.ctx.createWaveShaper();
+    shaper.curve = this._gunClipCurve;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, t);
-    g.gain.exponentialRampToValueAtTime(p.gain * atten, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + p.dur * (indoor ? 1.35 : 1.0));
-    src.connect(bp).connect(g);
+    g.gain.exponentialRampToValueAtTime(p.gain * atten, t + 0.0018);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + p.dur * (indoor ? 1.38 : 1.05));
+    src.connect(bp).connect(bodyF).connect(shaper).connect(g);
     this._route(g, wetAmt);
     src.start(t);
-    src.stop(t + p.dur * 1.5);
+    src.stop(t + p.dur * 1.55);
 
-    // 2. Sub-bass chamber thump
+    // 2. Chest-thumping sub-bass chamber pressure wave
     const osc = this.ctx.createOscillator();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(p.punch, t);
-    osc.frequency.exponentialRampToValueAtTime(28, t + 0.095);
+    osc.frequency.exponentialRampToValueAtTime(26, t + (weaponId === 'awm' ? 0.165 : 0.105));
     const og = this.ctx.createGain();
-    og.gain.setValueAtTime(p.gain * 0.74 * atten, t);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.115);
+    og.gain.setValueAtTime(p.subGain * 0.82 * atten, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + (weaponId === 'awm' ? 0.185 : 0.125));
     osc.connect(og);
-    this._route(og, wetAmt * 0.45);
+    this._route(og, wetAmt * 0.42);
     osc.start(t);
-    osc.stop(t + 0.125);
+    osc.stop(t + (weaponId === 'awm' ? 0.20 : 0.135));
 
-    // 3. Close-up mechanical bolt/striker metallic ping (1P presence)
+    // 3. Outdoor urban canyon slapback echo tail (audible boulevard reflection on high-caliber shots!)
+    if (!indoor && distance < 14) {
+      const tailSrc = this.ctx.createBufferSource();
+      tailSrc.buffer = this.noiseBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(weaponId === 'awm' ? 880 : 1050, t + 0.035);
+      lp.frequency.exponentialRampToValueAtTime(240, t + p.tail);
+      const tg = this.ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, t + 0.03);
+      tg.gain.exponentialRampToValueAtTime((weaponId === 'awm' ? 0.28 : 0.18) * atten, t + 0.055);
+      tg.gain.exponentialRampToValueAtTime(0.0001, t + p.tail);
+      tailSrc.connect(lp).connect(tg);
+      this._route(tg, 0.55);
+      tailSrc.start(t + 0.03);
+      tailSrc.stop(t + p.tail + 0.03);
+    }
+
+    // 4. Close-up mechanical bolt/striker metallic ping (1P presence)
     if (distance < 3.5) {
       const mOsc = this.ctx.createOscillator();
       mOsc.type = 'sine';
-      mOsc.frequency.setValueAtTime(p.click, t + 0.012);
+      mOsc.frequency.setValueAtTime(p.click, t + 0.010);
       mOsc.frequency.exponentialRampToValueAtTime(p.click * 0.62, t + 0.048);
       const mg = this.ctx.createGain();
-      mg.gain.setValueAtTime(0.0001, t + 0.012);
-      mg.gain.exponentialRampToValueAtTime(0.11 * atten, t + 0.015);
-      mg.gain.exponentialRampToValueAtTime(0.0001, t + 0.052);
+      mg.gain.setValueAtTime(0.0001, t + 0.010);
+      mg.gain.exponentialRampToValueAtTime(0.15 * atten, t + 0.014);
+      mg.gain.exponentialRampToValueAtTime(0.0001, t + 0.054);
       mOsc.connect(mg);
       this._route(mg, 0.18);
-      mOsc.start(t + 0.012);
-      mOsc.stop(t + 0.056);
+      mOsc.start(t + 0.010);
+      mOsc.stop(t + 0.058);
     }
   }
 

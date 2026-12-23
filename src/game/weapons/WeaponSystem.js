@@ -69,6 +69,7 @@ export class WeaponSystem {
     this.autoReloadOnEmpty = true;
     this.boltActionTimer = 0;
     this.boltActionDuration = 1.05;
+    this.boltAnimDelay = 0;
     this.boltShellEjected = false;
     this.adsBlend = 0;
     this.breathHold = false;
@@ -79,10 +80,14 @@ export class WeaponSystem {
     this._wallCheckAcc = 0.04;
     this._wallTargetPull = 0;
     this.muzzleFlashVis = 0;
+    this._muzzleFlashScale = 1.35;
     this.muzzleRoll = 0;
     this.barrelHeat = 0;
     this.recoilPitch = 0;
     this.recoilYaw = 0;
+    this.kickPitch = 0;
+    this.kickRoll = 0;
+    this.crosshairKick = 0;
     this.spreadBloom = 0;
     this.sprayCount = 0;
     this.sprayResetTimer = 0;
@@ -173,6 +178,11 @@ export class WeaponSystem {
     this.reloadTimer = 0;
     this.reloadStage = 0;
     this.boltActionTimer = 0;
+    this.boltAnimDelay = 0;
+    this.kickZ = 0;
+    this.kickPitch = 0;
+    this.kickRoll = 0;
+    this.crosshairKick = 0;
     this.inspectTimer = 0;
     this.inspectStage = 0;
     this._interruptPos.set(0, 0, 0);
@@ -610,16 +620,16 @@ export class WeaponSystem {
     let pitchScale = 1.0;
     let yawPattern = 0;
     if (sIdx <= 2) {
-      pitchScale = 0.58;
+      pitchScale = 0.80;
       yawPattern = (Math.random() - 0.5) * 0.25;
     } else if (sIdx <= 9) {
-      pitchScale = 1.02;
+      pitchScale = 1.05;
       yawPattern = 0.28 + (Math.random() - 0.45) * 0.45;
     } else if (sIdx <= 16) {
-      pitchScale = 0.32;
+      pitchScale = 0.36;
       yawPattern = -1.65 + (Math.random() - 0.5) * 0.45;
     } else {
-      pitchScale = 0.26;
+      pitchScale = 0.28;
       yawPattern = 1.75 + (Math.random() - 0.5) * 0.55;
     }
 
@@ -627,19 +637,36 @@ export class WeaponSystem {
     const yawKick = def.recoilYaw * yawPattern * crouchMult * adsMult;
     this.recoilPitch += pitchKick;
     this.recoilYaw += yawKick;
-    this.spreadBloom = Math.min(0.055, this.spreadBloom + (sIdx <= 2 ? 0.0018 : ads ? 0.0028 : 0.0062) * crouchMult);
-    this.kickZ = Math.min(0.095, this.kickZ + 0.046);
-    this.boltKick = 0.075;
-    this.charmSwing += 0.35;
-    this.muzzleFlashVis = 1.0;
-    this.muzzleRoll = Math.random() * Math.PI * 2;
-    this.barrelHeat = Math.min(1.0, this.barrelHeat + 0.24);
+    this.spreadBloom = Math.min(0.055, this.spreadBloom + (sIdx <= 2 ? 0.0028 : ads ? 0.0032 : 0.0068) * crouchMult);
 
-    this.vfx?.spawnMuzzleFlash(muzzleOrigin, aimDir);
+    // V9.1.1 Caliber-Specific Visceral 1P Recoil, Muzzle Blast & Crosshair Kick Profile
+    const KICK_PROFILE = {
+      awm:    { z: 0.135, pitch: 0.165, roll: 0.052, flash: 2.05, xhair: 15.0, camPunch: 0.042, fovKick: 2.1 },
+      s12k:   { z: 0.115, pitch: 0.138, roll: 0.044, flash: 1.85, xhair: 13.5, camPunch: 0.034, fovKick: 1.7 },
+      akm:    { z: 0.078, pitch: 0.088, roll: 0.028, flash: 1.50, xhair: 8.2,  camPunch: 0.017, fovKick: 0.85 },
+      qbz191: { z: 0.064, pitch: 0.066, roll: 0.022, flash: 1.38, xhair: 6.8,  camPunch: 0.013, fovKick: 0.65 },
+      qsz92:  { z: 0.062, pitch: 0.105, roll: 0.024, flash: 1.22, xhair: 7.0,  camPunch: 0.013, fovKick: 0.55 },
+      mp5k:   { z: 0.048, pitch: 0.048, roll: 0.018, flash: 1.18, xhair: 5.4,  camPunch: 0.009, fovKick: 0.45 },
+    };
+    const kp = KICK_PROFILE[def.id] || KICK_PROFILE.qbz191;
+    const adsKickMul = ads ? 0.58 : 1.0;
+    this.kickZ = Math.min(0.165, this.kickZ + kp.z * adsKickMul);
+    this.kickPitch = Math.min(0.22, this.kickPitch + kp.pitch * adsKickMul);
+    this.kickRoll = THREE.MathUtils.clamp(this.kickRoll + (Math.random() < 0.5 ? -1 : 1) * kp.roll * adsKickMul, -0.09, 0.09);
+    this.crosshairKick = Math.min(22, this.crosshairKick + kp.xhair * (ads ? 0.5 : 1.0));
+    this.boltKick = def.id === 'awm' ? 0.02 : 0.085;
+    this.charmSwing += 0.48;
+    this.muzzleFlashVis = 1.0;
+    this._muzzleFlashScale = kp.flash;
+    this.muzzleRoll = Math.random() * Math.PI * 2;
+    this.barrelHeat = Math.min(1.0, this.barrelHeat + (def.id === 'awm' || def.id === 's12k' ? 0.42 : 0.26));
+
+    this.vfx?.spawnMuzzleFlash(visMuzzle || muzzleOrigin, aimDir, def.id);
     _right.crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
     if (def.id === 'awm') {
-      // Bolt-action sniper: cycle bolt & eject gleaming .300 Win Mag brass casing during bolt pull!
+      // Bolt-action sniper: let the massive .300 Win Mag recoil slam register for 110ms BEFORE right hand cycles the bolt!
       this.boltActionTimer = this.boltActionDuration;
+      this.boltAnimDelay = 0.11;
       this.boltShellEjected = false;
       this.audio?.playReloadStage('boltCycle', 'awm');
     } else {
@@ -653,6 +680,8 @@ export class WeaponSystem {
       weaponId: def.id,
       pitchKick,
       yawKick,
+      camPunch: kp.camPunch,
+      fovKick: kp.fovKick,
       origin: muzzleOrigin.clone(),
       dir: aimDir.clone(),
       ammoLeft: st.ammo,
@@ -1038,7 +1067,10 @@ export class WeaponSystem {
 
     this.breathHold = !!opts.breathHold && isAds;
     this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, isAds ? 1 : 0, Math.min(1, dt * 14));
-    this.kickZ = THREE.MathUtils.lerp(this.kickZ, 0, Math.min(1, dt * 18));
+    this.kickZ = THREE.MathUtils.lerp(this.kickZ, 0, Math.min(1, dt * 13.5));
+    this.kickPitch = THREE.MathUtils.lerp(this.kickPitch, 0, Math.min(1, dt * 14.5));
+    this.kickRoll = THREE.MathUtils.lerp(this.kickRoll, 0, Math.min(1, dt * 17));
+    this.crosshairKick = Math.max(0, this.crosshairKick * Math.exp(-22 * dt) - dt * 1.5);
     this.boltKick = THREE.MathUtils.lerp(this.boltKick, 0, Math.min(1, dt * 26));
     this.charmSwing = THREE.MathUtils.lerp(this.charmSwing, 0, Math.min(1, dt * 6));
     this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, dt * 11));
@@ -1150,32 +1182,33 @@ export class WeaponSystem {
       );
     }
 
-    // V3.7+V5.2 1P Weapon-Specific 3D Star-Flame & Barrel Smoke (strictly visible=false when idle -> 0 wasted Draw Calls!)
-    this.muzzleFlashVis = Math.max(0, this.muzzleFlashVis - dt * 15);
-    this.barrelHeat = Math.max(0, this.barrelHeat - dt * 0.52);
+    // V3.7+V5.2+V9.1.1 1P Caliber-Scaled HDR 3D Star-Flame & Barrel Smoke (strictly visible=false when idle -> 0 wasted Draw Calls!)
+    const flashDecay = (def.id === 'awm' || def.id === 's12k') ? 8.2 : 11.0;
+    this.muzzleFlashVis = Math.max(0, this.muzzleFlashVis - dt * flashDecay);
+    this.barrelHeat = Math.max(0, this.barrelHeat - dt * 0.42);
     if (ud?.muzzleFlame) {
       if (this.muzzleFlashVis > 0.01) {
-        const s = (ud.muzzleBaseScale || 0.16) * (0.72 + 0.42 * this.muzzleFlashVis) * (isAds ? 0.68 : 1.0);
+        const s = (ud.muzzleBaseScale || 0.20) * (this._muzzleFlashScale || 1.35) * (0.78 + 0.56 * this.muzzleFlashVis) * (isAds ? 0.62 : 1.0);
         ud.muzzleFlame.visible = true;
         ud.muzzleFlame.rotation.z = this.muzzleRoll;
-        ud.muzzleFlame.scale.set(s, s, s * (0.85 + 0.35 * this.muzzleFlashVis));
+        ud.muzzleFlame.scale.set(s, s, s * (0.95 + 0.45 * this.muzzleFlashVis));
       } else {
         ud.muzzleFlame.scale.setScalar(0);
         ud.muzzleFlame.visible = false;
       }
     }
     if (ud?.barrelSmoke && ud?.barrelSmokeMat) {
-      if (this.barrelHeat > 0.32 && this.muzzleFlashVis <= 0.02) {
-        const tSmoke = (this.barrelHeat - 0.32) / 0.68;
+      if (this.barrelHeat > 0.16 && this.muzzleFlashVis <= 0.12) {
+        const tSmoke = (this.barrelHeat - 0.16) / 0.84;
         const drift = (performance.now() * 0.0022) % 1.0;
         ud.barrelSmoke.visible = true;
-        ud.barrelSmokeMat.opacity = Math.min(0.32, tSmoke * 0.28 * (1 - drift * 0.55));
-        ud.barrelSmoke.scale.setScalar(0.65 + drift * 0.75);
+        ud.barrelSmokeMat.opacity = Math.min(0.36, tSmoke * 0.34 * (1 - drift * 0.52));
+        ud.barrelSmoke.scale.setScalar(0.85 + drift * 0.95);
         if (ud.muzzleRestPos) {
           ud.barrelSmoke.position.set(
-            ud.muzzleRestPos.x + Math.sin(drift * 6.28) * 0.008,
-            ud.muzzleRestPos.y + 0.016 + drift * 0.055,
-            ud.muzzleRestPos.z - 0.015
+            ud.muzzleRestPos.x + Math.sin(drift * 6.28) * 0.010,
+            ud.muzzleRestPos.y + 0.022 + drift * 0.068,
+            ud.muzzleRestPos.z - 0.018
           );
         }
       } else {
@@ -1240,11 +1273,11 @@ export class WeaponSystem {
     const adsTz = pipSpec ? pipSpec.adsZ : (reflexSpec ? reflexSpec.adsZ : -0.34);
     const isKarambit = def.id === 'karambit';
     let tx = THREE.MathUtils.lerp(isKarambit ? 0.185 : 0.235, adsTx, this.adsBlend);
-    let ty = THREE.MathUtils.lerp(isKarambit ? -0.125 : -0.195, adsTy, this.adsBlend);
+    let ty = THREE.MathUtils.lerp(isKarambit ? -0.125 : -0.195, adsTy, this.adsBlend) + this.kickPitch * (isAds ? 0.032 : 0.068);
     let tz = THREE.MathUtils.lerp(isKarambit ? -0.395 : -0.445, adsTz, this.adsBlend) + this.kickZ;
-    let rx = THREE.MathUtils.lerp(isKarambit ? 0.16 : 0.012, 0.0, this.adsBlend) + this.kickZ * (isAds ? 1.05 : 2.1);
+    let rx = THREE.MathUtils.lerp(isKarambit ? 0.16 : 0.012, 0.0, this.adsBlend) + this.kickPitch * (isAds ? 0.62 : 1.18) + this.kickZ * (isAds ? 0.55 : 0.95);
     let ry = THREE.MathUtils.lerp(isKarambit ? 0.30 : 0.055, 0.0, this.adsBlend);
-    let rz = isKarambit ? 0.14 * (1 - this.adsBlend) : 0;
+    let rz = (isKarambit ? 0.14 * (1 - this.adsBlend) : 0) + this.kickRoll * (isAds ? 0.45 : 1.0);
 
     // V5.1 Organic 1P Weapon Holding Dynamics: Idle Respiratory Micro-Sway, Strafe Banking & Tactical Sprint Carry!
     this.idlePhase += dt * 1.65;
@@ -1593,16 +1626,23 @@ export class WeaponSystem {
       }
     } else if ((this.boltActionTimer > 0 || this._qaBoltProgress >= 0) && def.id === 'awm') {
       // =======================================================================
-      // Authentic AWM / L115A3 Bolt-Action Cycle (Lift 60deg -> Pull Back -> Eject .300 Win Mag -> Push -> Lock!)
+      // Authentic AWM / L115A3 Bolt-Action Cycle (110ms Recoil Slam Hold -> Lift 60deg -> Pull Back -> Eject .300 Win Mag -> Push -> Lock!)
       // =======================================================================
-      if (this._qaBoltProgress < 0) {
-        this.boltActionTimer = Math.max(0, this.boltActionTimer - dt);
+      let boltDt = dt;
+      if (this._qaBoltProgress < 0 && this.boltAnimDelay > 0) {
+        const used = Math.min(this.boltAnimDelay, boltDt);
+        this.boltAnimDelay -= used;
+        boltDt -= used;
+      }
+      if (this._qaBoltProgress >= 0 || this.boltAnimDelay <= 0) {
+      if (this._qaBoltProgress < 0 && boltDt > 0) {
+        this.boltActionTimer = Math.max(0, this.boltActionTimer - boltDt);
       }
       const p = this._qaBoltProgress >= 0
         ? this._qaBoltProgress
         : 1 - this.boltActionTimer / this.boltActionDuration;
 
-      if (!this.boltShellEjected && p >= 0.36 && this._qaBoltProgress < 0 && this.camera) {
+      if (!this.boltShellEjected && p >= 0.32 && this._qaBoltProgress < 0 && this.camera) {
         this.boltShellEjected = true;
         this.camera.getWorldDirection(_dir);
         _right.crossVectors(_dir, new THREE.Vector3(0, 1, 0)).normalize();
@@ -1645,6 +1685,7 @@ export class WeaponSystem {
       rz += env * (isAds ? 0.06 : 0.24);
       ry += env * (isAds ? 0.02 : -0.14);
       tz += pull * 0.022;
+      }
     } else if (this.plateInsertTimer > 0) {
       // V4.0 1.05s Ceramic Armor Plate Insertion Animation
       this.plateInsertTimer = Math.max(0, this.plateInsertTimer - dt);
@@ -2012,14 +2053,15 @@ export class WeaponSystem {
     const qaDirect = this._qaReloadProgress >= 0 || this._qaBoltProgress >= 0 || this._qaInspectProgress >= 0 || this._qaMeleeProgress >= 0;
     const fastKarambit = def.id === 'karambit' && (this.meleeSwingTimer > 0 || this.drawTimer > 0 || this.inspectTimer > 0);
     const combatSnap = this.combatHoldTimer > 0;
-    const lerpPos = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : combatSnap ? 28 : 16));
-    const lerpZ = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : combatSnap ? 30 : 20));
+    const recoilSnap = this.kickZ > 0.014 || this.kickPitch > 0.018;
+    const lerpPos = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : recoilSnap ? 52 : combatSnap ? 28 : 16));
+    const lerpZ = qaDirect ? 1.0 : Math.min(1, dt * (fastKarambit ? 54 : recoilSnap ? 68 : combatSnap ? 30 : 20));
     this.viewModelPivot.position.x = THREE.MathUtils.lerp(this.viewModelPivot.position.x, tx + bobX + this.swayX * (isAds ? 0.22 : 1), lerpPos);
     this.viewModelPivot.position.y = THREE.MathUtils.lerp(this.viewModelPivot.position.y, ty + bobY + this.swayY * (isAds ? 0.22 : 1) + this.jumpOffset, lerpPos);
     this.viewModelPivot.position.z = THREE.MathUtils.lerp(this.viewModelPivot.position.z, tz, lerpZ);
-    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx + this.swayY * (isAds ? 0.35 : 1.4), lerpPos);
+    this.viewModelPivot.rotation.x = THREE.MathUtils.lerp(this.viewModelPivot.rotation.x, rx + this.swayY * (isAds ? 0.35 : 1.4), lerpZ);
     this.viewModelPivot.rotation.y = THREE.MathUtils.lerp(this.viewModelPivot.rotation.y, ry + this.swayX * (isAds ? 0.35 : 1.8), lerpPos);
-    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * (isAds ? 0.25 : 1.1), lerpPos);
+    this.viewModelPivot.rotation.z = THREE.MathUtils.lerp(this.viewModelPivot.rotation.z, rz - this.swayX * (isAds ? 0.25 : 1.1), lerpZ);
   }
 
   update(dt, actors, onActorHit, onExplosion, vehicleSys = null, onVehicleHit = null, destructibles = null, onDestructibleExplosion = null) {
@@ -2169,11 +2211,12 @@ export class WeaponSystem {
         }
       }
 
-      // Compute photorealistic barrel-to-reticle converged visual tracer segment!
+      // Compute photorealistic barrel-to-reticle converged visual tracer segment (204-240Hz safe!)
       const emitBallisticTracer = (endPt, forceImpact = false) => {
         if (!this.vfx?.spawnTracer) return;
-        const showBeam = p.isTracer || (p.weaponId === 'awm') || String(p.weaponId).startsWith('turret_');
-        if (!showBeam && (forceImpact || Math.random() > 0.22)) return;
+        const isLocal = p.ownerId === 'local';
+        const showBeam = p.isTracer || isLocal || (p.weaponId === 'awm') || String(p.weaponId).startsWith('turret_');
+        if (!showBeam && (forceImpact || Math.random() > 0.28)) return;
         const blend0 = p.visualOffset ? Math.max(0, 1 - prevAge / 0.032) : 0;
         const blend1 = p.visualOffset ? Math.max(0, 1 - p.age / 0.032) : 0;
         _visFrom.copy(_orig);
@@ -2183,13 +2226,14 @@ export class WeaponSystem {
           if (blend1 > 0.001 && !forceImpact) _visTo.addScaledVector(p.visualOffset, blend1);
         }
         const segL = _visFrom.distanceTo(_visTo);
-        if (segL < (p.ownerId === 'local' ? 1.85 : 0.75)) return;
-        const tracerCol = p.team === 'alpha' ? 0xffe4a0 : 0xff8c52;
+        if (segL < 0.22) return;
+        const isBrightTracer = p.isTracer || p.weaponId === 'awm' || String(p.weaponId).startsWith('turret_');
+        const tracerCol = p.team === 'alpha' ? (isBrightTracer ? 0xfff0b8 : 0xffd584) : 0xff8c52;
         this.vfx.spawnTracer(_visFrom, _visTo, tracerCol, {
-          widthScale: (p.caliber || 1.0) * (showBeam ? 1.0 : 0.45),
-          brightness: showBeam ? (p.ownerId === 'local' ? 1.15 : 0.95) : 0.36,
-          maxLen: showBeam ? 4.4 : 2.1,
-          life: showBeam ? 0.048 : 0.026,
+          widthScale: (p.caliber || 1.0) * (isBrightTracer ? 1.25 : isLocal ? 0.85 : 0.55),
+          brightness: isBrightTracer ? (isLocal ? 1.48 : 1.08) : (isLocal ? 0.92 : 0.45),
+          maxLen: isBrightTracer ? 5.6 : 3.2,
+          life: isBrightTracer ? 0.062 : 0.044,
         });
       };
 

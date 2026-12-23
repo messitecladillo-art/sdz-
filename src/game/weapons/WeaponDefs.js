@@ -755,8 +755,8 @@ function getMuzzleFlameTextures() {
   sc.width = 64; sc.height = 64;
   const sctx = sc.getContext('2d');
   const sg = sctx.createRadialGradient(32, 34, 4, 32, 32, 30);
-  sg.addColorStop(0, 'rgba(232, 226, 214, 0.42)');
-  sg.addColorStop(0.55, 'rgba(195, 190, 182, 0.16)');
+  sg.addColorStop(0, 'rgba(232, 226, 214, 0.48)');
+  sg.addColorStop(0.55, 'rgba(195, 190, 182, 0.18)');
   sg.addColorStop(1, 'rgba(180, 175, 170, 0.0)');
   sctx.fillStyle = sg;
   sctx.fillRect(0, 0, 64, 64);
@@ -772,15 +772,22 @@ function getMuzzleFlameTextures() {
  */
 function createMuzzleFlameRig(weaponId, muzzlePos) {
   const { star, smoke } = getMuzzleFlameTextures();
-  const flameColor =
-    weaponId === 'awm' ? 0xd8f0ff :
-    weaponId === 'mp5k' ? 0xffb66c :
-    weaponId === 's12k' ? 0xffc864 : 0xffd47a;
+  const baseHex =
+    weaponId === 'awm' ? 0xffa838 :
+    weaponId === 's12k' ? 0xff9e32 :
+    weaponId === 'mp5k' ? 0xffb85c : 0xffad42;
+  const hdrMult =
+    weaponId === 'awm' ? 2.85 :
+    weaponId === 's12k' ? 2.65 :
+    weaponId === 'akm' ? 2.45 :
+    weaponId === 'mp5k' ? 1.85 : 2.35;
+  const flameColor = new THREE.Color(baseHex).multiplyScalar(hdrMult);
   const baseScale =
-    weaponId === 'awm' ? 0.24 :
-    weaponId === 's12k' ? 0.23 :
-    weaponId === 'akm' ? 0.19 :
-    weaponId === 'mp5k' ? 0.085 : 0.165;
+    weaponId === 'awm' ? 0.30 :
+    weaponId === 's12k' ? 0.28 :
+    weaponId === 'akm' ? 0.23 :
+    weaponId === 'mp5k' ? 0.12 :
+    weaponId === 'qsz92' ? 0.16 : 0.20;
 
   const muzzleFlame = new THREE.Group();
   muzzleFlame.position.copy(muzzlePos);
@@ -790,7 +797,7 @@ function createMuzzleFlameRig(weaponId, muzzlePos) {
     color: flameColor,
     map: star || null,
     transparent: true,
-    opacity: weaponId === 'mp5k' ? 0.55 : 0.94,
+    opacity: weaponId === 'mp5k' ? 0.72 : 0.98,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     depthTest: true,
@@ -803,8 +810,8 @@ function createMuzzleFlameRig(weaponId, muzzlePos) {
   muzzleFlame.add(frontStar);
 
   // Twin axial forward flame jets extending along -Z (extra-wide horizontal wing on AWM 2-chamber brake!)
-  const jetLen = weaponId === 'awm' ? 1.35 : weaponId === 's12k' ? 1.25 : 1.15;
-  const jetH = weaponId === 'awm' ? 0.72 : 0.58;
+  const jetLen = weaponId === 'awm' ? 1.45 : weaponId === 's12k' ? 1.32 : 1.22;
+  const jetH = weaponId === 'awm' ? 0.78 : 0.62;
   const jetGeo = new THREE.PlaneGeometry(jetLen, jetH);
   jetGeo.translate(jetLen * 0.42, 0, 0);
   const jetHMesh = new THREE.Mesh(jetGeo, mat);
@@ -818,6 +825,19 @@ function createMuzzleFlameRig(weaponId, muzzlePos) {
   jetVMesh.renderOrder = 12;
   muzzleFlame.add(jetVMesh);
 
+  // V9.1.1 Dual angled lateral muzzle-brake V-jets for heavy/high-pressure calibers (AWM / AKM / S12K)
+  if (weaponId === 'awm' || weaponId === 'akm' || weaponId === 's12k') {
+    const sideLen = weaponId === 'awm' ? 1.15 : 0.92;
+    const sideGeo = new THREE.PlaneGeometry(sideLen, 0.52);
+    sideGeo.translate(sideLen * 0.40, 0, 0);
+    for (const sgn of [-1, 1]) {
+      const sJet = new THREE.Mesh(sideGeo, mat);
+      sJet.rotation.y = Math.PI * 0.5 + sgn * 0.95;
+      sJet.renderOrder = 12;
+      muzzleFlame.add(sJet);
+    }
+  }
+
   // Keep visible=true & hide via zero scale so boot renderer.compile pre-warms PSO cleanly!
   muzzleFlame.scale.setScalar(0);
 
@@ -829,7 +849,7 @@ function createMuzzleFlameRig(weaponId, muzzlePos) {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const barrelSmoke = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.11), smokeMat);
+  const barrelSmoke = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), smokeMat);
   barrelSmoke.position.copy(muzzlePos);
   barrelSmoke.position.y += 0.025;
   barrelSmoke.position.z -= 0.015;

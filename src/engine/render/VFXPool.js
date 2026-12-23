@@ -287,7 +287,9 @@ export class VFXPool {
     }
   }
 
-  spawnMuzzleFlash(pos, forwardDir = null) {
+  spawnMuzzleFlash(pos, forwardDir = null, weaponId = 'qbz191') {
+    const isHeavy = weaponId === 'awm' || weaponId === 's12k';
+    const isMid = weaponId === 'akm' || weaponId === 'qbz191';
     if (forwardDir) {
       // Push dynamic muzzle flash light 1.45m forward so it warms nearby walls/ground without blowing out the 1P handguard & sleeves!
       this.flashLight.position.set(
@@ -295,14 +297,55 @@ export class VFXPool {
         pos.y + forwardDir.y * 1.45,
         pos.z + forwardDir.z * 1.45
       );
-      this.flashLight.intensity = 5.8;
-      this.flashLight.distance = 12;
+      this.flashLight.intensity = isHeavy ? 16.5 : isMid ? 11.5 : 8.5;
+      this.flashLight.distance = isHeavy ? 17 : 14;
+
+      // V9.1.1 Zero-DC Muzzle-Brake Propellant Gas Puff & Incandescent Powder Sparks (reuses pre-allocated sparks & smokes pools!)
+      const hLen = Math.hypot(forwardDir.x, forwardDir.z) || 1;
+      const rx = -forwardDir.z / hLen;
+      const rz = forwardDir.x / hLen;
+      const sparkCount = weaponId === 'awm' ? 8 : weaponId === 's12k' ? 9 : weaponId === 'akm' ? 6 : 4;
+      const hasBrake = weaponId === 'awm' || weaponId === 'akm' || weaponId === 's12k';
+      for (let i = 0; i < sparkCount; i++) {
+        if (this.sparkItems.length >= 288) this.sparkItems.shift();
+        const sideJet = hasBrake && (i % 2 === 0);
+        const sideSign = (i % 4 < 2) ? 1 : -1;
+        const fwdSpd = sideJet ? (2.5 + Math.random() * 4.5) : (7.5 + Math.random() * 7.5);
+        const latSpd = sideJet ? sideSign * (4.2 + Math.random() * 3.8) : (Math.random() - 0.5) * (weaponId === 's12k' ? 4.8 : 2.2);
+        this.sparkItems.push({
+          x: pos.x + forwardDir.x * 0.14,
+          y: pos.y + forwardDir.y * 0.14,
+          z: pos.z + forwardDir.z * 0.14,
+          vx: forwardDir.x * fwdSpd + rx * latSpd,
+          vy: forwardDir.y * fwdSpd + (Math.random() - 0.35) * 2.2,
+          vz: forwardDir.z * fwdSpd + rz * latSpd,
+          scale: (isHeavy ? 0.34 : 0.24) + Math.random() * 0.18,
+          color: i % 2 === 0 ? 0xfff0b8 : 0xff9d3a,
+          life: 0.06 + Math.random() * 0.05,
+          maxLife: 0.11,
+        });
+      }
+      // Additive muzzle-blast shockwave flash dome (0 extra DC via shockwaves pool; zero opaque smoke-ball blocking sightline!)
+      if (isHeavy || isMid) {
+        if (this.shockwaveItems.length >= 20) this.shockwaveItems.shift();
+        this.shockwaveItems.push({
+          x: pos.x + forwardDir.x * 0.18,
+          y: pos.y + forwardDir.y * 0.18,
+          z: pos.z + forwardDir.z * 0.18,
+          r0: 0.04,
+          r1: isHeavy ? 0.34 : 0.19,
+          color: isHeavy ? 0xffb84d : 0xffd27a,
+          life: isHeavy ? 0.068 : 0.048,
+          maxLife: isHeavy ? 0.068 : 0.048,
+          flatY: false,
+        });
+      }
     } else {
       this.flashLight.position.copy(pos);
-      this.flashLight.intensity = 10;
-      this.flashLight.distance = 14;
+      this.flashLight.intensity = 12;
+      this.flashLight.distance = 15;
     }
-    this.flashTimer = 0.048;
+    this.flashTimer = isHeavy ? 0.064 : 0.052;
   }
 
   /**
@@ -513,19 +556,35 @@ export class VFXPool {
       role === 'shield' ? 0x38e8ff :
       role === 'grass' ? 0x7b8c52 :
       role === 'wood' ? 0xa3744c : 0xd6cfc2;
-    const count = role === 'shield' || role === 'armor' ? 10 : 7;
+    const count = role === 'shield' || role === 'armor' ? 14 : 11;
     for (let i = 0; i < count; i++) {
       if (this.sparkItems.length >= 288) this.sparkItems.shift();
-      const spread = role === 'water' ? 2.4 : 3.2;
+      const spread = role === 'water' ? 2.8 : 4.2;
       this.sparkItems.push({
         x: pos.x, y: pos.y, z: pos.z,
-        vx: normal.x * 3.5 + (Math.random() - 0.5) * spread,
-        vy: Math.max(1.2, normal.y * 3.8 + Math.random() * 2.8),
-        vz: normal.z * 3.5 + (Math.random() - 0.5) * spread,
-        scale: role === 'water' ? 1.5 : 0.9 + Math.random() * 0.7,
+        vx: normal.x * 4.8 + (Math.random() - 0.5) * spread,
+        vy: Math.max(1.5, normal.y * 4.6 + Math.random() * 3.2),
+        vz: normal.z * 4.8 + (Math.random() - 0.5) * spread,
+        scale: role === 'water' ? 1.65 : 1.05 + Math.random() * 0.85,
         color,
-        life: 0.35 + Math.random() * 0.25,
-        maxLife: 0.6,
+        life: 0.38 + Math.random() * 0.28,
+        maxLife: 0.66,
+      });
+    }
+    // V9.1.1 Downrange Concrete/Dirt/Metal Impact Dust Plume (zero extra DC via decorative isBlastSmoke!)
+    if (role !== 'water' && role !== 'shield' && role !== 'armor') {
+      if (this.smokeItems.length >= 64) this.smokeItems.shift();
+      this.smokeItems.push({
+        x: pos.x + normal.x * 0.16,
+        y: pos.y + normal.y * 0.16 + 0.05,
+        z: pos.z + normal.z * 0.16,
+        baseRadius: Math.max(0.22, Math.min(0.46, 0.30 * decalScale)),
+        color: role === 'grass' ? 0x8a8268 : role === 'wood' ? 0xb59b7c : 0xd3ccc0,
+        life: 0.44,
+        maxLife: 0.44,
+        spin: (Math.random() - 0.5) * 2.0,
+        phase: Math.random() * 6.28,
+        isBlastSmoke: true,
       });
     }
   }
