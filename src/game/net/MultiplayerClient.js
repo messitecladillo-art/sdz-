@@ -119,6 +119,14 @@ export class MultiplayerClient {
   }
 
   getPerfStats() {
+    let jitterSum = 0;
+    let jitterCnt = 0;
+    for (const p of this.peers.values()) {
+      if (typeof p.jitterMs === 'number') {
+        jitterSum += p.jitterMs;
+        jitterCnt++;
+      }
+    }
     return {
       peerCount: this.peers.size,
       pendingWelcome: this._pendingWelcomePeers.length,
@@ -129,6 +137,7 @@ export class MultiplayerClient {
       animatedPeers: this._lastAnimatedCount,
       pooledAvatars: this._avatarPool.length,
       latencyMs: this.latencyMs,
+      avgJitterMs: jitterCnt > 0 ? Math.round((jitterSum / jitterCnt) * 10) / 10 : 0,
       packetsSent: this.packetsSent,
       bytesSent: this.bytesSent,
     };
@@ -245,6 +254,8 @@ export class MultiplayerClient {
         targetPos: new THREE.Vector3(state.x || 0, state.y || 0, state.z || 0),
         vel: new THREE.Vector3(),
         lastRecvAt: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+        avgIntervalMs: 50,
+        jitterMs: 0,
         renderYaw: state.yaw || 0,
         alive: state.alive !== false,
         crouch: !!state.crouch,
@@ -260,6 +271,12 @@ export class MultiplayerClient {
       Object.assign(entry.state, state);
       if (state.team) entry.team = state.team;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const rawIntervalMs = now - (entry.lastRecvAt || now);
+      if (rawIntervalMs > 4 && rawIntervalMs < 1200) {
+        const diffMs = Math.abs(rawIntervalMs - (entry.avgIntervalMs || 50));
+        entry.jitterMs = (entry.jitterMs || 0) * 0.82 + diffMs * 0.18;
+        entry.avgIntervalMs = (entry.avgIntervalMs || 50) * 0.85 + rawIntervalMs * 0.15;
+      }
       const nx = state.x || 0, ny = state.y || 0, nz = state.z || 0;
       const dx = nx - entry.targetPos.x, dy = ny - entry.targetPos.y, dz = nz - entry.targetPos.z;
       const jumpSq = dx * dx + dy * dy + dz * dz;
@@ -339,6 +356,12 @@ export class MultiplayerClient {
     if (Array.isArray(msg.vp)) st.vp = msg.vp;
     if (msg.v === null) { st.vehicleSeat = -1; st.vp = null; }
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rawIntervalMs = now - (entry.lastRecvAt || now);
+    if (rawIntervalMs > 4 && rawIntervalMs < 1200) {
+      const diffMs = Math.abs(rawIntervalMs - (entry.avgIntervalMs || 50));
+      entry.jitterMs = (entry.jitterMs || 0) * 0.82 + diffMs * 0.18;
+      entry.avgIntervalMs = (entry.avgIntervalMs || 50) * 0.85 + rawIntervalMs * 0.15;
+    }
     const dx = p[0] - entry.targetPos.x;
     const dy = p[1] - entry.targetPos.y;
     const dz = p[2] - entry.targetPos.z;
@@ -671,12 +694,16 @@ export class MultiplayerClient {
           p.avatar.root.rotation.set(0, p.renderYaw, 0, 'YXZ');
         }
       } else {
-        // V9.0 Dead-Reckoning Velocity Extrapolation (<= 0.16s lead horizon; snaps on >36m teleport!)
-        const leadSec = Math.min(0.16, Math.max(0, (nowMs - (p.lastRecvAt || nowMs)) * 0.001));
+        // V9.1 Jitter-Adaptive Dead-Reckoning Velocity Extrapolation + Exponential Stall-Decay (prevents weak-Wi-Fi wall overshoot!)
+        const ageSec = Math.max(0, (nowMs - (p.lastRecvAt || nowMs)) * 0.001);
+        const maxLead = Math.min(0.20, Math.max(0.06, 0.08 + (p.jitterMs || 0) * 0.0012));
+        const leadSec = Math.min(maxLead, ageSec);
+        const stallDecay = ageSec > 0.065 ? Math.exp(-(ageSec - 0.065) * 9.5) : 1.0;
+        const effLead = leadSec * stallDecay;
         _drTarget.set(
-          p.targetPos.x + (p.vel ? p.vel.x * leadSec : 0),
-          p.targetPos.y + (p.vel ? p.vel.y * leadSec * 0.5 : 0),
-          p.targetPos.z + (p.vel ? p.vel.z * leadSec : 0)
+          p.targetPos.x + (p.vel ? p.vel.x * effLead : 0),
+          p.targetPos.y + (p.vel ? p.vel.y * effLead * 0.5 : 0),
+          p.targetPos.z + (p.vel ? p.vel.z * effLead : 0)
         );
         if (p.pos.distanceToSquared(_drTarget) > 36 * 36) {
           p.pos.copy(p.targetPos);

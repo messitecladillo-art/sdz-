@@ -805,3 +805,32 @@
 - **V9.0 四视角 1080p 实景视觉验收 (`scripts/qa_v90_flagship_visual.mjs`)**：`v90_rooftop_zipline_cross_street_action.png`（`176–240 FPS / 414 DC`，斜向钢缆跨新民中路疾行）、`v90_traffic_swerve_around_car_blast_and_geyser.png`（`119–169 FPS / 336 DC`，发泡水柱+爆毁轿车）、`v90_rain1640_lens_refraction_and_mist_scatter.png`（`240 FPS / 274 DC`，`rainLens=0.877`，边缘折射水珠与零遮挡中心准星）与 `v90_quick_rally_and_zero_barrier_hud.png`（`122–128 FPS / 414 DC`），全部 **`0` 报错**。
 - **1 → 128 人全城实机并发联机压测 (`docs/MULTIPLAYER_STRESS_REPORT.md`)**：**32 人 `156.5 FPS / 440 DC / 0.76ms Tick`**、**64 人 `129.3 FPS / 487 DC / p99 12.5ms / 1.15ms Tick / 435 AOI 裁剪`**、**128 人 `109.1 FPS / 485 DC / p99 12.6ms / 2.56ms Tick / 188MB RSS / 38.70 KB/s/p / 2,529 AOI 裁剪事件`**。
 - **实机浏览器纯键鼠复测 (`http://localhost:3000/?room=sdz-main`)**：验证南门 `111–127 FPS`、`物资箱 56`、`集结 F2` 瞬间侧翼部署、`雨后 16:40` 切换与 PiP 3.2× 开镜实弹点射（`RNG 129.0M`、弹药 `30 -> 27 / 180`）及窄屏顶栏零重叠修复，全程 **`0` 控制台/页面/网络报错**。
+
+---
+
+## V9.1 开源顶流架构「拆件换血」：物理天空 IBL/空气透视 × 线性 HDR 草坪防反射 × 664 处小区院落与 1,817 棵梧桐（0 额外南门 DC）× 四轮弹簧阻尼悬挂 × 抖动自适应联机（69/69 QA / 南门 389 DC 86.1 FPS）
+
+### 1. 物理天空 IBL 对比度升级 × Rayleigh/Mie 方向性空气透视 × 线性 HDR 归一化草坪防反射（`AtmosphereAndSpace.js`, `PerformanceOptimizer.js`）
+- **零开销高对比物理 IBL**：将 5 档天气 `envIntensity` 全面升级（`dream1640: 0.82`、`rain1640: 0.78`、`noon: 0.80`、`dusk: 0.68`、`night: 0.38`），在 `buildSkyTexture()` 中合成 Rayleigh 天顶蓝、Mie 太阳地平散射带以及下半球城市天际线+热灰沥青反射对比带，显著强化 1:1 枪械金属机匣、光学瞄具镀膜、载具清漆与 CBD 玻璃幕墙质感；
+- **全天候室外物理空气透视**：在 `PerformanceOptimizer.js` 中对所有室外场景（`depth > 75m`、`uPostQuality > 0.25`）启用指数消光 `1 - exp(-(depth - 75) * (0.00020 + uWetness * 0.00028))`，按与太阳屏幕夹角混合冷调 Rayleigh 散射与暖金 Mie 前向散射；
+- **根治晴阴公园草坪假镜面 SSR**：视觉自检发现线性 HDR 缓冲中树荫暗部草坪绝对 `c.g - c.b` 偏小导致 SSR 泄漏；升级为亮度归一化线性色度守卫 `turfScore = (c.g - c.b) / cLum - max(0, c.r - c.g) / cLum * 1.4`（`1 - smoothstep(0.11, 0.22, turfScore)`），经万善公园与东方路绿化带 1080p 复拍确认草坪 100% 恢复自然哑光，毗邻湿润柏油路仍保留锐利倒影。
+
+### 2. 丹阳超大街区「去白板化」664 处合围院落 × 7 簇顶点色 1,817 棵法国梧桐（0 额外南门 DC，`DanyangBuildingArchitect.js`, `DanyangCityStreamer.js`）
+- **0 额外 Draw Call 院落填充**：新增严格避让市政道路、水系与铁路高架的 `isParcelClear` 矩形校验，将院落元素直接压入现有每区块 `InstancedMesh` 批次（`podiumItems` 石材基底、`flatParapetCaps` 深岩灰柏油/青石车道、`courtyardLawnItems` 绿化带、`balconyItems` 四面低矮围墙与花坛压顶、`solarItems` 双蓝色电动车棚），零新增 DC 且零卡人碰撞盒，全城落地 **`664` 处合围院落与商业广场**；
+- **7 簇 2 级细分法国梧桐/香樟冠层**：`createOrganicTreeGeos()` 升级为 4 枝干树干 + 7 簇 `IcosahedronGeometry(1, 2)`（`3,780` 顶点）带逐顶点阳面/阴面 AO 自遮蔽色的有机树冠，沿 10 条丹阳主干道与居民区院落密植 **`1,817` 棵实景树**（全城仅 2 个 `InstancedMesh`，校园南门 100% 剔除）。
+
+### 3. `Sketchbook / RaycastVehicle` 四轮二阶弹簧阻尼悬挂与轮拱独立行程（`VehicleSystem.js`）
+- 在 `buildVehicleMesh()` 中为猛士 SUV 与猎影 GT 轿跑保存 4 只 `wheelPivots`，在 `VehicleSystem.update()` 中按真实纵向加速度 `aLong` 与向心侧向加速度 `aLat = speed * yawRate` 积分二阶弹簧阻尼系统：
+  - 弹射起步抬头坐尾（`+susp.pitch`）、急刹点头前倾（`-susp.pitch`）、高速过弯离心向外侧倾（`-susp.roll`，GT 轿跑刚度高于 SUV）、飞坡落地压缩回弹（`susp.heave`）；
+  - 每轮 `wheelPivots[wi].position.y` 依地形高差与车身俯仰/侧倾同步实时补偿（`[-0.11m, +0.14m]`），高速左弯实测外侧右轮压缩较内侧左轮抬升 **`+14.7cm`**，轮胎紧贴地面零穿模、零浮空。
+
+### 4. 手机端一键「集结」对齐 × 抖动自适应航位推算 × `9.1.0` 升级（`MobileTouchHUD.js`, `public/index.html`, `MultiplayerClient.js`, `server/index.mjs`）
+- 移动端 `.touch-context-bar` 新增 `#touchRallyBtn`（`data-tap="quickRally"`），同步收紧触屏上下文按钮内边距（`2px 5.5px` / `9.5px` / `gap: 3px`），`844×390` 手机横屏实测严格零重叠（`overlaps = []`）；
+- `MultiplayerClient.js` 新增单 peer 包间间隔与网络抖动 EMA（`jitterMs` / `getPerfStats().avgJitterMs`），动态放缩外推视窗（`0.06–0.20s`）并在 `> 65ms` 弱网断包时施加指数阻尼衰减（`exp(-(age - 0.065) * 9.5)`），抑制远端角色穿墙超调；全端/SW 升级 `9.1.0` / `sdzgta-v91-final`。
+
+### 5. V9.1 全链路验收结果
+- **资产、体量与合规门禁**：`restore_assets.py --verify-only` 全绿（6 扇区 `12,299,412` 无损建筑三角面）；`npm run check:git-size` 625 文件全 `< 45 MB`；`C:` 剩余 `8.66 GB`；合规扫描 `0` 命中。
+- **无头 CLI 全量仿真 (`npm run test:sim`)**：**69/69 PASS（`6.69s`）**（新增 Check 66–69 验证物理天空 IBL + Rayleigh/Mie 空气透视 + 归一化 `turfScore` 草坪守卫、664 处院落 + 1,817 棵 3,780 顶点色梧桐 + 校内 0 LOD0、四轮弹簧阻尼起步坐尾/急刹点头/跑车硬于 SUV 外倾/外侧轮拱压缩、以及手机 `quickRally` 与抖动 EMA + 260ms 断包指数衰减防穿墙）。
+- **RTX 4060 实机 1080p 性能 & 手机触屏矩阵 (`docs/qa_v35_perf_report.json`)**：省丹中南门北向 **`drawCalls = 389`（`<= 400`）**、`postQuality = 0.85`、`fboResizes = 0`、**`overall180 = 86.1 FPS`**（`hipfirePan 99.3 FPS` / `walkAcrossTrees 98.6 FPS` / **`pipAdsFiring 68.3 FPS`**），7/7 ADS 实弹全绿，手机 `844×390` 含 `#touchRallyBtn` `overlaps = []`，`0` 报错。
+- **V9.1 四视角 1080p 视觉目检 (`scripts/qa_v91_transplant_visual.mjs`)**：`v91_danyang_compound_infill_and_platanus_boulevard.png`（`150 FPS / 348 DC`，深岩灰柏油车道+绿化带+围墙+梧桐+空气透视）、`v91_wanshan_park_matte_wet_turf_and_aerial_perspective.png`（`144 FPS / 283 DC`，晴阴草坪 100% 哑光零假反射）、`v91_vehicle_spring_suspension_cornering_body_roll.png`（`131 FPS / 219 DC`，`suspRoll=-0.0755`、外侧右轮压缩差 `+14.7cm`、`12` 道胎印）与 `v91_ibl_metallic_weapon_and_sky_reflection.png`（`87–99 FPS`，`0` 城市 LOD0 泄漏）全部逐张复核通过，含 `#btnQuickRally` DOM 点击回归，**`0` 报错**。
+- **实机持久化浏览器纯键鼠复测 (`http://localhost:3000/?room=sdz-main`)**：验证 V9.1 顶栏零重叠、`60–64 FPS · 364–408 DC`、`F2` 一键侧翼集结（`南门灌木石墩暗角 · 6m`）与 `P` 召唤猛士 SUV 实驾过弯急刹，全程 **`0` 控制台/页面/网络报错**。

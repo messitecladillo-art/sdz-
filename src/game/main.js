@@ -28,7 +28,7 @@ const isTouchDevice =
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('/sw.js?v=9.0.0').then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=9.1.0').then((r) => r.update()).catch(() => {});
 }
 
 // =========================================================================
@@ -2160,6 +2160,7 @@ const touchHud = new MobileTouchHUD($('touchHud'), {
     else if (action === 'heal') triggerUseMedkit();
     else if (action === 'plate') triggerUseArmorPlate();
     else if (action === 'unstuck') triggerPlayerUnstuck(true);
+    else if (action === 'quickRally') triggerQuickRally();
     else if (action === 'switchSeat') {
       if (player.vehicle) switchLocalVehicleSeat(player.vehicleSeat + 1);
     }
@@ -7422,9 +7423,9 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V8.9)
+  // Expose deterministic QA & visual inspection API (SDZGTA V9.1)
   window.__SDZGTA__ = {
-    version: '8.9.0',
+    version: '9.1.0',
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
     useDanyangElevator: () => useDanyangElevator(),
     boardNearestTransit: () => boardPublicTransit(),
@@ -7434,6 +7435,8 @@ async function boot() {
       activeChunks: world.danyangCity?.getActiveChunkCount?.() || 0,
       activeLod0Chunks: world.danyangCity?.getActiveLod0ChunkCount?.() || 0,
       districtBuildings: world.danyangCity?.buildingCount || 0,
+      courtyardCount: world.danyangCity?.courtyardCount || 0,
+      treeCount: world.danyangCity?.treeCount || 0,
       walkInShops: world.danyangCity?.walkInShops?.length || 0,
       walkInApartments: world.danyangCity?.walkInApartments?.length || 0,
       shopInteractive: {
@@ -7740,6 +7743,60 @@ async function boot() {
         tiresBlown: vehicles.tiresBlown || 0,
         tailRotorsBroken: vehicles.tailRotorsBroken || 0,
         repairsCompleted: vehicles.repairsCompleted || 0,
+        suspPitch: +(v?.susp?.pitch || 0).toFixed(4),
+        suspRoll: +(v?.susp?.roll || 0).toFixed(4),
+        suspHeave: +(v?.susp?.heave || 0).toFixed(4),
+        wheelComp: v?.susp?.wheelComp ? v.susp.wheelComp.map((c) => +c.toFixed(4)) : null,
+      };
+    },
+    stageCorneringShowcase: () => {
+      if (player.vehicle) exitVehicle(false);
+      let v = vehicles.vehicles.find((x) => x.type === 'suv' && !x.destroyed) || vehicles.spawn('suv', new THREE.Vector3(2856.0, -0.45, 220.0), 0);
+      v.pos.set(2856.0, -0.55, 220.0);
+      v.yaw = 0;
+      v.pitch = 0;
+      v.roll = 0;
+      v.speed = 19.5;
+      v._prevSpeed = 19.5;
+      v._prevYaw = 0;
+      v.vy = 0;
+      v.grounded = true;
+      v._wasGrounded = true;
+      v._settledFrames = 0;
+      if (v.susp) {
+        v.susp.pitch = 0; v.susp.pitchVel = 0;
+        v.susp.roll = 0; v.susp.rollVel = 0;
+        v.susp.heave = 0; v.susp.heaveVel = 0;
+        v.susp.wheelComp.fill(0);
+      }
+      v.driverId = 'local';
+      v.aiDriveInput = null;
+      for (let i = 0; i < 34; i++) {
+        vehicles.update(1 / 60, v, { forward: 1, left: 0.95, boost: 1 }, null);
+      }
+      const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
+      const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+      const camX = v.pos.x + fx * 6.2 + rx * 4.8;
+      const camZ = v.pos.z + fz * 6.2 + rz * 4.8;
+      player.pos.set(camX, v.pos.y, camZ);
+      player.vel.set(0, 0, 0);
+      player.grounded = true;
+      player.yaw = Math.atan2(-(v.pos.x - camX), -(v.pos.z - camZ));
+      player.pitch = -0.08;
+      v.driverId = null;
+      v.aiDriveInput = null;
+      updateCamera(0.016);
+      return {
+        id: v.id,
+        type: v.type,
+        speed: +v.speed.toFixed(2),
+        suspPitch: +(v.susp?.pitch || 0).toFixed(4),
+        suspRoll: +(v.susp?.roll || 0).toFixed(4),
+        suspHeave: +(v.susp?.heave || 0).toFixed(4),
+        wheelComp: v.susp?.wheelComp ? v.susp.wheelComp.map((c) => +c.toFixed(4)) : null,
+        leftWheelY: +(v.refs?.wheelPivots?.[0]?.position?.y || 0).toFixed(4),
+        rightWheelY: +(v.refs?.wheelPivots?.[1]?.position?.y || 0).toFixed(4),
+        skidMarks: vehicles.skidMarksSpawned || 0,
       };
     },
     useArmorPlate: (silent = false) => triggerUseArmorPlate(silent),
@@ -7910,7 +7967,7 @@ async function boot() {
     detachZipline: (jumpDetach = true) => exitZiplineRide(jumpDetach, false),
     triggerQuickRally: () => triggerQuickRally(),
     getV34Diagnostics: () => ({
-      version: '9.0.0',
+      version: '9.1.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -8205,7 +8262,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '9.0.0',
+      version: '9.1.0',
       rainLens: +(postPipeline?.uniforms?.uRainLens?.value || 0).toFixed(3),
       ziplineRides: player.ziplineRides || 0,
       ziplining: Boolean(player.ziplineRide),

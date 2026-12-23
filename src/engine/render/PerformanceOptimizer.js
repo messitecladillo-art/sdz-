@@ -269,7 +269,7 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
         float aoWeight = uAOStrength * uPostQuality * (1.0 - step(0.5, uAdsPip));
         vec3 P = vec3(0.0);
         float depth = 9999.0;
-        if (!isSky && (aoWeight > 0.05 || uSonarRadius > 0.0)) {
+        if (!isSky && (aoWeight > 0.05 || uSonarRadius > 0.0 || uPostQuality > 0.25)) {
           float z = exp2(rawZ * logFar) - 1.0;
           P = vec3((2.0 * coord - 1.0) * z / focal, -z);
           depth = z;
@@ -313,8 +313,10 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           c += bounceGI * (0.074 * aoWeight * fadeDist);
 
           // Glossy wet asphalt / polished foyer & gym floor SSR approximation (fast cubic Fresnel)
-          float greenEx = c.g - max(c.r, c.b);
-          float isNotGrass = smoothstep(0.06, -0.01, greenEx);
+          // V9.1 Scale-invariant linear-HDR chromaticity turf/foliage guard: blocks mirror SSR on BOTH sunlit and tree-shaded olive grass!
+          float cLum = max(c.r + c.g + c.b, 0.004);
+          float turfScore = (c.g - c.b) / cLum - max(0.0, c.r - c.g) / cLum * 1.4;
+          float isNotGrass = 1.0 - smoothstep(0.11, 0.22, turfScore);
           if (uWetness > 0.12 && isNotGrass > 0.1 && n.y > 0.88 && coord.y < 0.54 && depth < 42.0) {
             vec2 reflUV = vec2(coord.x, clamp(coord.y + (0.50 - coord.y) * 0.68, 0.02, 0.98));
             vec3 reflC = texture2D(hdr, reflUV).rgb;
@@ -325,11 +327,17 @@ export function createDeltaPostPipeline(renderer, enableAO = true) {
           }
         }
 
-        // V9.0 Distant Wet-Mist Atmospheric Horizon Scatter & Physical Raindrop Specular Glint
-        if (!isSky && uWetness > 0.20 && uPostQuality > 0.25 && uUnderwater <= 0.005 && depth > 90.0 && depth < 9000.0) {
-          float mistF = clamp((depth - 90.0) / 820.0, 0.0, 0.20) * uWetness * uPostQuality;
-          vec3 mistCol = mix(vec3(0.11, 0.16, 0.25), vec3(0.78, 0.74, 0.69), clamp(uSunScreenPos.z * 2.2 + 0.35, 0.0, 1.0));
-          c = mix(c, mistCol, mistF);
+        // V9.1 Physical Rayleigh + Mie Directional Aerial Perspective (active across all outdoor presets >75m) & Raindrop Specular Glint
+        if (!isSky && uPostQuality > 0.25 && uUnderwater <= 0.005 && depth > 75.0 && depth < 9000.0) {
+          float sigmaExt = 0.00020 + uWetness * 0.00028;
+          float extF = clamp(1.0 - exp(-max(0.0, depth - 75.0) * sigmaExt), 0.0, 0.24) * uPostQuality;
+          float sunProx = (uSunScreenPos.z > 0.0)
+            ? pow(clamp(1.0 - length(coord - uSunScreenPos.xy) * 0.95, 0.0, 1.0), 2.0)
+            : 0.0;
+          vec3 rayleighCol = mix(vec3(0.56, 0.65, 0.77), vec3(0.60, 0.67, 0.75), clamp(uWetness, 0.0, 1.0));
+          vec3 mieCol = vec3(0.86, 0.77, 0.64);
+          vec3 aerialCol = mix(rayleighCol, mieCol, sunProx * (0.62 - uWetness * 0.24));
+          c = mix(c, aerialCol, extF);
         }
         if (rainGlint > 0.004) {
           c += vec3(0.11, 0.13, 0.16) * rainGlint;

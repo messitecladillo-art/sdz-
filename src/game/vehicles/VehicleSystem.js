@@ -289,7 +289,7 @@ function buildVehicleMesh(type) {
   const mats = getSharedVehicleMaterials(type);
   const { paintMat, darkMat, tpsMat, alloyMat, seatMat, accentMat, tireMat, glassMat, headMat, tailMat, plumeMat } = mats;
 
-  const refs = { wheels: [], frontWheels: [], wheelLocals: [], rotors: [], tailRotorLocal: null, plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0, headLightMesh: null, tailLightMesh: null };
+  const refs = { wheels: [], frontWheels: [], wheelPivots: [], wheelLocals: [], rotors: [], tailRotorLocal: null, plumes: [], turrets: {}, hasHeadlight: false, headlightOffsetZ: 0, headLightMesh: null, tailLightMesh: null };
   const staticBuckets = new Map();
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -466,6 +466,7 @@ function buildVehicleMesh(type) {
       pivot.add(wheel);
       g.add(pivot);
       refs.wheels.push(wheel);
+      refs.wheelPivots.push(pivot);
       refs.wheelLocals.push({ x: pivot.position.x, y: pivot.position.y, z: pivot.position.z, r: 0.44 });
       if (isFront) refs.frontWheels.push(pivot);
     }
@@ -524,6 +525,7 @@ function buildVehicleMesh(type) {
       pivot.add(wheel);
       g.add(pivot);
       refs.wheels.push(wheel);
+      refs.wheelPivots.push(pivot);
       refs.wheelLocals.push({ x: pivot.position.x, y: pivot.position.y, z: pivot.position.z, r: 0.36 });
       if (isFront) refs.frontWheels.push(pivot);
     }
@@ -1618,6 +1620,20 @@ export class VehicleSystem {
     v.speed = 0;
     v.vy = 0;
     v.vel.set(0, 0, 0);
+    v._prevSpeed = 0;
+    v._prevYaw = v.homeYaw;
+    v._wasGrounded = v.domain === 'ground';
+    if (v.susp) {
+      v.susp.pitch = 0; v.susp.pitchVel = 0;
+      v.susp.roll = 0; v.susp.rollVel = 0;
+      v.susp.heave = 0; v.susp.heaveVel = 0;
+      v.susp.wheelComp.fill(0);
+    }
+    if (v.refs?.wheelPivots && v.refs?.wheelLocals) {
+      for (let wi = 0; wi < v.refs.wheelPivots.length; wi++) {
+        if (v.refs.wheelLocals[wi]) v.refs.wheelPivots[wi].position.y = v.refs.wheelLocals[wi].y;
+      }
+    }
     v.blownTireCount = 0;
     if (v.blownTires) {
       for (let i = 0; i < 4; i++) {
@@ -1793,6 +1809,18 @@ export class VehicleSystem {
       steerAngle: 0,
       vy: 0,
       grounded: spec.domain === 'ground',
+      _wasGrounded: spec.domain === 'ground',
+      _prevSpeed: 0,
+      _prevYaw: yaw,
+      susp: {
+        pitch: 0,
+        pitchVel: 0,
+        roll: 0,
+        rollVel: 0,
+        heave: 0,
+        heaveVel: 0,
+        wheelComp: [0, 0, 0, 0],
+      },
       speed: 0,
       hp: spec.hp,
       maxHp: spec.hp,
@@ -2378,10 +2406,19 @@ export class VehicleSystem {
         Math.abs(v.pos.y - (v._lastPy ?? v.pos.y)) > 1e-4 ||
         Math.abs(v.pos.z - (v._lastPz ?? v.pos.z)) > 1e-4;
       const brokenHeliAirborne = v.type === 'heli' && v.tailRotorBroken && v.pos.y > (v._lastGroundY ?? -0.78) + 0.35;
+      const suspActive = v.domain === 'ground' && v.susp && (
+        Math.abs(v.susp.pitch) > 0.002 ||
+        Math.abs(v.susp.pitchVel) > 0.004 ||
+        Math.abs(v.susp.roll) > 0.002 ||
+        Math.abs(v.susp.rollVel) > 0.004 ||
+        Math.abs(v.susp.heave) > 0.002 ||
+        Math.abs(v.susp.heaveVel) > 0.004
+      );
       const stationary =
         !isControlled &&
         !posMovedExternally &&
         !brokenHeliAirborne &&
+        !suspActive &&
         Math.abs(v.speed || 0) < 0.02 &&
         Math.abs(v.vy || 0) < 0.02 &&
         v.vel.lengthSq() < 0.0004 &&
@@ -2488,8 +2525,11 @@ export class VehicleSystem {
           }
         }
 
-        // Realistic 4-Wheel Slope Pitch/Roll Alignment + Ledge Gravity (ZERO floating off bridges/ramps!)
+        // Realistic 4-Wheel Slope Pitch/Roll Alignment + Ledge Gravity + V9.1 RaycastVehicle 4-Wheel Spring-Damper Suspension
         const fy = this.collider?.floorAt(v.pos.x, v.pos.z, v.pos.y + 1.05, v.pos.y - 3.6);
+        const wheelGroundY = [fy ?? v.pos.y, fy ?? v.pos.y, fy ?? v.pos.y, fy ?? v.pos.y];
+        const prevVy = v.vy;
+        const wasGrounded = v._wasGrounded !== false;
         if (fy !== null && v.pos.y <= fy + 0.24 && v.vy <= 0.6) {
           v.grounded = true;
           v.vy = 0;
@@ -2502,6 +2542,7 @@ export class VehicleSystem {
           const yFR = sampleWheel(v.pos.x + fx * 1.45 + rx * 0.96, v.pos.z + fz * 1.45 + rz * 0.96);
           const yRL = sampleWheel(v.pos.x - fx * 1.45 - rx * 0.96, v.pos.z - fz * 1.45 - rz * 0.96);
           const yRR = sampleWheel(v.pos.x - fx * 1.45 + rx * 0.96, v.pos.z - fz * 1.45 + rz * 0.96);
+          wheelGroundY[0] = yFL; wheelGroundY[1] = yFR; wheelGroundY[2] = yRL; wheelGroundY[3] = yRR;
           const slopePitch = THREE.MathUtils.clamp(Math.atan2((yFL + yFR) * 0.5 - (yRL + yRR) * 0.5, 2.90), -0.45, 0.45);
           const slopeRoll = THREE.MathUtils.clamp(Math.atan2((yFR + yRR) * 0.5 - (yFL + yRL) * 0.5, 1.92), -0.38, 0.38);
           v.terrainPitch = THREE.MathUtils.lerp(v.terrainPitch || 0, slopePitch, Math.min(1, dt * 10));
@@ -2519,11 +2560,72 @@ export class VehicleSystem {
           if (v.pos.y < -5.0) { v.pos.y = -5.0; v.vy = 0; }
         }
 
-        v.pitch = THREE.MathUtils.lerp(v.pitch, (v.terrainPitch || 0) - throttle * 0.035, Math.min(1, dt * 10));
+        // V9.1 2nd-Order Spring-Damper Chassis Dynamics (Throttle Squat / Brake Dive / Centrifugal Body Roll / Landing Heave)
+        const susp = v.susp || (v.susp = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, heave: 0, heaveVel: 0, wheelComp: [0, 0, 0, 0] });
+        const dtSafe = Math.max(0.006, Math.min(0.1, dt));
+        const subDt = Math.min(0.033, dt);
+        const rawALong = (v.speed - (v._prevSpeed ?? v.speed)) / dtSafe;
+        v._prevSpeed = v.speed;
+        let dYawStep = v.yaw - (v._prevYaw ?? v.yaw);
+        while (dYawStep > Math.PI) dYawStep -= Math.PI * 2;
+        while (dYawStep < -Math.PI) dYawStep += Math.PI * 2;
+        v._prevYaw = v.yaw;
+        const yawRate = THREE.MathUtils.clamp(dYawStep / dtSafe, -4.5, 4.5);
+        const aLong = v.grounded ? THREE.MathUtils.clamp(rawALong, -30, 26) : 0;
+        const aLat = v.grounded ? THREE.MathUtils.clamp(v.speed * yawRate, -28, 28) : 0;
+
+        if (!wasGrounded && v.grounded && prevVy < -1.1) {
+          susp.heaveVel += THREE.MathUtils.clamp(prevVy * 0.22, -1.65, -0.18);
+        }
+        v._wasGrounded = v.grounded;
+
+        const isCoupe = v.type === 'coupe';
+        const kPitch = isCoupe ? 56 : 40;
+        const cPitch = isCoupe ? 11.8 : 9.2;
+        const pitchGain = isCoupe ? 0.0036 : 0.0052;
+        const kRoll = isCoupe ? 62 : 38;
+        const cRoll = isCoupe ? 12.4 : 8.8;
+        const rollGain = isCoupe ? 0.0034 : 0.0054;
+        const kHeave = isCoupe ? 68 : 48;
+        const cHeave = isCoupe ? 11.5 : 8.6;
+
+        // Under Three.js 'YXZ' with -Z forward & +X right:
+        // +pitch lifts nose UP (throttle squat), -pitch dips nose DOWN (brake dive);
+        // -roll leans chassis outward to the right on a left turn (aLat > 0 -> yawRate > 0).
+        const targetSuspPitch = THREE.MathUtils.clamp(aLong * pitchGain, -0.095, 0.085);
+        const targetSuspRoll = THREE.MathUtils.clamp(-aLat * rollGain, -0.115, 0.115);
+
+        susp.pitchVel += ((targetSuspPitch - susp.pitch) * kPitch - susp.pitchVel * cPitch) * subDt;
+        susp.pitch = THREE.MathUtils.clamp(susp.pitch + susp.pitchVel * subDt, -0.13, 0.12);
+        susp.rollVel += ((targetSuspRoll - susp.roll) * kRoll - susp.rollVel * cRoll) * subDt;
+        susp.roll = THREE.MathUtils.clamp(susp.roll + susp.rollVel * subDt, -0.15, 0.15);
+        susp.heaveVel += (-susp.heave * kHeave - susp.heaveVel * cHeave) * subDt;
+        susp.heave = THREE.MathUtils.clamp(susp.heave + susp.heaveVel * subDt, -0.14, 0.12);
+
+        v.pitch = (v.terrainPitch || 0) + susp.pitch;
         const tireRollLean = (rightBlown - leftBlown) * 0.055;
-        v.roll = THREE.MathUtils.lerp(v.roll, (v.terrainRoll || 0) + tireRollLean + steer * Math.min(1, Math.abs(v.speed) / 14) * 0.06, Math.min(1, dt * 10));
+        v.roll = (v.terrainRoll || 0) + tireRollLean + susp.roll;
         for (const w of v.refs.wheels) w.rotation.x -= (v.speed * dt) / 0.4;
         for (const fw of v.refs.frontWheels) fw.rotation.y = THREE.MathUtils.lerp(fw.rotation.y, steer * 0.45, Math.min(1, dt * 12));
+
+        // Per-wheel independent suspension vertical articulation (keeps tires glued to asphalt during dive/roll/curbs!)
+        if (v.refs.wheelPivots?.length === 4 && v.refs.wheelLocals?.length === 4) {
+          const refFloor = fy ?? v.pos.y;
+          const compLerp = Math.min(1, dt * 18);
+          for (let wi = 0; wi < 4; wi++) {
+            const pivot = v.refs.wheelPivots[wi];
+            const wl = v.refs.wheelLocals[wi];
+            if (!pivot || !wl) continue;
+            const groundDelta = v.grounded ? THREE.MathUtils.clamp(wheelGroundY[wi] - refFloor, -0.10, 0.12) : -0.06;
+            const targetComp = THREE.MathUtils.clamp(
+              groundDelta - susp.heave + wl.z * susp.pitch - wl.x * susp.roll - (v.blownTires?.[wi] ? 0.05 : 0),
+              -0.11,
+              0.14
+            );
+            susp.wheelComp[wi] = THREE.MathUtils.lerp(susp.wheelComp[wi] || 0, targetComp, compLerp);
+            pivot.position.y = wl.y + susp.wheelComp[wi];
+          }
+        }
 
         // V5.3 Metal Rim-on-Asphalt Orange Sparks when rolling on blown tires (>3.2 m/s)
         if (blownCount > 0 && Math.abs(v.speed) > 3.2 && v.refs?.wheelLocals?.length) {
@@ -2822,7 +2924,7 @@ export class VehicleSystem {
       v._lastPx = v.pos.x;
       v._lastPy = v.pos.y;
       v._lastPz = v.pos.z;
-      v.group.position.copy(v.pos);
+      v.group.position.set(v.pos.x, v.pos.y + (v.domain === 'ground' ? (v.susp?.heave || 0) : 0), v.pos.z);
       v.group.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ');
     }
 

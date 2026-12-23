@@ -283,7 +283,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '9.0.0',
+        version: '9.1.0',
         rooms: rooms.size,
         players: totalPlayers,
         uptimeSec: Math.round(process.uptime()),
@@ -305,7 +305,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       });
       res.end(JSON.stringify({
         ok: true,
-        version: '9.0.0',
+        version: '9.1.0',
         players: totalPlayers,
         rooms: roomSummary,
         telemetry: netTelemetry,
@@ -330,7 +330,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify({ ok: true, version: '9.0.0', rooms: list }));
+      res.end(JSON.stringify({ ok: true, version: '9.1.0', rooms: list }));
       return;
     }
 
@@ -657,7 +657,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index.mjs')) {
   const app = createSdzgtaServer();
   app.listen().then(({ port }) => {
-    console.log(`[SDZGTA V9.0] High-Concurrency Granular Danyang City 23km² Server running at http://localhost:${port}`);
-    console.log(`[SDZGTA V9.0] Public / LAN join URL: http://<服务器域名或IP>:3000/?room=sdz-main`);
+    console.log(`[SDZGTA V9.1] High-Concurrency Granular Danyang City 23km² Server running at http://localhost:${port}`);
+    console.log(`[SDZGTA V9.1] Public / LAN join URL: http://<服务器域名或IP>:3000/?room=sdz-main`);
   });
 }

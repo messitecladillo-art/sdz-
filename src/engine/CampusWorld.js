@@ -783,7 +783,7 @@ export class CampusWorld {
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V9.0 · 省丹中×丹阳全城 12条跨街滑索、反应式车流避障、雨滴镜头折射与多人AOI同步就绪！');
+    onProgress(100, 'SDZGTA V9.1 · 省丹中×丹阳全城 物理天空IBL/空气透视、苏南小区院落填充、四轮弹簧阻尼悬挂与抖动自适应联机就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {

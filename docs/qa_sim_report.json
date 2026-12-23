@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "passed": 65,
+  "passed": 69,
   "checks": [
     {
       "name": "Unified V7.5 campus (6 sectors, 12,299,412 arch tris) + 1.4km urban ring loaded (legacyCuts=0, faces=508487, floors=182325, outerBldgs=99)",
@@ -121,7 +121,7 @@
     {
       "name": "V5.2 shared vehicle PBR + culled flames/VFX + CS2 smoke blast-clear/bullet-carve + slide-lock/tactical +1 reload/smooth inspect interrupt/cookable grenade + co-op turret sync",
       "ok": true,
-      "ms": 64.6
+      "ms": 157.2
     },
     {
       "name": "V5.3 tire blowout/heli tail-rotor damage & nano-repair + AI tactical grenades/evasion + [E] grenade throwback + highlight chime & zero shadowBlur",
@@ -130,7 +130,7 @@
     {
       "name": "V5.4 multiplayer vehicle damage mask & grenade/throwback WS sync + CS2 thin-cover wallbang + mobile parity & darkroom album",
       "ok": true,
-      "ms": 260.6
+      "ms": 280.1
     },
     {
       "name": "V5.5 glass-shatter/door-breach ballistics & audio + zero-DC drift skids/boost sparks + fast-rope & mobile 844x390 polish",
@@ -139,27 +139,27 @@
     {
       "name": "V5.6 all-domain headlights/heli searchlight & vp[6] bits 12/13 + /api/rooms & WS reconnect + 960x392 ballistic dossier",
       "ok": true,
-      "ms": 20.5
+      "ms": 50
     },
     {
       "name": "V5.7 44-bone biomechanics (strafe twist/gaze/swim/vault-plant/reload IK) + parkour vault/mantle + foliage + cover brace + MP bits 5..8",
       "ok": true,
-      "ms": 18.2
+      "ms": 42.4
     },
     {
       "name": "V5.8 grazing bullet ricochet + companion stealth sync + leg-shot limp + governor spike immunity + career ledger",
       "ok": true,
-      "ms": 40.4
+      "ms": 86
     },
     {
       "name": "V6.0 Karambit kinetic full-screen choreography (live 60fps crosshair sweep, 360° combo/recovery ring spins, walk pendulum, open-finger inspect, 3P slash)",
       "ok": true,
-      "ms": 14.4
+      "ms": 34.1
     },
     {
       "name": "V7.5 upstream alignment (danyang-1640-v7, 6 sectors <45MB, 10 reviewPoints + 11 climbViews + 7 multi-floor tours walked 2090 steps)",
       "ok": true,
-      "ms": 30.2
+      "ms": 62.9
     },
     {
       "name": "V7.6 running jump (60/144/240Hz) + 2-phase anti-clip/anti-flash vault + 0/92 static car clip + 3-sphere vehicle hull",
@@ -268,7 +268,23 @@
     {
       "name": "V9.0 multiplayer spatial AOI event filtering, shared prop_break + welcome.brokenProps sync, dead-reckoning & ±π yaw + bit 2048",
       "ok": true
+    },
+    {
+      "name": "V9.1 physical sky IBL contrast, Rayleigh/Mie directional aerial perspective (>75m) & chromatic turfScore park-grass SSR guard",
+      "ok": true
+    },
+    {
+      "name": "V9.1 Danyang superblock compound infill (>=260 yards), 7-cluster vertex-colored Platanus trees (>=500) & 0 campus LOD0 chunks",
+      "ok": true
+    },
+    {
+      "name": "V9.1 4-wheel spring-damper vehicle suspension: launch squat, brake dive, stiffer coupe vs SUV body roll & wheel pivot compression",
+      "ok": true
+    },
+    {
+      "name": "V9.1 mobile touch quickRally parity + packet-jitter EMA & exponential stall-decay dead-reckoning",
+      "ok": true
     }
   ],
-  "elapsedSec": 4.12
+  "elapsedSec": 6.69
 }

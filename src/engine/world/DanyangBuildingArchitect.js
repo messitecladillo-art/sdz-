@@ -319,19 +319,21 @@ export function makeGranularFacadeEmissiveTex(style) {
 }
 
 /**
- * Multi-Lobe Organic Layered Botanical Tree Geometries (Camphor / Willow / Plane) —
- * Completely eliminates plastic single-sphere lollipops while keeping 2 InstancedMeshes total!
+ * V9.1 Multi-Lobe Organic Layered Botanical Tree Geometries (7-Cluster Detail-2 Platanus / Camphor Crown
+ * with Dappled Per-Cluster Vertex-Color Self-Shading + 4-Limb Bark Trunk) —
+ * Completely eliminates faceted/lollipop trees while keeping 2 InstancedMeshes total (0 extra DC)!
  */
 export function createOrganicTreeGeos() {
-  // Tapered bark trunk + 3 natural upward primary fork limbs
+  // Tapered bark trunk + 4 natural upward primary fork limbs
   const tParts = [];
-  const mainT = new THREE.CylinderGeometry(0.18, 0.34, 3.6, 7).toNonIndexed();
-  mainT.translate(0, 1.8, 0);
+  const mainT = new THREE.CylinderGeometry(0.18, 0.36, 3.7, 7).toNonIndexed();
+  mainT.translate(0, 1.85, 0);
   tParts.push(mainT);
   const branches = [
-    [0.52, 3.3, 0.25, 0.08, 0.13, 1.65, 0.2, 0, -0.58],
-    [-0.48, 3.4, -0.22, 0.07, 0.12, 1.55, -0.25, 0, 0.52],
-    [0.08, 3.5, -0.46, 0.07, 0.11, 1.45, -0.52, 0, -0.1],
+    [0.54, 3.35, 0.28, 0.08, 0.14, 1.75, 0.22, 0, -0.56],
+    [-0.50, 3.42, -0.24, 0.07, 0.13, 1.65, -0.24, 0, 0.54],
+    [0.12, 3.48, -0.50, 0.07, 0.12, 1.55, -0.52, 0, -0.12],
+    [-0.16, 3.28, 0.48, 0.07, 0.12, 1.50, 0.48, 0, 0.18],
   ];
   for (const [bx, by, bz, rt, rb, bh, rx, ry, rz] of branches) {
     const bg = new THREE.CylinderGeometry(rt, rb, bh, 5).toNonIndexed();
@@ -342,24 +344,35 @@ export function createOrganicTreeGeos() {
   const trunkGeo = mergeGeometries(tParts, false);
   tParts.forEach((g) => g.dispose());
 
-  // 5-cluster irregular layered botanical canopy crown (organic asymmetric silhouette!)
+  // 7-cluster detail-2 organic asymmetric Platanus/Camphor crown with dappled sunlit-to-shaded vertex colors
+  // (Normalized multiplier tint around 0.72..1.0 so instanceColor supplies species hue without double-darkening!)
   const cParts = [];
   const clusters = [
-    [0.0, 5.45, 0.0, 2.35, 1.65, 2.25],     // Upper central dome
-    [1.45, 4.55, 0.72, 1.75, 1.25, 1.65],   // East-south bough
-    [-1.42, 4.68, 0.45, 1.85, 1.32, 1.70],  // West bough
-    [0.45, 4.42, -1.38, 1.70, 1.22, 1.65],  // North bough
-    [-0.65, 5.85, -0.55, 1.45, 1.15, 1.40], // Asymmetric upper tuft
+    [0.0, 5.65, 0.0, 2.38, 1.68, 2.28, 0xf2fad8],       // Upper sunlit central dome
+    [-0.68, 6.22, -0.45, 1.55, 1.18, 1.48, 0xf8ffe4],   // Sunlit crown apex tuft
+    [0.82, 5.95, 0.58, 1.48, 1.12, 1.44, 0xeaf4d2],     // East sunlit shoulder
+    [1.62, 4.62, 0.78, 1.82, 1.28, 1.72, 0xc8deae],     // Southeast mid bough
+    [-1.58, 4.74, 0.46, 1.92, 1.34, 1.76, 0xc2d8a8],    // West mid bough
+    [0.48, 4.46, -1.52, 1.78, 1.24, 1.70, 0xb0c898],    // North cool bough
+    [-0.36, 4.02, 0.92, 1.64, 1.05, 1.54, 0x8ea67c],    // Lower shaded under-bough
   ];
-  for (const [cx, cy, cz, sx, sy, sz] of clusters) {
-    const rawCg = new THREE.IcosahedronGeometry(1.0, 1);
+  for (const [cx, cy, cz, sx, sy, sz, vHex] of clusters) {
+    const rawCg = new THREE.IcosahedronGeometry(1.0, 2);
     const cg = rawCg.index ? rawCg.toNonIndexed() : rawCg;
     const p = cg.attributes.position;
+    const colArr = new Float32Array(p.count * 3);
+    _color.setHex(vHex);
     for (let i = 0; i < p.count; i++) {
       const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-      const bump = 1.0 + 0.14 * Math.sin(vx * 4.3 + vz * 3.7) * Math.cos(vy * 3.9);
+      const bump = 1.0 + 0.13 * Math.sin(vx * 4.7 + vz * 3.9) * Math.cos(vy * 4.1);
       p.setXYZ(i, vx * sx * bump + cx, vy * sy * bump + cy, vz * sz * bump + cz);
+      // Subtle vertical AO gradient inside each lobe (brighter top, darker underside)
+      const ao = 0.84 + 0.20 * THREE.MathUtils.clamp(vy * 0.5 + 0.5, 0, 1);
+      colArr[i * 3] = Math.min(1.0, _color.r * ao);
+      colArr[i * 3 + 1] = Math.min(1.0, _color.g * ao);
+      colArr[i * 3 + 2] = Math.min(1.0, _color.b * ao);
     }
+    cg.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
     cg.computeVertexNormals();
     cParts.push(cg);
   }
@@ -416,9 +429,21 @@ function makeShopAwningTex() {
  * 全 24 处沿街底商均配敞开门洞、条纹遮阳棚、1F 货架桌椅、室内实走楼梯与 2F 临街狙击露台（1.14m 栏杆完美触发架枪稳镜）！
  */
 export function buildDanyangGranularBuildings(specs, helpers) {
-  const { addBox, addFloor, addStairRamp } = helpers;
+  const { addBox, addFloor, addStairRamp, isParcelClear } = helpers;
   const root = new THREE.Group();
-  root.name = 'SDZ_Danyang_CompoundBuildings_V86';
+  root.name = 'SDZ_Danyang_CompoundBuildings_V91';
+  const checkParcelRect = (cx, cz, w, d) => {
+    if (!isParcelClear) return true;
+    const hx = w * 0.48, hz = d * 0.48;
+    return (
+      isParcelClear(cx, cz) &&
+      isParcelClear(cx - hx, cz - hz) &&
+      isParcelClear(cx + hx, cz - hz) &&
+      isParcelClear(cx - hx, cz + hz) &&
+      isParcelClear(cx + hx, cz + hz)
+    );
+  };
+  let courtyardCount = 0;
 
   const facadeMats = [
     new THREE.MeshStandardMaterial({ map: makeGranularFacadeTex('jiangnan'), emissive: new THREE.Color(0xffffff), emissiveMap: makeGranularFacadeEmissiveTex('jiangnan'), emissiveIntensity: 0.12, roughness: 0.88, metalness: 0.04 }),
@@ -507,7 +532,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
 
       const baseY = -0.78;
       if (b.styleIdx === 0) {
-        // Grammar A: Jiangnan Pitched Dark-Tile Roof + Stepped Horse-Head Gables (马头墙) + Ground Arcade Pillars!
+        // Grammar A: Jiangnan Pitched Dark-Tile Roof + Stepped Horse-Head Gables (马头墙) + Bluestone Patio & Garden Walls!
         pitchedRoofs.push({ x: b.wx, y: baseY + b.h, z: b.wz, w: b.w + 1.2, h: Math.min(3.6, b.d * 0.24), d: b.d + 1.4, tint: 0x3f464d });
         // Stepped white Horse-Head Gables on E/W ends
         for (const side of [-1, 1]) {
@@ -516,6 +541,25 @@ export function buildDanyangGranularBuildings(specs, helpers) {
         }
         // Timber shopfront fascia sign on front face
         pushAtlasSignQuad(signGeos, b.wx, baseY + 3.65, b.wz + b.d * 0.5 + 0.22, Math.min(8.5, b.w * 0.58), 1.35, 0, (bi * 3 + 2) % 16);
+        // V9.1 Jiangnan Bluestone Rear Patio + Whitewashed Garden Walls + Pocket Bamboo Lawn (0 extra DC!)
+        const patioW = b.w + 9.0, patioD = 10.5;
+        const rearZ = b.wz - b.d * 0.5 - patioD * 0.5;
+        if (checkParcelRect(b.wx, rearZ, patioW, patioD)) {
+          podiumItems.push({ x: b.wx, y: baseY + 0.035, z: rearZ, w: patioW, h: 0.06, d: patioD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.052, z: rearZ, w: 4.8, h: 0.06, d: patioD });
+          courtyardLawnItems.push({ x: b.wx - patioW * 0.28, y: baseY + 0.075, z: rearZ - 0.8, w: patioW * 0.34, h: 0.08, d: patioD * 0.56 });
+          courtyardLawnItems.push({ x: b.wx + patioW * 0.28, y: baseY + 0.075, z: rearZ - 0.8, w: patioW * 0.34, h: 0.08, d: patioD * 0.56 });
+          const gw = Math.max(2.2, (patioW - 5.6) * 0.5);
+          balconyItems.push({ x: b.wx - (2.8 + gw * 0.5), y: baseY + 0.72, z: rearZ - patioD * 0.5, w: gw, h: 1.44, d: 0.28 });
+          balconyItems.push({ x: b.wx + (2.8 + gw * 0.5), y: baseY + 0.72, z: rearZ - patioD * 0.5, w: gw, h: 1.44, d: 0.28 });
+          balconyItems.push({ x: b.wx - patioW * 0.5, y: baseY + 0.72, z: rearZ, w: 0.28, h: 1.44, d: patioD });
+          balconyItems.push({ x: b.wx + patioW * 0.5, y: baseY + 0.72, z: rearZ, w: 0.28, h: 1.44, d: patioD });
+          courtyardCount++;
+        }
+        const frontApronZ = b.wz + b.d * 0.5 + 4.4;
+        if (checkParcelRect(b.wx, frontApronZ, b.w + 8.0, 8.2)) {
+          podiumItems.push({ x: b.wx, y: baseY + 0.03, z: frontApronZ, w: b.w + 8.0, h: 0.055, d: 8.2 });
+        }
       } else if (b.styleIdx === 1) {
         // Grammar B: Sunan Multi-Story Apartment — Pitched Roof + Protruding Balconies + AC Units + Rooftop Solar Water Heaters!
         if (bi % 2 === 0) {
@@ -540,19 +584,55 @@ export function buildDanyangGranularBuildings(specs, helpers) {
         if (bi % 2 === 0) {
           pushAtlasSignQuad(signGeos, b.wx, baseY + 3.45, b.wz + b.d * 0.5 + 0.22, Math.min(9.2, b.w * 0.55), 1.4, 0, (bi * 5 + 4) % 16);
         }
-        // V8.6 Sunan Residential Compound Courtyard Micro-Environment (pocket lawn + low brick-pier courtyard walls with wide open street entry + blue e-bike shed!)
-        courtyardLawnItems.push({ x: b.wx, y: baseY + 0.04, z: b.wz + b.d * 0.5 + 5.2, w: b.w * 0.84, h: 0.08, d: 6.4 });
-        // Left & right low perimeter courtyard walls leaving a wide 6.8m open gate gap in front
-        const sideW = Math.max(2.4, (b.w - 6.8) * 0.5);
-        balconyItems.push({ x: b.wx - (3.4 + sideW * 0.5), y: baseY + 0.72, z: b.wz + b.d * 0.5 + 8.6, w: sideW, h: 1.44, d: 0.32 });
-        balconyItems.push({ x: b.wx + (3.4 + sideW * 0.5), y: baseY + 0.72, z: b.wz + b.d * 0.5 + 8.6, w: sideW, h: 1.44, d: 0.32 });
-        // Gate pillars framing compound entry
-        balconyItems.push({ x: b.wx - 3.45, y: baseY + 1.05, z: b.wz + b.d * 0.5 + 8.6, w: 0.58, h: 2.1, d: 0.58 });
-        balconyItems.push({ x: b.wx + 3.45, y: baseY + 1.05, z: b.wz + b.d * 0.5 + 8.6, w: 0.58, h: 2.1, d: 0.58 });
-        // Blue polycarbonate e-bike / bicycle parking shed tucked along side of courtyard
-        if (bi % 2 === 0) {
-          const shedX = b.wx + b.w * 0.5 + 3.4;
-          const shedZ = b.wz + b.d * 0.15;
+        // V9.1 Full Sunan Residential Superblock Compound (paved driveway/parking apron + front & rear greenbelts + 4-sided low perimeter walls with wide 7.6m open front/rear gates + dual blue e-bike sheds — 0 extra DC!)
+        const compW = b.w + 15.0;
+        const frontD = 12.6, rearD = 10.6;
+        const frontCenterZ = b.wz + b.d * 0.5 + frontD * 0.5;
+        const rearCenterZ = b.wz - b.d * 0.5 - rearD * 0.5;
+        const frontOk = checkParcelRect(b.wx, frontCenterZ, compW, frontD);
+        const rearOk = checkParcelRect(b.wx, rearCenterZ, compW, rearD);
+        if (frontOk) {
+          // Paved residential courtyard driveway & parking apron (stone border + dark-slate asphalt entry & parking lane = 0 extra DC!)
+          podiumItems.push({ x: b.wx, y: baseY + 0.035, z: frontCenterZ, w: compW, h: 0.06, d: frontD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.052, z: frontCenterZ, w: 6.8, h: 0.06, d: frontD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.050, z: b.wz + b.d * 0.5 + 2.4, w: compW - 3.2, h: 0.058, d: 3.6 });
+          // Split front greenbelts flanking central 7.6m open vehicle entry
+          const lawnW = Math.max(3.4, (compW - 9.4) * 0.5);
+          courtyardLawnItems.push({ x: b.wx - (4.4 + lawnW * 0.5), y: baseY + 0.078, z: frontCenterZ - 0.6, w: lawnW, h: 0.08, d: frontD * 0.68 });
+          courtyardLawnItems.push({ x: b.wx + (4.4 + lawnW * 0.5), y: baseY + 0.078, z: frontCenterZ - 0.6, w: lawnW, h: 0.08, d: frontD * 0.68 });
+          // Low front perimeter walls + gate piers leaving wide 7.6m open vehicle gate
+          const sideW = Math.max(2.6, (compW - 7.6) * 0.5);
+          const fWallZ = b.wz + b.d * 0.5 + frontD;
+          balconyItems.push({ x: b.wx - (3.8 + sideW * 0.5), y: baseY + 0.66, z: fWallZ, w: sideW, h: 1.32, d: 0.28 });
+          balconyItems.push({ x: b.wx + (3.8 + sideW * 0.5), y: baseY + 0.66, z: fWallZ, w: sideW, h: 1.32, d: 0.28 });
+          balconyItems.push({ x: b.wx - 3.85, y: baseY + 0.98, z: fWallZ, w: 0.56, h: 1.96, d: 0.56 });
+          balconyItems.push({ x: b.wx + 3.85, y: baseY + 0.98, z: fWallZ, w: 0.56, h: 1.96, d: 0.56 });
+          // Side compound walls framing front yard
+          balconyItems.push({ x: b.wx - compW * 0.5, y: baseY + 0.64, z: frontCenterZ, w: 0.28, h: 1.28, d: frontD });
+          balconyItems.push({ x: b.wx + compW * 0.5, y: baseY + 0.64, z: frontCenterZ, w: 0.28, h: 1.28, d: frontD });
+          courtyardCount++;
+        } else if (checkParcelRect(b.wx, b.wz + b.d * 0.5 + 4.4, b.w * 0.92, 7.6)) {
+          courtyardLawnItems.push({ x: b.wx, y: baseY + 0.04, z: b.wz + b.d * 0.5 + 4.4, w: b.w * 0.86, h: 0.08, d: 6.4 });
+          courtyardCount++;
+        }
+        if (rearOk) {
+          podiumItems.push({ x: b.wx, y: baseY + 0.035, z: rearCenterZ, w: compW, h: 0.06, d: rearD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.050, z: rearCenterZ, w: 6.4, h: 0.058, d: rearD });
+          const rLawnW = Math.max(3.2, (compW - 8.6) * 0.5);
+          courtyardLawnItems.push({ x: b.wx - (4.0 + rLawnW * 0.5), y: baseY + 0.078, z: rearCenterZ + 0.5, w: rLawnW, h: 0.08, d: rearD * 0.66 });
+          courtyardLawnItems.push({ x: b.wx + (4.0 + rLawnW * 0.5), y: baseY + 0.078, z: rearCenterZ + 0.5, w: rLawnW, h: 0.08, d: rearD * 0.66 });
+          const rWallZ = b.wz - b.d * 0.5 - rearD;
+          const rSideW = Math.max(2.6, (compW - 7.6) * 0.5);
+          balconyItems.push({ x: b.wx - (3.8 + rSideW * 0.5), y: baseY + 0.64, z: rWallZ, w: rSideW, h: 1.28, d: 0.28 });
+          balconyItems.push({ x: b.wx + (3.8 + rSideW * 0.5), y: baseY + 0.64, z: rWallZ, w: rSideW, h: 1.28, d: 0.28 });
+          balconyItems.push({ x: b.wx - compW * 0.5, y: baseY + 0.64, z: rearCenterZ, w: 0.28, h: 1.28, d: rearD });
+          balconyItems.push({ x: b.wx + compW * 0.5, y: baseY + 0.64, z: rearCenterZ, w: 0.28, h: 1.28, d: rearD });
+        }
+        // Dual blue polycarbonate e-bike / bicycle parking sheds tucked cleanly inside clear side setbacks
+        for (const side of (bi % 2 === 0 ? [1, -1] : [1])) {
+          const shedX = b.wx + side * (b.w * 0.5 + 3.6);
+          const shedZ = b.wz + b.d * 0.12;
+          if (!checkParcelRect(shedX, shedZ, 4.6, 8.8)) continue;
           solarItems.push({ x: shedX, y: baseY + 2.35, z: shedZ, w: 4.4, h: 0.16, d: 8.6 });
           balconyItems.push({ x: shedX - 1.9, y: baseY + 1.15, z: shedZ - 3.8, w: 0.16, h: 2.3, d: 0.16 });
           balconyItems.push({ x: shedX + 1.9, y: baseY + 1.15, z: shedZ - 3.8, w: 0.16, h: 2.3, d: 0.16 });
@@ -560,7 +640,7 @@ export function buildDanyangGranularBuildings(specs, helpers) {
           balconyItems.push({ x: shedX + 1.9, y: baseY + 1.15, z: shedZ + 3.8, w: 0.16, h: 2.3, d: 0.16 });
         }
       } else if (b.styleIdx === 2) {
-        // Grammar C: Danyang Optical Commercial — 2F Wide Podium + Illuminated Shop Fascia + Rooftop HVAC!
+        // Grammar C: Danyang Optical Commercial — 2F Wide Podium + Illuminated Shop Fascia + Granite Forecourt Plaza & Planters!
         podiumItems.push({ x: b.wx, y: baseY + 3.6, z: b.wz, w: b.w + 2.4, h: 7.2, d: b.d + 2.4 });
         podiumItems.push({ x: b.wx, y: baseY + b.h + 1.9, z: b.wz, w: b.w * 0.36, h: 3.0, d: b.d * 0.34 });
         flatParapetCaps.push({ x: b.wx, y: baseY + b.h + 0.4, z: b.wz, w: b.w + 0.8, h: 0.8, d: b.d + 0.8 });
@@ -568,8 +648,21 @@ export function buildDanyangGranularBuildings(specs, helpers) {
         // Wrap-around front & back illuminated Danyang Optical / Store signboards!
         pushAtlasSignQuad(signGeos, b.wx, baseY + 5.8, b.wz + b.d * 0.5 + 1.32, Math.min(12.5, b.w * 0.68), 1.85, 0, (bi * 2) % 16);
         pushAtlasSignQuad(signGeos, b.wx, baseY + 5.8, b.wz - b.d * 0.5 - 1.32, Math.min(12.5, b.w * 0.68), 1.85, Math.PI, (bi * 2 + 1) % 16);
+        // V9.1 Commercial Granite Forecourt + Symmetrical Landscaped Planter Beds (0 extra DC!)
+        const plazaW = b.w + 13.0, plazaD = 11.8;
+        const plazaZ = b.wz + b.d * 0.5 + 1.2 + plazaD * 0.5;
+        if (checkParcelRect(b.wx, plazaZ, plazaW, plazaD)) {
+          podiumItems.push({ x: b.wx, y: baseY + 0.04, z: plazaZ, w: plazaW, h: 0.07, d: plazaD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.058, z: plazaZ + 2.8, w: plazaW - 2.4, h: 0.065, d: 4.2 });
+          for (const sx of [-1, 1]) {
+            const px = b.wx + sx * (b.w * 0.36 + 2.4);
+            courtyardLawnItems.push({ x: px, y: baseY + 0.34, z: plazaZ + 1.4, w: 6.2, h: 0.28, d: 3.4 });
+            balconyItems.push({ x: px, y: baseY + 0.22, z: plazaZ + 1.4, w: 6.6, h: 0.44, d: 3.8 });
+          }
+          courtyardCount++;
+        }
       } else if (b.styleIdx === 3) {
-        // Grammar D: Modern High-Rise CBD Tower — 3F Granite Podium + Vertical Fins + Mechanical Penthouse!
+        // Grammar D: Modern High-Rise CBD Tower — 3F Granite Podium + Vertical Fins + Mechanical Penthouse + Plaza Planters!
         podiumItems.push({ x: b.wx, y: baseY + 5.4, z: b.wz, w: b.w + 3.6, h: 10.8, d: b.d + 3.6 });
         podiumItems.push({ x: b.wx, y: baseY + b.h + 2.6, z: b.wz, w: b.w * 0.44, h: 4.4, d: b.d * 0.42 });
         flatParapetCaps.push({ x: b.wx, y: baseY + b.h + 0.55, z: b.wz, w: b.w + 0.9, h: 1.1, d: b.d + 0.9 });
@@ -578,10 +671,36 @@ export function buildDanyangGranularBuildings(specs, helpers) {
           balconyItems.push({ x: b.wx + side * (b.w * 0.5 + 0.25), y: baseY + b.h * 0.55, z: b.wz, w: 0.55, h: b.h * 0.85, d: 1.4 });
         }
         pushAtlasSignQuad(signGeos, b.wx, baseY + 9.2, b.wz + b.d * 0.5 + 1.92, Math.min(14.0, b.w * 0.66), 2.1, 0, (bi * 7 + 12) % 16);
+        // V9.1 Modern CBD Granite Pedestrian Forecourt + Raised Landscaped Hedge Planters
+        const cbdW = b.w + 15.0, cbdD = 12.2;
+        const cbdZ = b.wz + b.d * 0.5 + 1.8 + cbdD * 0.5;
+        if (checkParcelRect(b.wx, cbdZ, cbdW, cbdD)) {
+          podiumItems.push({ x: b.wx, y: baseY + 0.045, z: cbdZ, w: cbdW, h: 0.08, d: cbdD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.058, z: cbdZ + 2.8, w: cbdW - 2.4, h: 0.065, d: 4.2 });
+          for (const sx of [-1, 1]) {
+            const px = b.wx + sx * (b.w * 0.38 + 2.6);
+            courtyardLawnItems.push({ x: px, y: baseY + 0.36, z: cbdZ + 1.2, w: 7.2, h: 0.30, d: 3.8 });
+            balconyItems.push({ x: px, y: baseY + 0.24, z: cbdZ + 1.2, w: 7.6, h: 0.48, d: 4.2 });
+          }
+          courtyardCount++;
+        }
       } else {
-        // Grammar E: Industrial Warehouse — Pitched Steel Roof + Loading Canopy!
+        // Grammar E: Industrial Warehouse — Pitched Steel Roof + Loading Canopy + Logistics Concrete Apron!
         pitchedRoofs.push({ x: b.wx, y: baseY + b.h, z: b.wz, w: b.w + 0.8, h: Math.min(3.8, b.d * 0.16), d: b.d + 0.8, tint: 0x3f464d });
         podiumItems.push({ x: b.wx, y: baseY + 4.4, z: b.wz + b.d * 0.5 + 1.8, w: b.w * 0.72, h: 0.45, d: 3.6 });
+        const apronW = b.w + 12.0, apronD = 12.5;
+        const apronZ = b.wz + b.d * 0.5 + apronD * 0.5;
+        if (checkParcelRect(b.wx, apronZ, apronW, apronD)) {
+          podiumItems.push({ x: b.wx, y: baseY + 0.035, z: apronZ, w: apronW, h: 0.06, d: apronD });
+          flatParapetCaps.push({ x: b.wx, y: baseY + 0.050, z: apronZ, w: 8.8, h: 0.06, d: apronD });
+          const gateGap = 10.0;
+          const fw = Math.max(2.5, (apronW - gateGap) * 0.5);
+          const fz = b.wz + b.d * 0.5 + apronD;
+          balconyItems.push({ x: b.wx - (gateGap * 0.5 + fw * 0.5), y: baseY + 0.75, z: fz, w: fw, h: 1.5, d: 0.28 });
+          balconyItems.push({ x: b.wx + (gateGap * 0.5 + fw * 0.5), y: baseY + 0.75, z: fz, w: fw, h: 1.5, d: 0.28 });
+          courtyardLawnItems.push({ x: b.wx - apronW * 0.42, y: baseY + 0.075, z: apronZ - 1.5, w: 5.2, h: 0.08, d: 6.4 });
+          courtyardCount++;
+        }
       }
     }
 
@@ -1507,5 +1626,6 @@ export function buildDanyangGranularBuildings(specs, helpers) {
       syncAptInductionLamps();
     },
     buildingCount: specs.length + walkInShops.length + walkInApartments.length,
+    courtyardCount,
   };
 }

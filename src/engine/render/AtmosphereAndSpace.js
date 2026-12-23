@@ -21,7 +21,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.56,
     fogColor: 0xd7c9bc,
     fogNearDensity: 0.00175,
-    envIntensity: 0.56,
+    envIntensity: 0.82,
     exposure: 0.98,
     interiorLights: 0.82,
     skyStops: [[0, '#36588c'], [0.24, '#6b8fbb'], [0.40, '#e9b590'], [0.485, '#ffcb8c'], [0.535, '#d7c8b8'], [0.72, '#7d8380'], [1, '#606665']],
@@ -44,7 +44,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.48,
     fogColor: 0xd9c7b6,
     fogNearDensity: 0.0018,
-    envIntensity: 0.52,
+    envIntensity: 0.78,
     exposure: 0.96,
     interiorLights: 0.65,
     skyStops: [[0, '#46618e'], [0.28, '#7d92b6'], [0.41, '#e8ae84'], [0.485, '#ffc88c'], [0.53, '#d7c3ab'], [0.70, '#7d7b6f'], [1, '#666258']],
@@ -67,7 +67,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.42,
     fogColor: 0xc6d9e5,
     fogNearDensity: 0.0014,
-    envIntensity: 0.52,
+    envIntensity: 0.80,
     exposure: 0.97,
     interiorLights: 0.25,
     skyStops: [[0, '#4574ae'], [0.28, '#729cc9'], [0.42, '#a8c5dc'], [0.495, '#d1dce0'], [0.55, '#bbc5bf'], [0.68, '#949c88'], [1, '#777e6e']],
@@ -90,7 +90,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.44,
     fogColor: 0xdca58d,
     fogNearDensity: 0.0021,
-    envIntensity: 0.42,
+    envIntensity: 0.68,
     exposure: 0.94,
     interiorLights: 1.05,
     skyStops: [[0, '#2e3866'], [0.26, '#6d5e8e'], [0.41, '#d97a66'], [0.48, '#ffa66b'], [0.54, '#9a7a70'], [0.72, '#5a504e'], [1, '#3d3735']],
@@ -113,7 +113,7 @@ export const WEATHER_PRESETS = [
     fillIntensity: 0.32,
     fogColor: 0x131c2b,
     fogNearDensity: 0.0025,
-    envIntensity: 0.26,
+    envIntensity: 0.38,
     exposure: 1.06,
     interiorLights: 1.75,
     skyStops: [[0, '#040812'], [0.35, '#0b1529'], [0.48, '#172844'], [0.55, '#121b2c'], [1, '#090d14']],
@@ -153,11 +153,16 @@ function buildSkyTexture(preset) {
   const img = ctx.getImageData(0, 0, w, h);
   const px = img.data;
   const isNight = preset.id === 'night';
+  const rayleighZenithTint = isNight ? [8, 16, 36] : [48, 86, 152];
+  const mieHorizonTint = isNight ? [28, 42, 68] : [255, 224, 182];
   for (let y = 0; y < h / 2; y++) {
     const elev = Math.PI * (0.5 - y / h);
     const height = Math.sin(elev);
     const radius = Math.cos(elev) / (0.1 + height);
     const nearHorizon = THREE.MathUtils.smoothstep(height, 0.012, 0.14);
+    // Physical Rayleigh zenith depth + Mie low-elevation forward horizon scattering band
+    const zenithWeight = Math.pow(Math.max(0, height), 1.35) * (isNight ? 0.14 : 0.18);
+    const horizonBand = Math.exp(-Math.pow((height - 0.045) / 0.075, 2.0));
     for (let x = 0; x < w; x++) {
       const az = (2 * Math.PI * x) / w;
       const cx = 3.2 * radius * Math.cos(az) + 6.4;
@@ -167,27 +172,37 @@ function buildSkyTexture(preset) {
       const dot = Math.cos(az - preset.sunAz) * Math.cos(elev) * Math.cos(preset.sunElev) + height * Math.sin(preset.sunElev);
       const sun = isNight
         ? Math.pow(Math.max(0, dot), 180) * 0.65
-        : Math.pow(Math.max(0, dot), 20) * 0.38 + Math.pow(Math.max(0, dot), 220) * 0.68 + Math.pow(Math.max(0, dot), 8000) * 1.25;
+        : Math.pow(Math.max(0, dot), 16) * 0.44 + Math.pow(Math.max(0, dot), 220) * 0.82 + Math.pow(Math.max(0, dot), 8000) * 1.45;
+      const mieW = horizonBand * (0.12 + 0.22 * Math.pow(Math.max(0, Math.cos(az - preset.sunAz)), 2.0));
       const i = (y * w + x) * 4;
       for (let k = 0; k < 3; k++) {
-        const sunRGB = isNight ? [120, 155, 220] : [148, 112, 82];
-        px[i + k] = Math.min(255, Math.round(THREE.MathUtils.lerp(px[i + k], preset.cloudTint[k], alpha) + sun * sunRGB[k]));
+        const sunRGB = isNight ? [120, 155, 220] : [162, 122, 86];
+        let base = THREE.MathUtils.lerp(px[i + k], rayleighZenithTint[k], zenithWeight);
+        base = THREE.MathUtils.lerp(base, mieHorizonTint[k], mieW);
+        px[i + k] = Math.min(255, Math.round(THREE.MathUtils.lerp(base, preset.cloudTint[k], alpha) + sun * sunRGB[k]));
       }
     }
   }
-  // V3.7 Lower-Hemisphere Campus Courtyard Bounce (warm granite/terracotta/wet-asphalt reflections for PBR metallic weapons & vehicles)
-  const gndBounce = isNight ? [26, 36, 52] : [206, 178, 146];
+  // V9.1 Lower-Hemisphere Architectural Skyline + Courtyard Bounce (crisp specular horizon break for PBR metallic weapons, optics & car clearcoat)
+  const gndBounce = isNight ? [28, 38, 56] : [214, 186, 154];
+  const skylineSlate = isNight ? [18, 26, 40] : [116, 126, 138];
+  const asphaltDark = isNight ? [10, 14, 20] : [58, 61, 64];
   for (let y = h / 2; y < h; y++) {
     const downT = (y - h / 2) / (h / 2);
-    const horizonRim = Math.exp(-downT * 6.5);
+    const horizonRim = Math.exp(-downT * 7.2);
+    const skylineBand = Math.exp(-Math.pow((downT - 0.14) / 0.11, 2.0));
+    const asphaltGrad = THREE.MathUtils.smoothstep(downT, 0.28, 0.92);
     for (let x = 0; x < w; x++) {
       const az = (2 * Math.PI * x) / w;
       const sunSide = Math.max(0, Math.cos(az - preset.sunAz));
-      const masonryVar = 0.86 + 0.28 * cloudNoise(x * 0.032, y * 0.048);
-      const bounceW = (0.14 + 0.28 * horizonRim) * (0.65 + 0.55 * sunSide) * masonryVar;
+      const masonryVar = 0.82 + 0.36 * cloudNoise(x * 0.038, y * 0.052);
+      const bounceW = (0.14 + 0.34 * horizonRim) * (0.62 + 0.58 * sunSide) * masonryVar;
       const i = (y * w + x) * 4;
       for (let k = 0; k < 3; k++) {
-        px[i + k] = Math.min(255, Math.round(THREE.MathUtils.lerp(px[i + k], gndBounce[k], Math.min(0.65, bounceW))));
+        let gCol = THREE.MathUtils.lerp(px[i + k], skylineSlate[k], skylineBand * 0.42);
+        gCol = THREE.MathUtils.lerp(gCol, gndBounce[k], Math.min(0.68, bounceW));
+        gCol = THREE.MathUtils.lerp(gCol, asphaltDark[k], asphaltGrad * 0.62);
+        px[i + k] = Math.min(255, Math.round(gCol));
       }
     }
   }

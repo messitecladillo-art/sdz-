@@ -577,11 +577,24 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
     }
   }
 
+  const isParcelClear = (wx, wz, streetPad = 3.2) => {
+    if (wx > -265 && wx < 265 && wz > -265 && wz < 265) return false;
+    if (isInWaterXZ(wx, wz)) return false;
+    if (distToPolylineXZ(wx, wz, GRAND_CANAL_POLYLINE) < GRAND_CANAL_HALF_W + 4.5) return false;
+    if (distToPolylineXZ(wx, wz, JIUQU_CANAL_POLYLINE) < JIUQU_CANAL_HALF_W + 4.0) return false;
+    if (distToPolylineXZ(wx, wz, JIANDU_RIVER_POLYLINE) < JIANDU_RIVER_HALF_W + 3.5) return false;
+    if (distToPolylineXZ(wx, wz, XIANGCAO_RIVER_POLYLINE) < XIANGCAO_RIVER_HALF_W + 3.5) return false;
+    if (streetscape.isNearStreet(wx, wz, streetPad)) return false;
+    if (Math.abs(wz - -1412) < 28 && wx > -400 && wx < 2200) return false;
+    return true;
+  };
+
   const architect = buildDanyangGranularBuildings(bldgSpecs, {
     addBox,
     addFloor,
     addStairRamp,
     isClear: isClearForDistrictBlock,
+    isParcelClear,
   });
   root.add(architect.root);
 
@@ -589,12 +602,17 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
   const liveTraffic = buildDanyangLiveTraffic(streetscape);
   root.add(liveTraffic.root);
 
-  // 6. Multi-Lobe Organic Botanical Boulevard & Park Trees (Zero Plastic Sphere Lollipops! = 2 InstancedMeshes!)
+  // 6. V9.1 Multi-Lobe 7-Cluster Organic Platanus Boulevard & Courtyard Shade Trees (Zero Plastic Lollipops, 2 InstancedMeshes = 0 extra DC!)
   const treeSpots = [];
-  const pushTreeIfClear = (tx, tz, scale = 1.0, tint = 0x4b6940, baseY = -0.78) => {
+  const pushTreeIfClear = (tx, tz, scale = 1.0, tint = 0x527242, baseY = -0.78) => {
+    if (tx > -275 && tx < 275 && tz > -275 && tz < 275) return;
     if (isInWaterXZ(tx, tz)) return;
     if (distToPolylineXZ(tx, tz, GRAND_CANAL_POLYLINE) < GRAND_CANAL_HALF_W + 4.5) return;
+    if (distToPolylineXZ(tx, tz, JIUQU_CANAL_POLYLINE) < JIUQU_CANAL_HALF_W + 4.0) return;
+    if (distToPolylineXZ(tx, tz, JIANDU_RIVER_POLYLINE) < JIANDU_RIVER_HALF_W + 3.5) return;
+    if (distToPolylineXZ(tx, tz, XIANGCAO_RIVER_POLYLINE) < XIANGCAO_RIVER_HALF_W + 3.5) return;
     if (streetscape.isNearStreet(tx, tz, 2.2)) return;
+    if (Math.abs(tz - -1412) < 28 && tx > -400 && tx < 2200) return;
     if (Math.hypot(tx - 1661.59, tz - 77.62) < 22) return;
     if (Math.hypot(tx - 2888.9, tz - -399.2) < 42) return;
     if (Math.hypot(tx - 3021.08, tz - 776.23) < 62) return;
@@ -603,42 +621,66 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
 
   // Wanshan Park camphors & Grand Canal riverside willows
   for (let i = 0; i < 64; i++) {
-    pushTreeIfClear(1575 + rnd() * 215, -38 + rnd() * 215, 0.9 + rnd() * 0.5, i % 3 === 0 ? 0x3f5f3a : i % 3 === 1 ? 0x567144 : 0x48673e);
+    pushTreeIfClear(1575 + rnd() * 215, -38 + rnd() * 215, 0.9 + rnd() * 0.5, i % 3 === 0 ? 0x45693d : i % 3 === 1 ? 0x5c7c48 : 0x4e7041);
   }
   for (let z = -620; z <= 580; z += 38) {
     if (Math.abs(z - -66.53) < 28) continue;
     const tSeg = z < -66.53 ? (z - -66.53) / (-820 - -66.53) : (z - -66.53) / (620 - -66.53);
     const cxCanal = z < -66.53 ? 1812.65 + tSeg * (1560 - 1812.65) : 1812.65 + tSeg * (1985 - 1812.65);
-    pushTreeIfClear(cxCanal - GRAND_CANAL_HALF_W - 8.5, z + (rnd() - 0.5) * 6, 0.95 + rnd() * 0.4, 0x527246);
-    pushTreeIfClear(cxCanal + GRAND_CANAL_HALF_W + 8.5, z + (rnd() - 0.5) * 6, 0.95 + rnd() * 0.4, 0x47663e);
+    pushTreeIfClear(cxCanal - GRAND_CANAL_HALF_W - 8.5, z + (rnd() - 0.5) * 6, 0.95 + rnd() * 0.4, 0x57794a);
+    pushTreeIfClear(cxCanal + GRAND_CANAL_HALF_W + 8.5, z + (rnd() - 0.5) * 6, 0.95 + rnd() * 0.4, 0x4c6e42);
   }
-  // Boulevard Plane Trees lining Dongfang Blvd, Xinmin East Rd, Danyang Station & Qi-Liang Plaza
-  for (let z = -1100; z <= 960; z += 44) {
-    pushTreeIfClear(2850 - 20.5, z, 0.95 + rnd() * 0.3, 0x4c6b40);
-    pushTreeIfClear(2850 + 20.5, z, 0.95 + rnd() * 0.3, 0x547144);
+  // V9.1 Multi-Avenue Danyang Platanus (法国梧桐) Boulevard Rows across 10 primary corridors
+  const boulevardIds = new Set([
+    'dongfang', 'xinmin_mid_w', 'xinmin_east', 'yunyang', 'dangui_chezhan',
+    'optical_ave', 'zhanqian', 'kaifa_ave', 'golden_eagle_ave', 'qiliang_rd',
+  ]);
+  for (const r of streetscape.roads || []) {
+    if (!boulevardIds.has(r.id)) continue;
+    const offset = r.width * 0.5 + 4.4;
+    const spacing = r.tier <= 2 ? 34 : 38;
+    for (let t = r.start + 18; t <= r.end - 18; t += spacing) {
+      if (r.id === 'zhanqian' && Math.abs(t - 1076) < 30) continue;
+      const scA = 0.92 + rnd() * 0.34;
+      const scB = 0.92 + rnd() * 0.34;
+      const colA = (Math.floor(t) & 1) ? 0x507242 : 0x5b7a48;
+      const colB = (Math.floor(t) & 1) ? 0x577845 : 0x4b6d3f;
+      if (r.axis === 'ew') {
+        pushTreeIfClear(t, r.coord - offset, scA, colA);
+        pushTreeIfClear(t, r.coord + offset, scB, colB);
+      } else {
+        pushTreeIfClear(r.coord - offset, t, scA, colA);
+        pushTreeIfClear(r.coord + offset, t, scB, colB);
+      }
+    }
   }
-  for (let x = 420; x <= 1680; x += 48) {
-    pushTreeIfClear(x, -66.53 - 16.5, 0.9 + rnd() * 0.3, 0x4a693f);
-    pushTreeIfClear(x, -66.53 + 16.5, 0.9 + rnd() * 0.3, 0x526e43);
-  }
-  for (let x = 880; x <= 1280; x += 28) {
-    if (Math.abs(x - 1076) < 28) continue;
-    pushTreeIfClear(x, -1293, 0.9 + rnd() * 0.3, 0x4a6840);
-    pushTreeIfClear(x, -1338, 0.85 + rnd() * 0.3, 0x557044);
+  // V9.1 Residential & Jiangnan Compound Courtyard Shade Trees (inside parcel yards, clear of building footprints & streets)
+  for (let i = 0; i < bldgSpecs.length; i++) {
+    const b = bldgSpecs[i];
+    if (b.styleIdx !== 0 && b.styleIdx !== 1 && b.styleIdx !== 2) continue;
+    if (i % 2 !== 0 && b.styleIdx === 2) continue;
+    const tx1 = b.wx - (b.w * 0.5 + 4.2);
+    const tz1 = b.wz + (b.d * 0.5 + 5.8);
+    if (isParcelClear(tx1, tz1, 3.6)) pushTreeIfClear(tx1, tz1, 0.85 + rnd() * 0.35, i % 2 === 0 ? 0x4c6e3f : 0x597846);
+    if (b.styleIdx === 1) {
+      const tx2 = b.wx + (b.w * 0.5 + 4.4);
+      const tz2 = b.wz - (b.d * 0.5 + 5.4);
+      if (isParcelClear(tx2, tz2, 3.6)) pushTreeIfClear(tx2, tz2, 0.84 + rnd() * 0.34, 0x527443);
+    }
   }
   // Danfeng Park, Xiaodongmen & Lian Lake Heron Island Groves
-  for (let i = 0; i < 34; i++) pushTreeIfClear(405 + rnd() * 115, -420 + rnd() * 125, 0.9 + rnd() * 0.45, 0x44633c);
-  for (let i = 0; i < 22; i++) pushTreeIfClear(465 + rnd() * 125, 45 + rnd() * 68, 0.85 + rnd() * 0.35, 0x4f6d43);
+  for (let i = 0; i < 34; i++) pushTreeIfClear(405 + rnd() * 115, -420 + rnd() * 125, 0.9 + rnd() * 0.45, 0x4a6b40);
+  for (let i = 0; i < 22; i++) pushTreeIfClear(465 + rnd() * 125, 45 + rnd() * 68, 0.85 + rnd() * 0.35, 0x547347);
   for (let i = 0; i < 28; i++) {
     const ang = (i / 28) * Math.PI * 2;
     const rad = 26 + rnd() * 34;
-    pushTreeIfClear(LIAN_HERON_ISLAND.cx + Math.cos(ang) * rad * 1.25, LIAN_HERON_ISLAND.cz + Math.sin(ang) * rad * 0.9, 0.85 + rnd() * 0.45, 0x46683d, -0.38);
+    pushTreeIfClear(LIAN_HERON_ISLAND.cx + Math.cos(ang) * rad * 1.25, LIAN_HERON_ISLAND.cz + Math.sin(ang) * rad * 0.9, 0.85 + rnd() * 0.45, 0x4b6e41, -0.38);
   }
 
   if (treeSpots.length) {
     const { trunkGeo, canopyGeo } = createOrganicTreeGeos();
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x584838, roughness: 0.92, metalness: 0.0 });
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.0 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84, metalness: 0.0 });
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
     const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, treeSpots.length);
     trunkInst.name = 'danyang_organic_tree_trunks';
@@ -686,6 +728,13 @@ export function buildDanyangCityStreamer(clockUniform, sharedAsphaltTex, wetness
     floorRects,
     slopedTris,
     buildingCount: architect.buildingCount,
+    courtyardCount: architect.courtyardCount || 0,
+    treeCount: treeSpots.length,
+    stats: {
+      buildingCount: architect.buildingCount,
+      courtyardCount: architect.courtyardCount || 0,
+      treeCount: treeSpots.length,
+    },
     setNightFactor,
     getNightFactor: () => currentNightFactor,
     getActiveChunkCount: () => activeChunkCount,

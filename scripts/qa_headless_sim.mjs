@@ -29,6 +29,8 @@ import { BotAndHordeDirector } from '../src/game/ai/BotAndHordeDirector.js';
 import { TacticalAvatar, OPERATOR_ORDER, stripZeroMorphTargets } from '../src/game/entities/TacticalAvatar.js';
 import { spatializeStaticMeshes } from '../src/engine/CampusWorld.js';
 import { WorldPartitionHLOD, AdaptiveQualityGovernor } from '../src/engine/render/PerformanceOptimizer.js';
+import { WEATHER_PRESETS } from '../src/engine/render/AtmosphereAndSpace.js';
+import { createOrganicTreeGeos } from '../src/engine/world/DanyangBuildingArchitect.js';
 import { buildFarCanopyGeometry } from '../src/engine/render/CampusNature.js';
 import {
   solveTwoBoneIK,
@@ -1008,7 +1010,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '9.0.0', `Expected server version 9.0.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '9.1.0', `Expected server version 9.1.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1427,7 +1429,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '9.0.0', `Server /api/health must report version 9.0.0 (got ${health52.version})`);
+      assert.equal(health52.version, '9.1.0', `Server /api/health must report version 9.1.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1872,7 +1874,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '9.0.0', `/api/rooms must report version 9.0.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '9.1.0', `/api/rooms must report version 9.1.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1897,7 +1899,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V9.0'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V9.1'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2098,7 +2100,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V9.0'), 'index.html must declare SDZGTA V9.0');
+      assert.ok(html57.includes('SDZGTA V9.1'), 'index.html must declare SDZGTA V9.1');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2230,7 +2232,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '9.0.0'"), 'main.js must report version 9.0.0');
+      assert.ok(mainSrc58.includes("version: '9.1.0'"), 'main.js must report version 9.1.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -3537,7 +3539,7 @@ async function run() {
       assert.ok(cB.inbox.some((m) => m.type === 'prop_break' && m.propId === 'danyang_car_1'), 'Peers must receive shared world prop_break sync');
 
       const statsRes = await fetch(`http://127.0.0.1:${p90}/api/netstats`).then((r) => r.json());
-      assert.equal(statsRes.version, '9.0.0', '/api/netstats must report version 9.0.0');
+      assert.equal(statsRes.version, '9.1.0', '/api/netstats must report version 9.1.0');
       assert.ok((statsRes.telemetry?.aoiCulledEvents || 0) >= 2, `Expected >=2 AOI-culled events (got ${statsRes.telemetry?.aoiCulledEvents})`);
 
       // Late-joiner D receives brokenProps snapshot in welcome!
@@ -3576,8 +3578,118 @@ async function run() {
     }
   });
 
+  // 52. Check 66: V9.1 Physical Sky IBL Intensity + Bruneton-Style Rayleigh/Mie Directional Aerial Perspective + Sunlit Park-Grass SSR Fix!
+  check('V9.1 physical sky IBL contrast, Rayleigh/Mie directional aerial perspective (>75m) & chromatic turfScore park-grass SSR guard', () => {
+    const dream = WEATHER_PRESETS.find((p) => p.id === 'dream1640');
+    const rain = WEATHER_PRESETS.find((p) => p.id === 'rain1640');
+    const noon = WEATHER_PRESETS.find((p) => p.id === 'noon');
+    const night = WEATHER_PRESETS.find((p) => p.id === 'night');
+    assert.ok(dream && dream.envIntensity >= 0.78, `dream1640 envIntensity must be >=0.78 (got ${dream?.envIntensity})`);
+    assert.ok(rain && rain.envIntensity >= 0.75, `rain1640 envIntensity must be >=0.75 (got ${rain?.envIntensity})`);
+    assert.ok(noon && noon.envIntensity >= 0.75, `noon envIntensity must be >=0.75 (got ${noon?.envIntensity})`);
+    assert.ok(night && night.envIntensity >= 0.35, `night envIntensity must be >=0.35 (got ${night?.envIntensity})`);
+
+    const atmoSrc = fs.readFileSync(path.join(ROOT, 'src/engine/render/AtmosphereAndSpace.js'), 'utf8');
+    assert.ok(atmoSrc.includes('rayleighZenithTint') && atmoSrc.includes('mieHorizonTint') && atmoSrc.includes('skylineSlate'), 'buildSkyTexture must synthesize Rayleigh zenith, Mie horizon & urban skyline IBL bands');
+
+    const postSrc = fs.readFileSync(path.join(ROOT, 'src/engine/render/PerformanceOptimizer.js'), 'utf8');
+    assert.ok(postSrc.includes('float turfScore =') && postSrc.includes('1.0 - smoothstep(0.11, 0.22, turfScore)'), 'SSR shader must use luminance-normalized turfScore guard to prevent glossy sunlit/shaded grass');
+    assert.ok(postSrc.includes('float sigmaExt =') && postSrc.includes('rayleighCol') && postSrc.includes('mieCol') && postSrc.includes('depth > 75.0'), 'Post shader must render Rayleigh+Mie directional aerial perspective across all outdoor presets >75m');
+  });
+
+  // 53. Check 67: V9.1 Danyang Superblock Compound Infill ("去白板化") + 7-Cluster Vertex-Colored Platanus Foliage + 0 Campus LOD0!
+  check('V9.1 Danyang superblock compound infill (>=260 yards), 7-cluster vertex-colored Platanus trees (>=500) & 0 campus LOD0 chunks', () => {
+    assert.ok((danyangCity.courtyardCount || 0) >= 260, `Expected >=260 Danyang compound courtyards/plazas (got ${danyangCity.courtyardCount})`);
+    assert.ok((danyangCity.treeCount || 0) >= 500, `Expected >=500 boulevard & courtyard trees (got ${danyangCity.treeCount})`);
+    const { trunkGeo, canopyGeo } = createOrganicTreeGeos();
+    assert.ok(canopyGeo.attributes.color && canopyGeo.attributes.color.count === canopyGeo.attributes.position.count, '7-cluster organic tree canopy must carry per-vertex dappled self-shading colors');
+    assert.ok(canopyGeo.attributes.position.count >= 3600, `7-cluster detail-2 canopy should have smooth botanical tessellation (got ${canopyGeo.attributes.position.count} verts)`);
+    trunkGeo.dispose();
+    canopyGeo.dispose();
+
+    // Campus South Gate strict isolation: 0 active outer city chunks & 0 LOD0 chunks inside campus!
+    const southCam = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 2000);
+    southCam.position.set(0, 2.0, 150);
+    southCam.updateMatrixWorld();
+    danyangCity.update(southCam, 1.0, 0.016, 0.28, southCam.position, 0.85);
+    assert.equal(danyangCity.getActiveChunkCount(), 0, 'South Gate ground view must cull 100% of outer Danyang chunks');
+    assert.equal(danyangCity.getActiveLod0ChunkCount(), 0, 'South Gate ground view must keep 0 active LOD0 chunks');
+  });
+
+  // 54. Check 68: V9.1 Sketchbook/RaycastVehicle 4-Wheel Spring-Damper Suspension (Squat, Brake Dive, Centrifugal Body Roll & Wheel Articulation)!
+  check('V9.1 4-wheel spring-damper vehicle suspension: launch squat, brake dive, stiffer coupe vs SUV body roll & wheel pivot compression', () => {
+    const suspScene = new THREE.Scene();
+    const flatCollider = {
+      blocked: () => false,
+      floorAt: () => 0.0,
+    };
+    const vSys = new VehicleSystem(suspScene, flatCollider, null, null);
+    const suv = vSys.spawn('suv', new THREE.Vector3(600, 0.03, -66.5), 0);
+    const coupe = vSys.spawn('coupe', new THREE.Vector3(640, 0.03, -66.5), 0);
+    assert.equal(suv.refs.wheelPivots.length, 4, 'SUV must track 4 articulated wheelPivots');
+    assert.equal(coupe.refs.wheelPivots.length, 4, 'Coupe must track 4 articulated wheelPivots');
+
+    // Phase A: Full-throttle boost launch -> positive nose-up throttle squat (+susp.pitch)
+    let peakSquatSuv = -1;
+    for (let i = 0; i < 36; i++) {
+      vSys.update(1 / 60, suv, { forward: 1, boost: 1 }, null);
+      if (suv.susp.pitch > peakSquatSuv) peakSquatSuv = suv.susp.pitch;
+    }
+    assert.ok(peakSquatSuv > 0.012, `SUV boost launch must exhibit positive nose-up squat >0.012 rad (got ${peakSquatSuv.toFixed(4)})`);
+
+    // Phase B: Hard handbrake + reverse braking -> negative nose-down brake dive (-susp.pitch)
+    let minDiveSuv = 1;
+    for (let i = 0; i < 24; i++) {
+      vSys.update(1 / 60, suv, { backward: 1, handbrake: 1 }, null);
+      if (suv.susp.pitch < minDiveSuv) minDiveSuv = suv.susp.pitch;
+    }
+    assert.ok(minDiveSuv < -0.018, `SUV hard braking must exhibit negative nose-down dive <-0.018 rad (got ${minDiveSuv.toFixed(4)})`);
+
+    // Phase C: High-speed left turn (steer > 0 -> yawRate > 0 -> outward right body roll < 0) on SUV vs Coupe!
+    suv.speed = 20; suv._prevSpeed = 20; suv.susp.roll = 0; suv.susp.rollVel = 0;
+    coupe.speed = 20; coupe._prevSpeed = 20; coupe.susp.roll = 0; coupe.susp.rollVel = 0;
+    for (let i = 0; i < 35; i++) {
+      vSys.update(1 / 60, suv, { forward: 1, left: 1 }, null);
+      vSys.update(1 / 60, coupe, { forward: 1, left: 1 }, null);
+    }
+    assert.ok(suv.susp.roll < -0.022, `SUV left turn must roll outward (susp.roll < -0.022, got ${suv.susp.roll.toFixed(4)})`);
+    assert.ok(coupe.susp.roll < -0.022, `Coupe left turn must roll outward (susp.roll < -0.022, got ${coupe.susp.roll.toFixed(4)})`);
+    assert.ok(Math.abs(coupe.susp.roll) < Math.abs(suv.susp.roll), `Stiffer GT coupe anti-roll bar must roll less than tall SUV (coupe=${Math.abs(coupe.susp.roll).toFixed(4)} vs suv=${Math.abs(suv.susp.roll).toFixed(4)})`);
+    // Outside right wheel pivot (index 1) must compress upward into right fender more than drooping inside left wheel (index 0)!
+    const rightPivotY = suv.refs.wheelPivots[1].position.y;
+    const leftPivotY = suv.refs.wheelPivots[0].position.y;
+    assert.ok(rightPivotY > leftPivotY + 0.02, `Outside right wheel pivot must compress upward vs inside left wheel (R=${rightPivotY.toFixed(4)}, L=${leftPivotY.toFixed(4)})`);
+  });
+
+  // 55. Check 69: V9.1 Mobile 1-Tap Quick Rally Parity + Jitter-Adaptive Dead-Reckoning & Exponential Stall-Decay Anti-Overshoot!
+  check('V9.1 mobile touch quickRally parity + packet-jitter EMA & exponential stall-decay dead-reckoning', () => {
+    const touchSrc = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
+    const mainSrc91 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
+    assert.ok(touchSrc.includes('id="touchRallyBtn"') && touchSrc.includes('data-tap="quickRally"'), 'MobileTouchHUD must render #touchRallyBtn with data-tap="quickRally"');
+    assert.ok(mainSrc91.includes("action === 'quickRally'"), 'main.js MobileTouchHUD handler must dispatch quickRally to triggerQuickRally()');
+
+    const mpJit = new MultiplayerClient(new THREE.Scene(), {});
+    mpJit._applyCompactPeer({ t: 'ps', id: 'p_jit', p: [0, 0, 0, 0, 0, 8], f: 4, tm: 'bravo', w: 'qbz191' });
+    const pj = mpJit.peers.get('p_jit');
+    // Feed jittery intervals (30ms, 130ms, 35ms, 145ms) so EMA jitterMs climbs noticeably
+    for (const [dtMs, xPos] of [[30, 0.24], [130, 1.28], [35, 1.56], [145, 2.72]]) {
+      pj.lastRecvAt -= dtMs;
+      mpJit._applyCompactPeer({ t: 'ps', id: 'p_jit', p: [xPos, 0, 0, 0, 0, 8], f: 4, tm: 'bravo', w: 'qbz191' });
+    }
+    const perfStats = mpJit.getPerfStats();
+    assert.ok(pj.jitterMs > 12 && perfStats.avgJitterMs > 12, `Jitter EMA must track noisy packet intervals (jitterMs=${pj.jitterMs?.toFixed(2)}, avg=${perfStats.avgJitterMs})`);
+
+    // Simulate a 260ms weak-Wi-Fi stall: exponential stall-decay must prevent runaway wall overshoot!
+    pj.pos.copy(pj.targetPos);
+    pj.vel.set(12, 0, 0);
+    pj.lastRecvAt -= 260;
+    for (let k = 0; k < 8; k++) mpJit.update(0.016, null, null, new THREE.Vector3(0, 0, 0));
+    const overshoot = pj.pos.x - pj.targetPos.x;
+    assert.ok(overshoot < 0.65, `Exponential stall-decay during 260ms stall must cap extrapolation overshoot <0.65m (got ${overshoot.toFixed(3)}m)`);
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V9.0 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V9.1 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }
