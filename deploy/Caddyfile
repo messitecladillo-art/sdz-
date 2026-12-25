@@ -1,0 +1,31 @@
+# SDZGTA V9.2 Production Reverse Proxy (Automatic HTTPS/WSS + HTTP/3 QUIC)
+# Usage:
+#   SDZGTA_DOMAIN=play.yourdomain.com docker compose up -d --build
+#   (defaults to :80 HTTP for local LAN / IP smoke test)
+
+{$DOMAIN::80} {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Static 3D GLB/Fonts/Audio/Dist: immutable browser + CDN edge cache
+	@immutableAssets path /assets/* /dist/*
+	header @immutableAssets Cache-Control "public, max-age=604800, immutable"
+
+	# WebSocket multiplayer endpoint (/ws): zero buffering, forward real client IP
+	@ws path /ws*
+	reverse_proxy @ws sdzgta:3000 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+	}
+
+	# Dynamic HTML / API / Static fallback (preserve HTTP 206 Range streaming from Node)
+	@apiAndStatic not path /ws*
+	reverse_proxy @apiAndStatic sdzgta:3000 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+	}
+}

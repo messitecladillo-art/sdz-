@@ -1,21 +1,30 @@
-# SDZGTA V9.1 · 省丹中 × 丹阳全城 23.07 km² 物理天空 IBL/空气透视、664 处小区院落填充、四轮弹簧阻尼悬挂与抖动自适应 128 人联机
+# SDZGTA V9.2 · 省丹中 × 丹阳全城 23.07 km² 公网生产级联机加固、云端部署套件与终极爆头/AWM 音爆手感
 
-基于 **江苏省丹阳高级中学旧校区（新民西路 138 号）** 上游 **`messitecladillo-art/sdz` Release `v7.5` (`a903476` / `danyang-1640-v7`)** 1:1 实景三维数字孪生全校底座打造的网页端写实梦核开放世界多人战术沙盒游戏。**V9.1** 汲取 `Sketchbook`、`three-geospatial`、`realism-effects` 与 `ai-2070/net-fps` 顶流开源工程架构，对自研 1230 万面无损底座完成**五维「拆件换血」外科手术级升级**：
+基于 **江苏省丹阳高级中学旧校区（新民西路 138 号）** 上游 **`messitecladillo-art/sdz` Release `v7.5` (`a903476` / `danyang-1640-v7`)** 1:1 实景三维数字孪生全校底座打造的网页端写实梦核开放世界多人战术沙盒游戏。**V9.2** 在 V9.1 五维画质/院落/悬挂/弱网联机底座之上，正式完成**公网一键上线加固与高强度击杀手感升级**：
 
+1. **公网服务端生产级安全与并发加固 (`server/index.mjs`)**：
+   - **单 IP 并发限流 & 反代真实 IP 透传**：支持 `TRUST_PROXY=1` 读取 `CF-Connecting-IP` / `X-Real-IP` / `X-Forwarded-For`，默认单公网 IP 限 `12` 路并发连接（超限返回 `1008 TOO_MANY_CONNECTIONS`；本机回环默认放行以便本地压测）；
+   - **128 人房间无感自动分片**：单房满 `MAX_ROOM_PLAYERS=128` 人时自动溢出至 `<room>-2 .. <room>-16` 分片房间（上限 `MAX_ROOMS=64`），并在 `welcome.roomId` 回传真实分片 ID；
+   - **服务端反作弊校验**：内置 14 种武器/炮塔权威伤害上限（防 `99999` 改伤挂）、每客户端 `<= 24/s` 命中频控、爪刀 `<= 9.0m` 近战距离核验、以及 `NaN`/越界坐标速度清洗（`antiCheatClamps` / `antiCheatDrops` 实时接入 `/api/netstats`）；
+   - **RFC 7233 `HTTP 206 Partial Content` / `416` 分块断点续传**：在 Gzip 之前原生支持 `Range: bytes=start-end` 与 `HEAD` 探测，适配弱网移动端与 CDN 边缘回源续传大体积 GLB 与音频资源。
+2. **公网开箱即用云端部署套件 (`docker-compose.yml`, `deploy/Caddyfile`, `fly.toml`, `DEPLOY.md`, `MultiplayerClient.js`, `public/index.html`)**：
+   - 新增 `<meta name="sdzgta-ws" content="" />` 静态配置钩子（与 `?ws=` / `window.__SDZGTA_WS__` 三级回退并自动规范 `https:// → wss://`），支持 **185 MB 静态资源上 CDN + 独立轻节点跑 WSS** 的大并发动静分离架构；
+   - 配套 **Docker Compose + Caddy 2**（自动 Let's Encrypt HTTPS/WSS + HTTP/3 QUIC + 零缓冲 `/ws` 反代）与 **Fly.io `fly.toml`** 一键托管模板，完整操作手册见 [DEPLOY.md](./DEPLOY.md)。
+3. **高强度命中/爆头/击杀视听脉冲反馈 × AWM `.300 Win Mag` 超音速音爆气浪 (`ProceduralAudio.js`, `main.js`, `public/index.html`, `WeaponSystem.js`)**：
+   - 升级 `playHitConfirm` 为凯夫拉胸甲闷响 + 双谐波钢盔清脆爆头鸣响（`2520Hz + 3780Hz`）+ 三音晶格数字解构击杀和弦（`880 → 1320 → 1760Hz`）；
+   - 升级 `#hitMarker` 为猩红金光击杀缩放（`.kill.pop 1.54×`）、爆头红闪（`.head.pop 1.44×`）、电青金破甲闪光（`.break`）与连发脉冲重触发，并叠加 `+0.55°` 爆头/击杀微 FOV 触觉脉冲；
+   - 为 **AWM `.300 Win Mag`** 叠加零额外 Draw Call 的 `16m` 滞留银金色超音速马赫锥音爆气浪拖尾，配合 `Shift` 战术冲刺与六层枪口火光/后坐力反馈，拉满远距狙杀爽感；
+   - **V9.2 全链路验收全绿**：**`npm run test:sim` 72/72 PASS (`5.13s`)**（新增 Check 71–72 完整实测 HTTP 206/416、单 IP 限流、自动分片、反作弊改伤/全图刀/NaN 坐标拦截、部署配置与爆头/AWM 音爆），RTX 4060 1080p 实机 `qa_v35_perf_and_ads_fire.mjs` **`overall180 = 99.1 FPS`**（`hipfirePan 137.1 FPS` / `walkAcrossTrees 125.2 FPS` / `pipAdsFiring 66.7 FPS`，`postQuality 0.85`、`fboResizes 0`、7/7 ADS 全绿、手机 `844×390` `overlaps = []`、`0` 报错）。
+
+### V9.1 五维「拆件换血」画质与物理底座亮点（持续继承）
 1. **提升画质 — 物理天空 IBL 升级 × Rayleigh/Mie 方向性空气透视 × 线性 HDR 归一化草坪防反射 (`AtmosphereAndSpace.js`, `PerformanceOptimizer.js`)**：
-   - 将五档天气 PMREM 物理环境反射强度提至 `0.68–0.82`（夜景 `0.38`），并在等距柱状天空贴图合成 Rayleigh 天顶渐变、Mie 太阳地平散射带与下半球城市天际线/院落漫反射带，让 1:1 金属枪匣、光学镀膜镜片与跑车清漆在 **0 额外 GPU 开销** 下呈现锐利自然的天空地平反射；
-   - 全天候室外远景（`depth > 75m`）升级为物理指数消光 Rayleigh（冷蓝灰）+ Mie（太阳方位暖金）方向性空气透视，同时用**线性 HDR 亮度归一化色度守卫 (`turfScore`)** 彻底根治晴阴草坪与中央绿化带出现假镜面反光的失真，保留湿润柏油与石材广场锐利 SSR。
+   - 五档天气 PMREM 物理环境反射强度 `0.68–0.82`（夜景 `0.38`），室外远景（`depth > 75m`）启用物理指数消光 Rayleigh + Mie 方向性空气透视，并以线性 HDR 亮度归一化色度守卫 (`turfScore`) 彻底根治草坪假镜面 SSR。
 2. **街道与建筑颗粒化「去白板化」× 帧率守恒 0 额外南门 DC (`DanyangBuildingArchitect.js`, `DanyangCityStreamer.js`)**：
-   - 复用现有每区块 `InstancedMesh` 批次（`podiumItems`、`flatParapetCaps`、`courtyardLawnItems`、`balconyItems`、`solarItems`，**0 新增 Draw Call、0 卡人碰撞盒**），为丹阳 5 类建筑语法补全 **`664` 处合围院落与商业广场**（苏南小区前后绿化带 + 深岩灰柏油/青石车道 + 带 `7.6m` 敞开大门的四面低矮围墙 + 双蓝色电动车棚、江南青石后院与粉墙、商贸/CBD 花岗岩前庭花坛、工业园物流坪）；
-   - 将行道树升级为 **7 簇 2 级细分带逐顶点明暗自遮蔽的 3,780 顶点法国梧桐/香樟冠层**，沿 10 条丹阳主干道与居民区院落种植 **`1,817` 棵实景树**（仅 2 个 `InstancedMesh`，校内全量剔除）；
-   - **RTX 4060 实机 1080p 回归 (`docs/qa_v35_perf_report.json`)**：省丹中南门北向 **`389 DC`**（`<= 400`，校内活跃城市 LOD0 块严格为 `0`），`postQuality = 0.85`、`fboResizes = 0`，**`overall180 = 86.1 FPS`**（`hipfirePan 99.3 FPS` / `walkAcrossTrees 98.6 FPS` / `pipAdsFiring 68.3 FPS`），丹阳城实景 **`131–156 FPS / 219–348 DC`**，7/7 ADS 实弹全绿。
+   - 全城落地 **`664` 处合围院落与商业广场** 与 **`1,817` 棵 7 簇顶点色法国梧桐/香樟树**，校内南门活跃城市 LOD0 块严格为 `0`。
 3. **优化驾驶体验 — `Sketchbook / RaycastVehicle` 四轮二阶弹簧阻尼悬挂与动态车身姿态 (`VehicleSystem.js`)**：
-   - 为猛士 SUV 与猎影 GT 轿跑升级物理二阶弹簧阻尼系统：弹射起步抬头坐尾（**Throttle Squat `+pitch`**）、急刹点头前倾（**Brake Dive `-pitch`**）、高速过弯离心向外侧倾（**Centrifugal Body Roll `-aLat`**，GT 轿跑防倾杆明显硬于高车身 SUV）、飞坡落地压缩回弹（**Landing Heave**）；
-   - 4 只独立 `wheelPivots` 按轮下坡度高差与车身俯仰侧倾实时垂直行程调节（`[-0.11m, +0.14m]`，高速左弯实测外侧右轮压缩行程差 **`+14.7cm`**），轮胎全程紧贴柏油零穿地、零悬空。
-4. **降低门槛与弱网多人联机 — 手机端一键「集结」零重叠对齐 × 抖动自适应航位推算 (`MobileTouchHUD.js`, `public/index.html`, `MultiplayerClient.js`)**：
-   - 移动端底部快捷栏 `.touch-context-bar` 新增一键 **`集结` (`#touchRallyBtn` / `data-tap="quickRally"`)**，经 `844×390` 手机横屏实机检测严格 **`overlaps = []`**；
-   - 客户端新增单 peer 包间间隔与网络抖动 EMA（`jitterMs` / `avgJitterMs`），动态调节外推上限（`0.06–0.20s`）并在弱网断包 `> 65ms` 时引入指数阻尼衰减（`exp(-(age - 0.065) * 9.5)`），彻底杜绝高抖动 Wi-Fi 下远端人物冲刺穿墙；
-   - **V9.1 全链路验收全绿**：**`npm run test:sim` 69/69 PASS (`6.69s`)**（新增 Check 66–69），V9.1 四视角 1080p 视觉图与 `http://localhost:3000` 实机纯键鼠浏览器复测全部 `0` 控制台/页面/网络报错。
+   - 弹射抬头坐尾、急刹点头、过弯离心外倾与 4 轮独立 `wheelPivots` 行程实时贴地（外侧右轮压缩行程差 **`+14.7cm`**）。
+4. **手机端一键「集结」对齐 × 抖动自适应航位推算 (`MobileTouchHUD.js`, `MultiplayerClient.js`)**：
+   - 移动端 `.touch-context-bar` 配备零重叠 `#touchRallyBtn`，客户端弱网抖动 EMA 与断包指数衰减防远端冲刺穿墙。
 
 ### V9.0–V9.1 多人联机 1 → 128 人全城实机压力测试对比（详情见 [MULTIPLAYER_STRESS_REPORT.md](./docs/MULTIPLAYER_STRESS_REPORT.md)）
 

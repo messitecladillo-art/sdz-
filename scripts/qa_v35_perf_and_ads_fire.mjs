@@ -82,8 +82,8 @@ async function run() {
     await settleFrames(page, 20);
 
     const bootMetrics = await page.evaluate(() => window.__SDZGTA__.getMetrics());
-    console.log('[V9.1 GPU BOOT]', JSON.stringify(bootMetrics));
-    assert.equal(bootMetrics.version, '9.1.0', `Expected version 9.1.0, got ${bootMetrics.version}`);
+    console.log('[V9.2 GPU BOOT]', JSON.stringify(bootMetrics));
+    assert.equal(bootMetrics.version, '9.2.0', `Expected version 9.2.0, got ${bootMetrics.version}`);
     assert.equal(bootMetrics.v75Build, 'danyang-1640-v7', `Expected v75Build danyang-1640-v7, got ${bootMetrics.v75Build}`);
     assert.ok(bootMetrics.v75Routes >= 300, `Expected >=300 v7.5 routes/views loaded, got ${bootMetrics.v75Routes}`);
     assert.equal(bootMetrics.assistMode, true, 'V5.0 zero-barrier smart assist must be ON by default');

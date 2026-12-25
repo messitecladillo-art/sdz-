@@ -834,3 +834,32 @@
 - **RTX 4060 实机 1080p 性能 & 手机触屏矩阵 (`docs/qa_v35_perf_report.json`)**：省丹中南门北向 **`drawCalls = 389`（`<= 400`）**、`postQuality = 0.85`、`fboResizes = 0`、**`overall180 = 86.1 FPS`**（`hipfirePan 99.3 FPS` / `walkAcrossTrees 98.6 FPS` / **`pipAdsFiring 68.3 FPS`**），7/7 ADS 实弹全绿，手机 `844×390` 含 `#touchRallyBtn` `overlaps = []`，`0` 报错。
 - **V9.1 四视角 1080p 视觉目检 (`scripts/qa_v91_transplant_visual.mjs`)**：`v91_danyang_compound_infill_and_platanus_boulevard.png`（`150 FPS / 348 DC`，深岩灰柏油车道+绿化带+围墙+梧桐+空气透视）、`v91_wanshan_park_matte_wet_turf_and_aerial_perspective.png`（`144 FPS / 283 DC`，晴阴草坪 100% 哑光零假反射）、`v91_vehicle_spring_suspension_cornering_body_roll.png`（`131 FPS / 219 DC`，`suspRoll=-0.0755`、外侧右轮压缩差 `+14.7cm`、`12` 道胎印）与 `v91_ibl_metallic_weapon_and_sky_reflection.png`（`87–99 FPS`，`0` 城市 LOD0 泄漏）全部逐张复核通过，含 `#btnQuickRally` DOM 点击回归，**`0` 报错**。
 - **实机持久化浏览器纯键鼠复测 (`http://localhost:3000/?room=sdz-main`)**：验证 V9.1 顶栏零重叠、`60–64 FPS · 364–408 DC`、`F2` 一键侧翼集结（`南门灌木石墩暗角 · 6m`）与 `P` 召唤猛士 SUV 实驾过弯急刹，全程 **`0` 控制台/页面/网络报错**。
+
+
+---
+
+## V9.1.1 – V9.2 公网生产级联机加固 × 云端一键部署套件 × 爆头击杀视听脉冲反馈 × AWM `.300 Win Mag` 超音速音爆气浪（72/72 QA / RTX 4060 99.1 FPS）
+
+### 1. V9.1.1 `Shift` 战术奔跑重绑 × 六层实感开枪反馈（`main.js`, `WeaponDefs.js`, `WeaponSystem.js`, `VFXPool.js`, `ProceduralAudio.js`）
+- **`Shift` 冲刺重构**：`Shift` 绑定为 `7.25 m/s` 战术奔跑（对比 `4.85 m/s` 常规移动，`Shift+W+C` 触发 `13.2 m/s` 滑铲，`Shift+WASD` 自动起立取消下蹲，`78.5°` 冲刺微 FOV，开镜状态下保留 `Shift` 屏息稳镜）；
+- **六层枪感联调**：口径分层 1P 机身冲击与 `110ms` AWM 延迟拉栓、镜头 `hitPunchPitch/Roll` + `fireFovKick` 冲击回正、`2.35–2.85×` HDR 橙金枪口火焰与双斜向制退器 V 型喷焰 + 零额外 DC 冲击波光晕/火药火星/弹着扬尘、240Hz 抗剔除曳光弹（`segL >= 0.22m`）、`.firing-kick` 准星金闪与 `WaveShaperNode` 饱和枪声 + 城峡混响尾音。
+
+### 2. V9.2 公网服务端安全加固 & HTTP 206 续传（`server/index.mjs`）
+- **单 IP 并发限流 & 反代真实 IP**：支持 `TRUST_PROXY=1` 解析 `CF-Connecting-IP` / `X-Real-IP` / `X-Forwarded-For`，默认单公网 IP 上限 `MAX_CONNS_PER_IP=12`（超限回发 `TOO_MANY_CONNECTIONS` 并以 `1008` 断开；本机回环默认放行以兼容本地 128 人压测，支持 `enforceLoopbackIpCap: true` 严格单测）；
+- **128 人房间无感自动分片 (`resolveJoinRoom`)**：单房达到 `MAX_ROOM_PLAYERS=128` 自动分流至 `<room>-2 .. <room>-16`（上限 `MAX_ROOMS=64`），`welcome.roomId` 回传真实分片 ID，`netTelemetry.roomShardSpillovers` 实时统计；
+- **服务端反作弊防线**：内置 14 种武器/车载炮塔权威伤害天花板 `SERVER_WEAPON_MAX_DMG`（`qbz191: 108`、`akm: 155`、`awm: 385` 等）、每客户端 `<= 24/s` 命中频控、爪刀 `<= 9.0m` 3D 距离校验，以及 `t:'s'` / `state` 帧 `NaN` 与地图边界坐标/速度清洗（`antiCheatClamps` / `antiCheatDrops` 实时暴露于 `/api/netstats`）；
+- **RFC 7233 `HTTP 206 Partial Content` / `416` / `HEAD`**：在 Gzip 分支之前优先处理 `Range: bytes=start-end` 字节分片流，支撑公网弱网与 CDN 边缘回源断点续传大体积 GLB 与音频资源。
+
+### 3. 公网一键部署套件 & 动静分离钩子（`docker-compose.yml`, `deploy/Caddyfile`, `fly.toml`, `DEPLOY.md`, `MultiplayerClient.js`, `public/index.html`）
+- 新增 `<meta name="sdzgta-ws" content="" />` 静态配置钩子，与 `?ws=` 及 `window.__SDZGTA_WS__` 组成三级回退并自动规范 `https:// → wss://`，支持 **185 MB 静态资源托管 CDN + 独立轻节点跑 WSS**；
+- 交付 **Docker Compose + Caddy 2**（自动 Let's Encrypt HTTPS/WSS + HTTP/3 QUIC `443/udp` + `/ws` 零缓冲反代）与 **Fly.io `fly.toml`**（`hkg`、`force_https`、`/api/health` 探针），配套中文上线手册 [DEPLOY.md](./DEPLOY.md)。
+
+### 4. 爆头/击杀视听脉冲反馈 × AWM `.300 Win Mag` 超音速音爆气浪（`ProceduralAudio.js`, `main.js`, `public/index.html`, `WeaponSystem.js`）
+- **多层命中音效 (`playHitConfirm`)**：身甲凯夫拉闷击（`210 → 92Hz` + `980 → 620Hz`）+ 爆头双谐波钢盔清脆鸣响（`2520Hz + 3780Hz` + 2800Hz 冲击噪声）+ 淘汰三音晶格数字解构和弦（`880 → 1320 → 1760Hz`）；
+- **命中标识与微 FOV 触觉反馈**：`#hitMarker` 新增猩红金光 `.kill.pop`（`1.54×`）、`.head.pop`（`1.44×`）、电青金 `.break` 样式与连发脉冲重触发（`offsetWidth` 强制重排 + 可取消定时器），爆头/击杀同步叠加 `+0.55°`（开镜 `+0.38°`）微 FOV 触觉回弹；
+- **AWM 超音速马赫锥音爆气浪**：`WeaponSystem.js` 对 `awm` 实弹在零额外 Draw Call 下额外发射 `18m` 滞留银金色音爆凝结拖尾（`0xfff6dc`, `widthScale: 1.05`, `brightness: 1.28`, `life: 0.16s`）；全端与 Service Worker 升级至 `9.2.0` / `sdzgta-v92-final`。
+
+### 5. V9.2 全链路验收结果
+- **资产与体量门禁**：`restore_assets.py --verify-only` 全绿（`12,299,412` 无损建筑三角面）；`npm run check:git-size` 全量 `< 45 MB`；递归合规扫描 `0` 命中。
+- **无头 CLI 全量仿真 (`npm run test:sim`)**：**72/72 PASS（`4.71s`）**（新增 Check 71 验证 HTTP 206/416 精确字节切片、单 IP `1008` 限流、超员自动分片 `shard-qa-2`、99999 伤害钳制至 `108`、50m 全图爪刀丢弃与 `NaN`/越界坐标清洗；Check 72 验证云端部署套件、`sdzgta-ws` 解析、双谐波爆头音效、`.kill.pop` 标识与 AWM 超音速音爆双拖尾）。
+- **RTX 4060 实机 1080p 性能 & 视觉验收**：`qa_v35_perf_and_ads_fire.mjs` 录得 **`overall180 = 99.1 FPS`**（`hipfirePan 137.1 FPS` / `walkAcrossTrees 125.2 FPS` / `pipAdsFiring 66.7 FPS`，`postQuality = 0.85`、`fboResizes = 0`、7/7 ADS 实弹全绿、手机 `844×390` `overlaps = []`、`0` 报错）；`qa_v92_feedback_visual.mjs` 实拍 [v92_awm_vapor_trail_and_headshot_feedback.png](./docs/qa_screenshots/v92_awm_vapor_trail_and_headshot_feedback.png)（`79–92 FPS`，橙金 AWM 制退器喷焰 + 猩红金光 `.kill.show.pop` 击杀准星 + `04` OLED 实时弹数），**`0` 报错**。

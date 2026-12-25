@@ -783,7 +783,7 @@ export class CampusWorld {
     this.interiorsLoaded = true;
     this.interiorsReady = Promise.resolve();
     this.renderer.shadowMap.needsUpdate = true;
-    onProgress(100, 'SDZGTA V9.1 · 省丹中×丹阳全城 物理天空IBL/空气透视、苏南小区院落填充、四轮弹簧阻尼悬挂与抖动自适应联机就绪！');
+    onProgress(100, 'SDZGTA V9.2 · 公网联机防作弊分片加固、HTTP 206 续传、爆头击杀脉冲反馈与 AWM 音爆气浪就绪！');
   }
 
   async _loadAllV5Sectors(onProgress) {

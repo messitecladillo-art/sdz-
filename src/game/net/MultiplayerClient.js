@@ -146,10 +146,19 @@ export class MultiplayerClient {
   _resolveWsUrl(roomId, callsign, teamPref) {
     const qs = `?room=${encodeURIComponent(roomId)}&name=${encodeURIComponent(callsign)}&team=${encodeURIComponent(teamPref || 'auto')}`;
     const urlParams = new URLSearchParams(location.search);
-    const customWs = urlParams.get('ws') || (typeof window !== 'undefined' ? window.__SDZGTA_WS__ : null);
+    const metaWs = typeof document !== 'undefined'
+      ? document.querySelector('meta[name="sdzgta-ws"]')?.getAttribute('content')?.trim()
+      : '';
+    const customWs = urlParams.get('ws')
+      || (typeof window !== 'undefined' ? window.__SDZGTA_WS__ : null)
+      || metaWs
+      || null;
     if (customWs) {
-      const base = String(customWs).replace(/\/+$/, '');
-      return base.endsWith('/ws') ? `${base}${qs}` : `${base}/ws${qs}`;
+      const normalized = String(customWs)
+        .replace(/^https:\/\//i, 'wss://')
+        .replace(/^http:\/\//i, 'ws://')
+        .replace(/\/+$/, '');
+      return normalized.endsWith('/ws') ? `${normalized}${qs}` : `${normalized}/ws${qs}`;
     }
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${location.host}/ws${qs}`;

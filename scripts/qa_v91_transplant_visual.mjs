@@ -72,7 +72,7 @@ async function run() {
       metrics: window.__SDZGTA__.getMetrics(),
       danyang: window.__SDZGTA__.getDanyangSummary(),
     }));
-    assert.equal(bootSnap.metrics.version, '9.1.0', 'Version must be 9.1.0');
+    assert.equal(bootSnap.metrics.version, '9.2.0', 'Version must be 9.2.0');
     assert.ok(bootSnap.metrics.drawCalls <= 415, `Canonical South Gate boot DC must remain <=415 (got ${bootSnap.metrics.drawCalls})`);
     assert.equal(bootSnap.danyang.activeLod0Chunks, 0, 'South Gate inside campus must keep 0 LOD0 chunks');
 

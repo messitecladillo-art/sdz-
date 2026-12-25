@@ -13,6 +13,46 @@ const AOI_RADIUS_SQ = 240 * 240;
 const WS_BACKPRESSURE_LIMIT = 65536;
 const MAX_GZIP_CACHE_BYTES = 165 * 1024 * 1024;
 const VALID_TEAMS = new Set(['alpha', 'bravo', 'ffa']);
+const DEFAULT_MAX_CONNS_PER_IP = Number(process.env.MAX_CONNS_PER_IP || 12);
+const DEFAULT_MAX_ROOM_PLAYERS = Number(process.env.MAX_ROOM_PLAYERS || 128);
+const DEFAULT_MAX_ROOMS = Number(process.env.MAX_ROOMS || 64);
+const DEFAULT_TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+
+// V9.2 Server-Side Authoritative Weapon Damage Ceiling (prevents 99999 one-shot tamper hacks!)
+const SERVER_WEAPON_MAX_DMG = {
+  qbz191: 108,
+  akm: 155,
+  awm: 385,
+  s12k: 185,
+  mp5k: 88,
+  qsz92: 96,
+  karambit: 225,
+  frag: 210,
+  thermite: 95,
+  stun: 35,
+  smoke: 15,
+  turret_hmg: 145,
+  turret_minigun: 65,
+  turret_autocannon: 175,
+};
+
+function getClientIp(req, trustProxy = false) {
+  let raw = '';
+  if (trustProxy) {
+    raw = String(
+      req.headers['cf-connecting-ip']
+      || req.headers['x-real-ip']
+      || String(req.headers['x-forwarded-for'] || '').split(',')[0]
+      || ''
+    ).trim();
+  }
+  if (!raw) raw = String(req.socket?.remoteAddress || 'unknown').trim();
+  return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+}
+
+function isLoopbackIp(ip) {
+  return ip === '127.0.0.1' || ip === '::1' || ip === 'localhost';
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -80,9 +120,18 @@ function resolveStaticPath(urlPath) {
   return null;
 }
 
-export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
+export function createSdzgtaServer({
+  port = PORT,
+  host = HOST,
+  maxConnsPerIp = DEFAULT_MAX_CONNS_PER_IP,
+  maxRoomPlayers = DEFAULT_MAX_ROOM_PLAYERS,
+  maxRooms = DEFAULT_MAX_ROOMS,
+  trustProxy = DEFAULT_TRUST_PROXY,
+  enforceLoopbackIpCap = false,
+} = {}) {
   // roomId -> { members: Map(clientId -> entry), seq, tickCount, openedLoot: Set, vehicleDrivers: Map }
   const rooms = new Map();
+  const ipCounts = new Map();
   let clientSeq = 1;
   const netTelemetry = {
     lastTickMs: 0,
@@ -93,6 +142,11 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     bytesBroadcast: 0,
     packetsBroadcast: 0,
     aoiCulledEvents: 0,
+    ipCapRejects: 0,
+    roomShardSpillovers: 0,
+    antiCheatClamps: 0,
+    antiCheatDrops: 0,
+    range206Served: 0,
   };
 
   function getRoom(roomId) {
@@ -108,6 +162,54 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       });
     }
     return { id, room: rooms.get(id) };
+  }
+
+  // V9.2 128-Player Room Auto-Sharding (transparently spills full rooms into <base>-2 .. <base>-16)
+  function resolveJoinRoom(requestedRoomId) {
+    const baseId = String(requestedRoomId || 'sdz-main').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 28) || 'sdz-main';
+    const existing = rooms.get(baseId);
+    if (!existing) {
+      if (rooms.size >= maxRooms) return null;
+      return { ...getRoom(baseId), sharded: false };
+    }
+    if (existing.members.size < maxRoomPlayers) {
+      return { id: baseId, room: existing, sharded: false };
+    }
+    for (let idx = 2; idx <= 16; idx++) {
+      const shardId = `${baseId.slice(0, 28)}-${idx}`;
+      const shard = rooms.get(shardId);
+      if (!shard) {
+        if (rooms.size >= maxRooms) continue;
+        netTelemetry.roomShardSpillovers++;
+        return { ...getRoom(shardId), sharded: true };
+      }
+      if (shard.members.size < maxRoomPlayers) {
+        netTelemetry.roomShardSpillovers++;
+        return { id: shardId, room: shard, sharded: true };
+      }
+    }
+    return null;
+  }
+
+  // V9.2 Anti-Cheat NaN & World-Bounds Coordinate Sanitizer
+  function sanitizeMotion(rx, ry, rz, ryaw, rpitch, rspd, fallbackState) {
+    let clamped = false;
+    const checkRange = (raw, min, max, fb) => {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) { clamped = true; return fb; }
+      if (n < min) { clamped = true; return min; }
+      if (n > max) { clamped = true; return max; }
+      return n;
+    };
+    const x = checkRange(rx, -3600, 3800, fallbackState.x || -29.1);
+    const y = checkRange(ry, -16, 3200, fallbackState.y || 0.1);
+    const z = checkRange(rz, -3200, 3200, fallbackState.z || 180.1);
+    const yawNum = Number(ryaw);
+    const yaw = Number.isFinite(yawNum) ? yawNum : (clamped = true, fallbackState.yaw || 0);
+    const pitch = checkRange(rpitch, -1.65, 1.65, fallbackState.pitch || 0);
+    const speed = checkRange(rspd, 0, 390, 0);
+    if (clamped) netTelemetry.antiCheatClamps++;
+    return { x, y, z, yaw, pitch, speed };
   }
 
   function pickBalancedTeam(room, requested = 'auto') {
@@ -283,9 +385,11 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       res.end(JSON.stringify({
         ok: true,
         game: 'SDZGTA',
-        version: '9.1.0',
+        version: '9.2.0',
         rooms: rooms.size,
         players: totalPlayers,
+        maxRoomPlayers,
+        maxConnsPerIp,
         uptimeSec: Math.round(process.uptime()),
       }));
       return;
@@ -305,7 +409,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       });
       res.end(JSON.stringify({
         ok: true,
-        version: '9.1.0',
+        version: '9.2.0',
         players: totalPlayers,
         rooms: roomSummary,
         telemetry: netTelemetry,
@@ -330,7 +434,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
         'Content-Type': 'application/json; charset=utf-8',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify({ ok: true, version: '9.1.0', rooms: list }));
+      res.end(JSON.stringify({ ok: true, version: '9.2.0', rooms: list }));
       return;
     }
 
@@ -348,9 +452,50 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     const headers = {
       'Content-Type': mime,
       'Cache-Control': isImmutable ? 'public, max-age=604800' : 'no-cache',
+      'Accept-Ranges': 'bytes',
       'X-Content-Type-Options': 'nosniff',
       'Access-Control-Allow-Origin': '*',
     };
+
+    if (req.method === 'HEAD') {
+      headers['Content-Length'] = stat.size;
+      res.writeHead(200, headers);
+      res.end();
+      return;
+    }
+
+    // V9.2 RFC 7233 HTTP 206 Partial Content / 416 Range Not Satisfiable (runs BEFORE Gzip for resumable GLB/audio CDN streaming!)
+    if (req.method === 'GET' && req.headers.range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range).trim());
+      let start = NaN;
+      let end = NaN;
+      if (m && (m[1] !== '' || m[2] !== '')) {
+        if (m[1] === '') {
+          const suffix = Number(m[2]);
+          if (Number.isFinite(suffix) && suffix > 0 && stat.size > 0) {
+            start = Math.max(0, stat.size - suffix);
+            end = stat.size - 1;
+          }
+        } else {
+          start = Number(m[1]);
+          end = m[2] === '' ? stat.size - 1 : Math.min(stat.size - 1, Number(m[2]));
+        }
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= stat.size || end < start) {
+        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+        res.end();
+        return;
+      }
+      const chunkLen = end - start + 1;
+      netTelemetry.range206Served++;
+      res.writeHead(206, {
+        ...headers,
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Content-Length': chunkLen,
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
 
     const acceptEnc = String(req.headers['accept-encoding'] || '');
     if (COMPRESSIBLE.has(ext) && acceptEnc.includes('gzip') && stat.size > 1024) {
@@ -381,16 +526,49 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 
   wss.on('connection', (ws, req) => {
+    // V9.2 Per-IP Concurrent Connection Cap (loopback exempted by default so local 128p stress tests work seamlessly!)
+    const clientIp = getClientIp(req, trustProxy);
+    const enforceIp = enforceLoopbackIpCap || !isLoopbackIp(clientIp);
+    const activeForIp = ipCounts.get(clientIp) || 0;
+    if (enforceIp && maxConnsPerIp > 0 && activeForIp >= maxConnsPerIp) {
+      netTelemetry.ipCapRejects++;
+      try {
+        ws.send(JSON.stringify({ type: 'error', code: 'TOO_MANY_CONNECTIONS', message: '单 IP 并发连接数已达上限' }));
+      } catch {}
+      ws.close(1008, 'TOO_MANY_CONNECTIONS');
+      return;
+    }
+    ipCounts.set(clientIp, activeForIp + 1);
+    let ipReleased = false;
+    const releaseIpSlot = () => {
+      if (ipReleased) return;
+      ipReleased = true;
+      const rem = (ipCounts.get(clientIp) || 1) - 1;
+      if (rem <= 0) ipCounts.delete(clientIp);
+      else ipCounts.set(clientIp, rem);
+    };
+
     const clientId = `p_${clientSeq++}`;
     const u = new URL(req.url || '/ws', 'http://localhost');
-    const roomId = u.searchParams.get('room') || 'sdz-main';
+    const reqRoomId = u.searchParams.get('room') || 'sdz-main';
     const callsign = (u.searchParams.get('name') || `特勤-${clientId}`).slice(0, 20);
     const reqTeam = u.searchParams.get('team') || 'auto';
-    const { room } = getRoom(roomId);
+    const resolved = resolveJoinRoom(reqRoomId);
+    if (!resolved) {
+      netTelemetry.ipCapRejects++;
+      try {
+        ws.send(JSON.stringify({ type: 'error', code: 'ROOM_FULL', message: '当前演训服务器房间已满' }));
+      } catch {}
+      releaseIpSlot();
+      ws.close(1013, 'ROOM_FULL');
+      return;
+    }
+    const { id: roomId, room } = resolved;
     const team = pickBalancedTeam(room, reqTeam);
 
     const entry = {
       ws,
+      clientIp,
       isAlive: true,
       seq: 0,
       dirty: false,
@@ -401,6 +579,8 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       lastFarSeq: room.seq,
       msgCount: 0,
       msgWindow: Date.now(),
+      hitCount: 0,
+      hitWindow: Date.now(),
       state: {
         id: clientId,
         name: callsign,
@@ -449,29 +629,30 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       try { msg = JSON.parse(buf.toString()); } catch { return; }
       if (!msg) return;
 
-      // V3.6 Compact delta-quantized state packet (`t: 's'`) -> O(1) mark dirty for 20Hz AOI batched tick!
+      // V3.6 Compact delta-quantized state packet (`t: 's'`) -> V9.2 Anti-Cheat Sanitized + O(1) mark dirty for 20Hz AOI batched tick!
       if (msg.t === 's' && Array.isArray(msg.p) && msg.p.length >= 6) {
         const p = msg.p;
         const flags = Number(msg.f) || 0;
-        entry.state.x = Number(p[0]) || 0;
-        entry.state.y = Number(p[1]) || 0;
-        entry.state.z = Number(p[2]) || 0;
-        entry.state.yaw = Number(p[3]) || 0;
-        entry.state.pitch = Number(p[4]) || 0;
-        entry.state.speed = Number(p[5]) || 0;
+        const m = sanitizeMotion(p[0], p[1], p[2], p[3], p[4], p[5], entry.state);
+        entry.state.x = m.x;
+        entry.state.y = m.y;
+        entry.state.z = m.z;
+        entry.state.yaw = m.yaw;
+        entry.state.pitch = m.pitch;
+        entry.state.speed = m.speed;
         entry.state.crouch = Boolean(flags & 1);
         entry.state.parachute = Boolean(flags & 2);
         entry.state.alive = Boolean(flags & 4);
         entry.state.lean = ((flags >> 3) & 3) - 1;
-        if (msg.w) entry.state.weaponId = msg.w;
-        if (msg.o) entry.state.operatorId = msg.o;
+        if (msg.w) entry.state.weaponId = String(msg.w).slice(0, 24);
+        if (msg.o) entry.state.operatorId = String(msg.o).slice(0, 24);
         if (msg.v !== undefined) entry.state.vehicleId = msg.v;
         if (msg.vs !== undefined) entry.state.vehicleSeat = Number(msg.vs);
         if (Array.isArray(msg.vp) && msg.vp.length >= 4) entry.state.vp = msg.vp;
         else if (msg.v === null) { entry.state.vehicleSeat = -1; entry.state.vp = null; }
         if (VALID_TEAMS.has(msg.tm)) entry.state.team = msg.tm;
 
-        entry.compactP = p;
+        entry.compactP = [m.x, m.y, m.z, m.yaw, m.pitch, m.speed];
         entry.compactF = flags;
         entry.seq = ++room.seq;
         entry.dirty = true;
@@ -481,22 +662,23 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
       if (typeof msg.type !== 'string') return;
 
       if (msg.type === 'state') {
+        const m = sanitizeMotion(msg.x, msg.y, msg.z, msg.yaw, msg.pitch, msg.speed, entry.state);
         Object.assign(entry.state, {
-          x: Number(msg.x) || 0,
-          y: Number(msg.y) || 0,
-          z: Number(msg.z) || 0,
-          yaw: Number(msg.yaw) || 0,
-          pitch: Number(msg.pitch) || 0,
-          speed: Number(msg.speed) || 0,
+          x: m.x,
+          y: m.y,
+          z: m.z,
+          yaw: m.yaw,
+          pitch: m.pitch,
+          speed: m.speed,
           crouch: !!msg.crouch,
           lean: Number(msg.lean) || 0,
           parachute: !!msg.parachute,
-          weaponId: msg.weaponId || 'qbz191',
-          operatorId: msg.operatorId || entry.state.operatorId || 'student',
+          weaponId: String(msg.weaponId || 'qbz191').slice(0, 24),
+          operatorId: String(msg.operatorId || entry.state.operatorId || 'student').slice(0, 24),
           vehicleId: msg.vehicleId || null,
           vehicleSeat: msg.vehicleSeat ?? -1,
           vp: Array.isArray(msg.vp) ? msg.vp : null,
-          hp: Number(msg.hp ?? 100),
+          hp: Math.min(100, Math.max(0, Number(msg.hp ?? 100) || 0)),
           alive: msg.alive !== false,
           mode: msg.mode || 'hazard',
         });
@@ -548,7 +730,38 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           fuse: Math.min(5, Math.max(0.25, Number(msg.fuse) || 1.25)),
         }, clientId);
       } else if (msg.type === 'hit') {
-        // V3.6 O(1) Direct Target Unicast (zero bystander spam in 64-player rooms!)
+        // V9.2 Anti-Cheat: per-client hit rate cap (<=24/s), melee range check (<=9m), per-weapon damage ceiling!
+        if (now - entry.hitWindow >= 1000) {
+          entry.hitWindow = now;
+          entry.hitCount = 0;
+        }
+        if (++entry.hitCount > 24) {
+          netTelemetry.antiCheatDrops++;
+          return;
+        }
+        const weaponId = String(msg.weaponId || 'qbz191').slice(0, 24);
+        const rawDmg = Number(msg.damage);
+        if (!Number.isFinite(rawDmg) || rawDmg <= 0) {
+          netTelemetry.antiCheatDrops++;
+          return;
+        }
+        const targetEntry = room.members.get(msg.targetId);
+        if (weaponId === 'karambit' && targetEntry) {
+          const dist3D = Math.hypot(
+            targetEntry.state.x - entry.state.x,
+            targetEntry.state.y - entry.state.y,
+            targetEntry.state.z - entry.state.z
+          );
+          if (dist3D > 9.0) {
+            netTelemetry.antiCheatDrops++;
+            return;
+          }
+        }
+        const maxDmg = SERVER_WEAPON_MAX_DMG[weaponId] ?? 120;
+        if (rawDmg > maxDmg) netTelemetry.antiCheatClamps++;
+        const safeDmg = Math.min(maxDmg, Math.max(1, Math.round(rawDmg)));
+
+        // V3.6 O(1) Direct Target Unicast (zero bystander spam in 64-128 player rooms!)
         const payload = JSON.stringify({
           type: 'peer_hit',
           attackerId: clientId,
@@ -556,11 +769,10 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
           attackerTeam: entry.state.team,
           attackerPos: { x: entry.state.x, y: entry.state.y, z: entry.state.z },
           targetId: msg.targetId,
-          damage: Math.min(250, Math.max(1, Number(msg.damage) || 20)),
-          zone: msg.zone || 'torso',
-          weaponId: msg.weaponId || 'qbz191',
+          damage: safeDmg,
+          zone: String(msg.zone || 'torso').slice(0, 16),
+          weaponId,
         });
-        const targetEntry = room.members.get(msg.targetId);
         if (targetEntry && targetEntry.ws.readyState === 1) {
           targetEntry.ws.send(payload);
         } else if (!targetEntry) {
@@ -623,6 +835,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
     });
 
     ws.on('close', () => {
+      releaseIpSlot();
       room.members.delete(clientId);
       for (const [vid, drv] of room.vehicleDrivers) {
         if (drv === clientId) room.vehicleDrivers.delete(vid);
@@ -657,7 +870,7 @@ export function createSdzgtaServer({ port = PORT, host = HOST } = {}) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('index.mjs')) {
   const app = createSdzgtaServer();
   app.listen().then(({ port }) => {
-    console.log(`[SDZGTA V9.1] High-Concurrency Granular Danyang City 23km² Server running at http://localhost:${port}`);
-    console.log(`[SDZGTA V9.1] Public / LAN join URL: http://<服务器域名或IP>:3000/?room=sdz-main`);
+    console.log(`[SDZGTA V9.2] Public-Launch Hardened Danyang City 23km² Server running at http://localhost:${port}`);
+    console.log(`[SDZGTA V9.2] Public / LAN join URL: http://<服务器域名或IP>:${port}/?room=sdz-main`);
   });
 }

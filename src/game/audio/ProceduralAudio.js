@@ -21,6 +21,8 @@ export class ProceduralAudio {
     this.reloadStageCount = 0;
     this.whizCount = 0;
     this.armorBreakCount = 0;
+    this.hitConfirmCount = 0;
+    this.headshotConfirmCount = 0;
     this.meleeSwingCount = 0;
     this.plateInsertCount = 0;
     this.stunCount = 0;
@@ -713,33 +715,86 @@ export class ProceduralAudio {
   }
 
   playHitConfirm(headshot = false, eliminated = false) {
+    this.hitConfirmCount++;
+    if (headshot) this.headshotConfirmCount++;
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = headshot ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(headshot ? 1680 : 980, t);
-    osc.frequency.exponentialRampToValueAtTime(headshot ? 2350 : 620, t + 0.07);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.28, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
-    osc.connect(g);
-    this._route(g, 0.0);
-    osc.start(t);
-    osc.stop(t + 0.09);
+
+    if (headshot) {
+      // V9.2 Dual-harmonic metallic helmet-bell dink (2520Hz + 3780Hz) + crisp impact crack
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2800, t);
+      bp.Q.value = 1.8;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.28, t);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.048);
+      nSrc.connect(bp).connect(ng);
+      this._route(ng, 0.06);
+      nSrc.start(t);
+      nSrc.stop(t + 0.052);
+
+      for (const [f0, f1, amp, dur] of [[2520, 2460, 0.27, 0.145], [3780, 3690, 0.19, 0.135]]) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f0, t);
+        osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(amp, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(g);
+        this._route(g, 0.09);
+        osc.start(t);
+        osc.stop(t + dur + 0.01);
+      }
+    } else {
+      // V9.2 Tactile kevlar body thud (low punch + crisp mid tick)
+      const thud = this.ctx.createOscillator();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(210, t);
+      thud.frequency.exponentialRampToValueAtTime(92, t + 0.062);
+      const gt = this.ctx.createGain();
+      gt.gain.setValueAtTime(0.24, t);
+      gt.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+      thud.connect(gt);
+      this._route(gt, 0.02);
+      thud.start(t);
+      thud.stop(t + 0.072);
+
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(980, t);
+      osc.frequency.exponentialRampToValueAtTime(620, t + 0.065);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.26, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.078);
+      osc.connect(g);
+      this._route(g, 0.0);
+      osc.start(t);
+      osc.stop(t + 0.082);
+    }
 
     if (eliminated) {
-      // Crisp digital voxel deconstruction confirmation chime
-      const o2 = this.ctx.createOscillator();
-      o2.type = 'sine';
-      o2.frequency.setValueAtTime(880, t + 0.05);
-      o2.frequency.setValueAtTime(1320, t + 0.11);
-      const g2 = this.ctx.createGain();
-      g2.gain.setValueAtTime(0.22, t + 0.05);
-      g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-      o2.connect(g2);
-      this._route(g2, 0.15);
-      o2.start(t + 0.05);
-      o2.stop(t + 0.29);
+      // V9.2 Crystalline 3-note digital-voxel deconstruction elimination chord (880 -> 1320 -> 1760Hz)
+      for (const [freq, delay, amp, dur] of [
+        [880, 0.03, 0.21, 0.16],
+        [1320, 0.085, 0.19, 0.18],
+        [1760, 0.14, 0.17, 0.21],
+      ]) {
+        const o2 = this.ctx.createOscillator();
+        o2.type = 'sine';
+        o2.frequency.setValueAtTime(freq, t + delay);
+        const g2 = this.ctx.createGain();
+        g2.gain.setValueAtTime(0.0001, t + delay);
+        g2.gain.linearRampToValueAtTime(amp, t + delay + 0.008);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur);
+        o2.connect(g2);
+        this._route(g2, 0.16);
+        o2.start(t + delay);
+        o2.stop(t + delay + dur + 0.01);
+      }
     }
   }
 

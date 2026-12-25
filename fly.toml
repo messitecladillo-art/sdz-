@@ -1,0 +1,45 @@
+# SDZGTA V9.2 Fly.io One-Command Public Deployment Config
+# Deploy:
+#   1. python scripts/restore_assets.py && npm run build
+#   2. fly launch --copy-config --no-deploy
+#   3. fly deploy
+
+app = "sdzgta"
+primary_region = "hkg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  HOST = "0.0.0.0"
+  PORT = "3000"
+  TRUST_PROXY = "1"
+  MAX_CONNS_PER_IP = "12"
+  MAX_ROOM_PLAYERS = "128"
+  MAX_ROOMS = "64"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 512
+    soft_limit = 384
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/api/health"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 2

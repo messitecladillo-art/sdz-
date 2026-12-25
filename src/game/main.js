@@ -28,7 +28,7 @@ const isTouchDevice =
 const isMobile = isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 920;
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('/sw.js?v=9.1.0').then((r) => r.update()).catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=9.2.0').then((r) => r.update()).catch(() => {});
 }
 
 // =========================================================================
@@ -1976,15 +1976,28 @@ function addKillfeed(text) {
 }
 
 let hitMarkerTimer = 0;
+let hitMarkerPopTimeout = null;
 function triggerHitMarker(headshot = false, opts = {}) {
   const el = $('hitMarker');
   if (!el) return;
-  el.classList.toggle('head', !!headshot || !!opts.eliminated);
-  el.classList.toggle('break', !headshot && !!opts.armorBroken);
-  el.classList.toggle('armor', !headshot && !opts.armorBroken && !!opts.hitArmor);
+  const isKill = !!opts.eliminated;
+  el.classList.toggle('kill', isKill);
+  el.classList.toggle('head', !!headshot && !isKill);
+  el.classList.toggle('break', !headshot && !isKill && !!opts.armorBroken);
+  el.classList.toggle('armor', !headshot && !isKill && !opts.armorBroken && !!opts.hitArmor);
+  el.classList.remove('pop');
+  void el.offsetWidth;
   el.classList.add('show', 'pop');
-  setTimeout(() => el.classList.remove('pop'), 65);
-  hitMarkerTimer = headshot || opts.armorBroken ? 0.19 : 0.14;
+  if (hitMarkerPopTimeout) clearTimeout(hitMarkerPopTimeout);
+  hitMarkerPopTimeout = setTimeout(() => {
+    el.classList.remove('pop');
+    hitMarkerPopTimeout = null;
+  }, isKill ? 110 : 75);
+  hitMarkerTimer = isKill ? 0.28 : (headshot || opts.armorBroken) ? 0.21 : 0.14;
+  // V9.2 Tactile +0.55deg micro-FOV confirmation pulse on headshot / elimination
+  if (headshot || isKill) {
+    player.fireFovKick = Math.min(3.4, (player.fireFovKick || 0) + (player.ads ? 0.38 : 0.55));
+  }
 }
 
 function setOperator(opId) {
@@ -6915,7 +6928,7 @@ function animate(now) {
   vfx.update(dt, world.collider, audio);
   if (hitMarkerTimer > 0) {
     hitMarkerTimer -= dt;
-    if (hitMarkerTimer <= 0) $('hitMarker').classList.remove('show');
+    if (hitMarkerTimer <= 0) $('hitMarker').classList.remove('show', 'pop', 'kill', 'head', 'break', 'armor');
   }
   if (player.damageFlash > 0) {
     player.damageFlash = Math.max(0, player.damageFlash - dt * 2.8);
@@ -7448,9 +7461,10 @@ async function boot() {
   $('splash').classList.add('hidden');
   setTimeout(() => { $('splash').style.display = 'none'; }, 400);
 
-  // Expose deterministic QA & visual inspection API (SDZGTA V9.1)
+  // Expose deterministic QA & visual inspection API (SDZGTA V9.2)
   window.__SDZGTA__ = {
-    version: '9.1.0',
+    version: '9.2.0',
+    triggerHitMarker: (headshot = false, opts = {}) => triggerHitMarker(headshot, opts),
     tryStartWaterClimb: (dx = null, dz = null) => tryStartWaterClimb(dx, dz),
     useDanyangElevator: () => useDanyangElevator(),
     boardNearestTransit: () => boardPublicTransit(),
@@ -7992,7 +8006,7 @@ async function boot() {
     detachZipline: (jumpDetach = true) => exitZiplineRide(jumpDetach, false),
     triggerQuickRally: () => triggerQuickRally(),
     getV34Diagnostics: () => ({
-      version: '9.1.0',
+      version: '9.2.0',
       voiceClipCount: audio.voiceClipsById.size,
       activeDamageArcs: damageArcs.length,
       activeWorldBubbles: worldBubbles.length,
@@ -8287,7 +8301,7 @@ async function boot() {
       vfx.spawnExplosion(p, 4);
     },
     getMetrics: () => ({
-      version: '9.1.0',
+      version: '9.2.0',
       rainLens: +(postPipeline?.uniforms?.uRainLens?.value || 0).toFixed(3),
       ziplineRides: player.ziplineRides || 0,
       ziplining: Boolean(player.ziplineRide),

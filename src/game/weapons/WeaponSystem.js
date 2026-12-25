@@ -2235,6 +2235,15 @@ export class WeaponSystem {
           maxLen: isBrightTracer ? 5.6 : 3.2,
           life: isBrightTracer ? 0.062 : 0.044,
         });
+        // V9.2 .300 Win Mag Supersonic Mach-Cone Vapor Wake (lingering silvery-gold sniper condensation ribbon, 0 extra DC!)
+        if (p.weaponId === 'awm') {
+          this.vfx.spawnTracer(_visFrom, _visTo, 0xfff6dc, {
+            widthScale: 1.05,
+            brightness: 1.28,
+            maxLen: 18.0,
+            life: 0.16,
+          });
+        }
       };
 
       const applyAutocannonSplash = (impactPt, skipActorId = null) => {

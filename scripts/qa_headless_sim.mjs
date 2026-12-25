@@ -1010,7 +1010,7 @@ async function run() {
   const { port: v5Port } = await v5Srv.listen();
   try {
     const v5Health = await fetch(`http://127.0.0.1:${v5Port}/api/health`).then((r) => r.json());
-    assert.equal(v5Health.version, '9.1.0', `Expected server version 9.1.0, got ${v5Health.version}`);
+    assert.equal(v5Health.version, '9.2.0', `Expected server version 9.2.0, got ${v5Health.version}`);
 
     const wsA = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=DriverA&team=alpha`);
     const wsB = new WebSocket(`ws://127.0.0.1:${v5Port}/ws?room=qa-v5-veh&name=RiderB&team=alpha`);
@@ -1429,7 +1429,7 @@ async function run() {
       const srv52 = createSdzgtaServer({ port: 0, host: '127.0.0.1' });
       const { port: port52 } = await srv52.listen();
       const health52 = await fetch(`http://127.0.0.1:${port52}/api/health`).then((r) => r.json());
-      assert.equal(health52.version, '9.1.0', `Server /api/health must report version 9.1.0 (got ${health52.version})`);
+      assert.equal(health52.version, '9.2.0', `Server /api/health must report version 9.2.0 (got ${health52.version})`);
       const net52 = new MultiplayerClient(sc52, {});
       net52._applyCompactPeer({
         id: 'p_gunner',
@@ -1874,7 +1874,7 @@ async function run() {
         ]);
         const roomsRes = await fetch(`http://127.0.0.1:${port56}/api/rooms`).then((r) => r.json());
         assert.equal(roomsRes.ok, true, '/api/rooms must return ok: true');
-        assert.equal(roomsRes.version, '9.1.0', `/api/rooms must report version 9.1.0 (got ${roomsRes.version})`);
+        assert.equal(roomsRes.version, '9.2.0', `/api/rooms must report version 9.2.0 (got ${roomsRes.version})`);
         const foundRoom = roomsRes.rooms.find((r) => r.id === 'qa-v56-room');
         assert.ok(foundRoom && foundRoom.players === 2 && foundRoom.alpha === 1 && foundRoom.bravo === 1, `Expected live room with 2 players (A:1/B:1), got ${JSON.stringify(foundRoom)}`);
         ws1.close();
@@ -1899,7 +1899,7 @@ async function run() {
       const html56 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc56 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       assert.ok(touchSrc56.includes('touchVehLight') && touchSrc56.includes('setVehicleLightState'), 'MobileTouchHUD must include V5.6 #touchVehLight & setVehicleLightState');
-      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V9.1'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
+      assert.ok(html56.includes('id="liveRoomsStrip"') && html56.includes('id="liveRoomPills"') && html56.includes('id="darkroomTelemetryLine"') && html56.includes('SDZGTA V9.2'), 'index.html must expose V5.6+ live room browser & darkroom telemetry line');
       assert.ok(mainSrc56.includes('out.height = 392') && mainSrc56.includes('refreshLobbyRooms') && mainSrc56.includes('toggleLocalVehicleLights'), 'main.js must wire 960x392 contact sheet, room browser & vehicle lights');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc56), 'main.js must remain 100% shadowBlur-free in V5.6');
 
@@ -2100,7 +2100,7 @@ async function run() {
       const html57 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
       const mainSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/main.js'), 'utf8');
       const touchSrc57 = fs.readFileSync(path.join(ROOT, 'src/game/ui/MobileTouchHUD.js'), 'utf8');
-      assert.ok(html57.includes('SDZGTA V9.1'), 'index.html must declare SDZGTA V9.1');
+      assert.ok(html57.includes('SDZGTA V9.2'), 'index.html must declare SDZGTA V9.2');
       assert.ok(touchSrc57.includes('setVaultPrompt('), 'MobileTouchHUD must expose setVaultPrompt');
       assert.ok(mainSrc57.includes('tryStartPlayerVault') && mainSrc57.includes('stepSmoothY') && mainSrc57.includes('probeCoverBrace'), 'main.js must wire V5.7 vault, stair smoothing & cover brace');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc57), 'main.js must remain 100% shadowBlur-free in V5.7');
@@ -2232,7 +2232,7 @@ async function run() {
         mainSrc58.includes('CAREER_STORAGE_KEY') && mainSrc58.includes('recordCareerVictory') && mainSrc58.includes('slideCancelCount'),
         'main.js must wire V5.8 persistent 013 career ledger & slide-cancel vault chain'
       );
-      assert.ok(mainSrc58.includes("version: '9.1.0'"), 'main.js must report version 9.1.0');
+      assert.ok(mainSrc58.includes("version: '9.2.0'"), 'main.js must report version 9.2.0');
       assert.ok(!/\.shadowBlur\s*=/.test(mainSrc58), 'main.js must remain 100% shadowBlur-free in V5.8');
 
       report.passed++;
@@ -3539,7 +3539,7 @@ async function run() {
       assert.ok(cB.inbox.some((m) => m.type === 'prop_break' && m.propId === 'danyang_car_1'), 'Peers must receive shared world prop_break sync');
 
       const statsRes = await fetch(`http://127.0.0.1:${p90}/api/netstats`).then((r) => r.json());
-      assert.equal(statsRes.version, '9.1.0', '/api/netstats must report version 9.1.0');
+      assert.equal(statsRes.version, '9.2.0', '/api/netstats must report version 9.2.0');
       assert.ok((statsRes.telemetry?.aoiCulledEvents || 0) >= 2, `Expected >=2 AOI-culled events (got ${statsRes.telemetry?.aoiCulledEvents})`);
 
       // Late-joiner D receives brokenProps snapshot in welcome!
@@ -3730,8 +3730,157 @@ async function run() {
     assert.ok(fbVfx.smokeItems.length > smBefore, 'Downrange stone bullet impact must spawn decorative dust plume');
   });
 
+  // 57. Check 71: V9.2 Public-Launch Server Hardening (HTTP 206/416 Byte-Range, Per-IP Cap, 128p Auto-Sharding & Server Anti-Cheat!)
+  await checkAsync('V9.2 public-launch server hardening: HTTP 206/416 byte-range, per-IP cap, auto-sharding & anti-cheat clamps/drops', async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // 71a. Per-IP Connection Cap (enforceLoopbackIpCap: true, maxConnsPerIp: 2 -> 3rd connection rejected with 1008!)
+    const srvCap = createSdzgtaServer({ port: 0, host: '127.0.0.1', maxConnsPerIp: 2, enforceLoopbackIpCap: true });
+    const { port: pCap } = await srvCap.listen();
+    let cap1, cap2, cap3;
+    try {
+      const connectRaw = (name) => new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${pCap}/ws?room=cap-qa&name=${name}`);
+        const inbox = [];
+        let closeInfo = null;
+        ws.on('message', (d) => { try { inbox.push(JSON.parse(d.toString())); } catch {} });
+        ws.on('close', (code, reason) => { closeInfo = { code, reason: reason.toString() }; });
+        ws.once('open', () => resolve({ ws, inbox, getClose: () => closeInfo }));
+      });
+      cap1 = await connectRaw('IP1');
+      cap2 = await connectRaw('IP2');
+      await sleep(50);
+      cap3 = await connectRaw('IP3');
+      await sleep(90);
+      const c3Close = cap3.getClose();
+      assert.ok(c3Close && c3Close.code === 1008, `3rd connection exceeding maxConnsPerIp=2 must be closed with 1008 (got ${JSON.stringify(c3Close)})`);
+      assert.ok(cap3.inbox.some((m) => m.code === 'TOO_MANY_CONNECTIONS'), 'Rejected client must receive TOO_MANY_CONNECTIONS error payload');
+      const capStats = await fetch(`http://127.0.0.1:${pCap}/api/netstats`).then((r) => r.json());
+      assert.ok((capStats.telemetry?.ipCapRejects || 0) >= 1, `ipCapRejects must be >=1 (got ${capStats.telemetry?.ipCapRejects})`);
+    } finally {
+      cap1?.ws.close();
+      cap2?.ws.close();
+      cap3?.ws.close();
+      await srvCap.close();
+    }
+
+    // 71b. HTTP 206/416 Byte-Range + 128p Room Auto-Sharding (maxRoomPlayers: 2) + Anti-Cheat Damage/Melee/NaN Guards!
+    const srv92 = createSdzgtaServer({ port: 0, host: '127.0.0.1', maxRoomPlayers: 2 });
+    const { port: p92 } = await srv92.listen();
+    let s1, s2, s3;
+    try {
+      // HTTP 206 Partial Content on compressible /index.html (proves Range runs BEFORE gzip!)
+      const rawHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'));
+      const r206 = await fetch(`http://127.0.0.1:${p92}/index.html`, { headers: { Range: 'bytes=0-127', 'Accept-Encoding': 'gzip' } });
+      assert.equal(r206.status, 206, `Range request must return HTTP 206 (got ${r206.status})`);
+      assert.equal(r206.headers.get('accept-ranges'), 'bytes', 'Response must advertise Accept-Ranges: bytes');
+      assert.equal(r206.headers.get('content-range'), `bytes 0-127/${rawHtml.length}`, `Unexpected Content-Range: ${r206.headers.get('content-range')}`);
+      const sliceBuf = Buffer.from(await r206.arrayBuffer());
+      assert.equal(sliceBuf.length, 128, `Expected 128-byte range body (got ${sliceBuf.length})`);
+      assert.ok(sliceBuf.equals(rawHtml.subarray(0, 128)), 'HTTP 206 byte range payload must match exact source file bytes');
+
+      // HTTP 416 Range Not Satisfiable
+      const r416 = await fetch(`http://127.0.0.1:${p92}/index.html`, { headers: { Range: 'bytes=99999999-999999999' } });
+      assert.equal(r416.status, 416, `Out-of-bounds range must return HTTP 416 (got ${r416.status})`);
+
+      // Auto-sharding: 3 players join 'shard-qa' with maxRoomPlayers=2 -> 3rd transparently spills into 'shard-qa-2'!
+      const open92 = (name) => new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${p92}/ws?room=shard-qa&name=${encodeURIComponent(name)}`);
+        const inbox = [];
+        ws.on('message', (d) => { try { inbox.push(JSON.parse(d.toString())); } catch {} });
+        ws.once('open', () => resolve({ ws, inbox }));
+        ws.once('error', reject);
+      });
+      s1 = await open92('P1');
+      s2 = await open92('P2');
+      await sleep(50);
+      s3 = await open92('P3');
+      await sleep(70);
+      const w1 = s1.inbox.find((m) => m.type === 'welcome');
+      const w2 = s2.inbox.find((m) => m.type === 'welcome');
+      const w3 = s3.inbox.find((m) => m.type === 'welcome');
+      assert.equal(w1?.roomId, 'shard-qa', 'Player 1 must join primary room shard-qa');
+      assert.equal(w2?.roomId, 'shard-qa', 'Player 2 must join primary room shard-qa');
+      assert.equal(w3?.roomId, 'shard-qa-2', `Player 3 must auto-shard into shard-qa-2 (got ${w3?.roomId})`);
+
+      // Anti-cheat 1: 99999 damage tamper on qbz191 clamped to 108!
+      s1.ws.send(JSON.stringify({ t: 's', p: [0, 0.2, 0, 0, 0, 0], f: 4, w: 'qbz191' }));
+      s2.ws.send(JSON.stringify({ t: 's', p: [50, 0.2, 0, 0, 0, 0], f: 4, w: 'qbz191' }));
+      await sleep(60);
+      s1.ws.send(JSON.stringify({ type: 'hit', targetId: w2.id, damage: 99999, zone: 'head', weaponId: 'qbz191' }));
+      // Anti-cheat 2: Cross-map 50m karambit melee hit dropped!
+      s1.ws.send(JSON.stringify({ type: 'hit', targetId: w2.id, damage: 150, zone: 'torso', weaponId: 'karambit' }));
+      // Anti-cheat 3: NaN / out-of-world teleport coords sanitized!
+      s1.ws.send(JSON.stringify({ t: 's', p: [null, 99999, -99999, 0, 9.5, 9999], f: 4, w: 'qbz191' }));
+      await sleep(90);
+
+      const hitsOn2 = s2.inbox.filter((m) => m.type === 'peer_hit');
+      assert.equal(hitsOn2.length, 1, `Expected exactly 1 valid/clamped peer_hit (karambit 50m drop must be blocked, got ${hitsOn2.length})`);
+      assert.equal(hitsOn2[0].damage, 108, `Tampered 99999 qbz191 damage must clamp to 108 (got ${hitsOn2[0].damage})`);
+      assert.notEqual(hitsOn2[0].weaponId, 'karambit', 'Cross-map 50m karambit hit must be dropped');
+
+      const s1Entry = srv92.rooms.get('shard-qa')?.members.get(w1.id);
+      assert.ok(s1Entry && Number.isFinite(s1Entry.state.x) && s1Entry.state.y <= 3200 && s1Entry.state.z >= -3200 && s1Entry.state.speed <= 390,
+        `Sanitized coordinates must stay finite within world bounds (got ${JSON.stringify(s1Entry?.state)})`);
+
+      const stats92 = await fetch(`http://127.0.0.1:${p92}/api/netstats`).then((r) => r.json());
+      assert.equal(stats92.version, '9.2.0', '/api/netstats must report version 9.2.0');
+      assert.ok((stats92.telemetry?.range206Served || 0) >= 1, 'range206Served must increment on 206');
+      assert.ok((stats92.telemetry?.roomShardSpillovers || 0) >= 1, 'roomShardSpillovers must increment on auto-shard');
+      assert.ok((stats92.telemetry?.antiCheatClamps || 0) >= 2, `antiCheatClamps must be >=2 (got ${stats92.telemetry?.antiCheatClamps})`);
+      assert.ok((stats92.telemetry?.antiCheatDrops || 0) >= 1, `antiCheatDrops must be >=1 (got ${stats92.telemetry?.antiCheatDrops})`);
+    } finally {
+      s1?.ws.close();
+      s2?.ws.close();
+      s3?.ws.close();
+      await srv92.close();
+    }
+  });
+
+  // 58. Check 72: V9.2 Public Cloud Deployment Suite + Visceral Headshot/Kill Feedback & AWM .300 Win Mag Supersonic Vapor Wake!
+  check('V9.2 turnkey cloud deployment suite + dual-harmonic headshot audio, crimson-gold kill hitmarker & AWM supersonic vapor wake', () => {
+    const compose = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
+    const caddy = fs.readFileSync(path.join(ROOT, 'deploy/Caddyfile'), 'utf8');
+    const fly = fs.readFileSync(path.join(ROOT, 'fly.toml'), 'utf8');
+    const deployDoc = fs.readFileSync(path.join(ROOT, 'DEPLOY.md'), 'utf8');
+    assert.ok(compose.includes('caddy:2-alpine') && compose.includes('TRUST_PROXY') && compose.includes('443:443/udp'), 'docker-compose.yml must wire sdzgta + Caddy HTTP/3 + TRUST_PROXY');
+    assert.ok(caddy.includes('flush_interval -1') && caddy.includes('X-Real-IP'), 'deploy/Caddyfile must configure zero-buffer /ws proxy & real IP forwarding');
+    assert.ok(fly.includes('force_https = true') && fly.includes('/api/health'), 'fly.toml must enforce HTTPS and /api/health checks');
+    assert.ok(deployDoc.includes('sdzgta-ws') && deployDoc.includes('docker compose'), 'DEPLOY.md must document CDN+WSS split and Docker+Caddy deployment');
+
+    const html92 = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    assert.ok(html92.includes('<meta name="sdzgta-ws"') && html92.includes('#hitMarker.kill.pop') && html92.includes('#hitMarker.head.pop'),
+      'index.html must expose <meta name="sdzgta-ws"> and upgraded crimson-gold #hitMarker .kill/.head CSS');
+    const mpSrc92 = fs.readFileSync(path.join(ROOT, 'src/game/net/MultiplayerClient.js'), 'utf8');
+    assert.ok(mpSrc92.includes('meta[name="sdzgta-ws"]') && mpSrc92.includes("replace(/^https:\\/\\//i, 'wss://')"),
+      'MultiplayerClient._resolveWsUrl must read meta[name="sdzgta-ws"] and normalize https->wss');
+
+    const audio92 = new ProceduralAudio();
+    audio92.playHitConfirm(false, false);
+    audio92.playHitConfirm(true, true);
+    assert.equal(audio92.hitConfirmCount, 2, 'ProceduralAudio must track hitConfirmCount');
+    assert.equal(audio92.headshotConfirmCount, 1, 'ProceduralAudio must track headshotConfirmCount');
+    const audioSrc92 = fs.readFileSync(path.join(ROOT, 'src/game/audio/ProceduralAudio.js'), 'utf8');
+    assert.ok(audioSrc92.includes('2520') && audioSrc92.includes('3780') && audioSrc92.includes('1760'),
+      'ProceduralAudio.playHitConfirm must synthesize 2520/3780Hz metallic helmet bell & 880->1320->1760Hz elimination triad');
+
+    // AWM .300 Win Mag supersonic Mach-cone vapor wake (emits BOTH gold core tracer AND lingering 16m vapor ribbon!)
+    const awmScene = new THREE.Scene();
+    const awmCam = new THREE.PerspectiveCamera(74, 16 / 9, 0.05, 500);
+    awmCam.position.set(0, 1.62, 0);
+    awmCam.updateMatrixWorld();
+    const awmVfx = new VFXPool(awmScene);
+    const awmWpn = new WeaponSystem(awmScene, awmCam, collider, awmVfx, null);
+    awmWpn.equip('awm');
+    awmWpn.drawTimer = 0;
+    awmWpn.fire(new THREE.Vector3(0, 1.62, -0.5), new THREE.Vector3(0, 0, -1), { ownerId: 'local', team: 'alpha' });
+    awmVfx.tracerItems.length = 0;
+    awmWpn.update(1 / 60, [], null, null);
+    assert.ok(awmVfx.tracerItems.length >= 2, `AWM shot must emit both core tracer & supersonic Mach vapor wake (>=2, got ${awmVfx.tracerItems.length})`);
+    assert.ok(awmVfx.tracerItems.some((tr) => tr.maxLife >= 0.13), 'AWM supersonic vapor wake must linger >=0.13s');
+  });
+
   const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-  console.log(`\n[SDZGTA V9.1 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
+  console.log(`\n[SDZGTA V9.2 Headless CLI QA] ALL ${report.passed} CHECKS PASSED in ${elapsed}s!\n`);
   fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'docs/qa_sim_report.json'), JSON.stringify({ ...report, elapsedSec: Number(elapsed) }, null, 2));
 }
